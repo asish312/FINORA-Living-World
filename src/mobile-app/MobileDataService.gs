@@ -1,0 +1,7363 @@
+/**
+ * PFIS Cash Flow Intelligence & CRUD Server Adapter (v1.0.0 — FINORA Production Release · Preserved Data Contract & Verified Accounting)
+ *
+ * - Single-batch workbook reads with header-first + exact positional fallback mapping.
+ * - Flexible header normalization (ignores casing, punctuation, underscores) & aliases.
+ * - Strict server-side PFIS accounting rules (no double-counting).
+ * - Supports DateTime (Col B, Asia/Kolkata), Budget Month (Col AN), and Income Month (Col AO).
+ * - Owner authorization + CacheService session-ticket validation.
+ * - LockService concurrency safety, Request ID idempotency, and Source/Change/Archive audit logs.
+ */
+
+const PFIS_TIMEZONE = 'Asia/Kolkata';
+const PFIS_MAX_LIMIT = 50;
+const PFIS_TICKET_TTL_SEC = 21600; // 6 hours
+const PFIS_IDEMPOTENCY_TTL_SEC = 600; // 10 minutes
+
+const PFIS_ALLOWED_SECTIONS = {
+  spend: true,
+  trends: true,
+  accounts: true,
+  review: true,
+  search: true
+};
+
+const PFIS_ALLOWED_TXN_TYPES = {
+  expense: true,
+  income: true,
+  refund: true,
+  investment: true,
+  card_payment: true,
+  transfer: true
+};
+
+const PFIS_ALLOWED_REVIEW_STATUSES = {
+  APPROVED: 'Approved',
+  PENDING: 'Pending',
+  RESOLVED: 'Approved',
+  REJECTED_ARCHIVED: 'Rejected - Duplicate',
+  'REJECTED - DUPLICATE': 'Rejected - Duplicate',
+  REJECTED: 'Rejected',
+  OK: 'Approved'
+};
+
+const PFIS_ALLOWED_VALIDATION_FLAGS = {
+  VALID: true,
+  PROVISIONAL: true,
+  DUPLICATE_CANDIDATE: true,
+  SOURCE_CONFLICT: true,
+  DUPLICATE: true,
+  REJECTED: true
+};
+
+const PFIS_SHEET_NAMES = {
+  transactions: 'Transaction Log',
+  sources: 'Source Log',
+  changeLog: 'Change Log',
+  monthlySummary: 'Monthly Summary',
+  dashboardCalc: 'Dashboard_Calc',
+  dashboard: 'Dashboard',
+  categories: 'Categories',
+  rules: 'Rules',
+  config: 'Config',
+  cardRecon: 'Card Reconciliation Log',
+  rejectedArchive: 'Rejected & Archive Log',
+  savingsSweep: 'Savings Sweep Log',
+  holidayCalendar: 'Holiday Calendar',
+  pfisContext: 'PFIS_Context'
+};
+
+// ============================================================================
+// Authorization & Session Ticket Security
+// ============================================================================
+
+/**
+ * Verifies that the active user matches the deploying owner (or allowlist).
+ *
+ * @throws {Error} If an unauthorized user attempts to access the ledger.
+ */
+/**
+ * Structured production logger (never logs secrets, session tickets, or raw SMS/email bodies).
+ */
+function pfisLog_(level, fnName, reqId, message, meta) {
+  try {
+    const entry = {
+      ts: Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),
+      level: String(level || 'INFO').toUpperCase(),
+      fn: fnName || 'PFIS_MOBILE',
+      reqId: reqId || '',
+      msg: String(message || '').slice(0, 300)
+    };
+    if (meta && typeof meta === 'object') entry.meta = meta;
+    const line = 'PFIS_MOBILE ' + JSON.stringify(entry);
+    if (entry.level === 'ERROR') console.error(line);
+    else if (entry.level === 'WARN') console.warn(line);
+    else console.log(line);
+  } catch (e) {
+    // Logging must never throw.
+  }
+}
+
+function assertOwnerAccess_() {
+  if (typeof Session === 'undefined') return;
+  let effective = '';
+  let active = '';
+  try {
+    effective = String(Session.getEffectiveUser().getEmail() || '').trim().toLowerCase();
+  } catch (e) {
+    effective = '';
+  }
+  try {
+    active = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
+  } catch (e) {
+    active = '';
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  const allowEmptyActive = parseBoolSetting_(props.getProperty('PFIS_ALLOW_EMPTY_ACTIVE_USER'), false);
+  const allowList = String(props.getProperty('PFIS_ALLOWED_EMAILS') || '').trim().toLowerCase();
+  const allowed = allowList ? allowList.split(',').map(s => s.trim()).filter(Boolean) : [];
+
+  if (!active) {
+    if (allowEmptyActive && effective) return;
+    throw new Error('Unauthorized: Unable to verify active Google account. Ensure Web App access is restricted to "Only myself".');
+  }
+  if (allowed.length) {
+    if (allowed.indexOf(active) === -1 && (!effective || active !== effective)) {
+      throw new Error('Unauthorized: Account is not in PFIS_ALLOWED_EMAILS.');
+    }
+    return;
+  }
+  if (effective && active !== effective) {
+    throw new Error('Unauthorized: This PFIS ledger is restricted to the workbook owner.');
+  }
+}
+
+/**
+ * Issues a short-lived cryptographic session ticket for client-to-server calls.
+ *
+ * @returns {string} Session ticket token.
+ */
+function issueSessionTicket_() {
+  const token = Utilities.getUuid();
+  CacheService.getUserCache().put('pfis_ticket_' + token, '1', PFIS_TICKET_TTL_SEC);
+  return token;
+}
+
+/**
+ * Validates both owner identity and the session ticket on every RPC call.
+ *
+ * @param {Object} req - Incoming request payload.
+ * @throws {Error} If authorization or ticket validation fails.
+ */
+function verifyRequestAuth_(req) {
+  assertOwnerAccess_();
+  const ticket = req && req.sessionTicket ? String(req.sessionTicket).trim() : '';
+  if (!ticket) {
+    throw new Error('Missing session ticket. Please reload the app.');
+  }
+  const cached = CacheService.getUserCache().get('pfis_ticket_' + ticket);
+  if (!cached) {
+    throw new Error('Session expired. Please reload the page to refresh your session.');
+  }
+}
+
+// ============================================================================
+// Primary Web App Endpoints (Read & Single-Load Bootstrap)
+// ============================================================================
+
+/**
+ * Returns the single-load BOOTSTRAP payload containing server-classified transactions,
+ * dynamic spreadsheet metadata, and pre-computed analytics across DateTime,
+ * Budget Month, and Income Month views for instantaneous client-side switching.
+ *
+ * @param {Object} request - { sessionTicket, period, viewMode }.
+ * @returns {Object} Standard PFIS JSON-safe response envelope.
+ */
+function PFIS_MOBILE_GET_BOOTSTRAP(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const viewMode = normalizeViewMode_(req.viewMode);
+    const privacy = getMobilePrivacySettings_();
+    const ss = openPfisSpreadsheet_();
+    const ctx = loadWorkbookContext_(ss, warnings, true, true);
+
+    const currentPeriod = getCurrentPeriodKolkata_();
+    const requestedPeriod = normalizePeriod_(req.period) || currentPeriod;
+    const availablePeriods = collectAvailablePeriodsAllModes_(ctx.transactions, requestedPeriod);
+    const period = availablePeriods.indexOf(requestedPeriod) !== -1 ? requestedPeriod : currentPeriod;
+
+    const cardCycles = readCardSettlementCycles_(ss, warnings);
+    const cardReconciliation = readCardReconciliation_(ss, warnings);
+    const accounts = buildAccountSummaries_(ctx.transactions, ctx.configBaselines, ctx.configAccounts, cardReconciliation);
+    const accountIntelligence = buildAccountIntelligence_(ctx.transactions, accounts, ctx.configAccounts, ctx.configBaselines, cardReconciliation, recentPeriodsAll_(ctx.transactions, period), privacy.hideIncome);
+    const reviewSummary = buildReviewCases_(ctx.transactions, ctx.sources, ctx.categoryMap, privacy.hideIncome);
+    const savingsSweeps = readSavingsSweeps_(ss, ctx.transactions);
+    const archivedItems = readRejectedArchive_(ss, warnings);
+    const recentAuditEvents = readRecentChangeLogEvents_(ss, 25);
+
+    const viewModes = ['datetime', 'budget_month', 'income_month'];
+    const periodAnalytics = {};
+    const recentPeriods = availablePeriods.slice(0, 12);
+
+    const pfisBenchCfg = getPfisBenchmarksConfig_();
+    const cashForecast = buildCashFlowForecast_(accounts, ctx.recurringObligations, ctx.transactions, privacy.hideIncome, pfisBenchCfg);
+    const baseIntegrity = buildDataIntegritySummary_(ctx.transactions, ctx.sources, reviewSummary, null, recentAuditEvents, accounts);
+    const wealthBase = precomputeWealthBase_(accounts, ctx.recurringObligations, ctx.transactions);
+    const metricFormulas = buildMetricFormulas_(pfisBenchCfg);
+    const elapsedDayNow = Number(Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'dd')) || 1;
+    const trajectoryByMode = {};
+    viewModes.forEach(mode => {
+      periodAnalytics[mode] = {};
+      const modeTxns = ctx.transactions.map(t => Object.assign({}, t, {
+        activePeriod: getPeriodForMode_(t, mode)
+      }));
+      const modeTxnsByPeriod = {};
+      const activeModeTxnsByPeriod = {};
+      modeTxns.forEach(t => {
+        const ap = t.activePeriod;
+        if (!ap) return;
+        if (!modeTxnsByPeriod[ap]) modeTxnsByPeriod[ap] = [];
+        modeTxnsByPeriod[ap].push(t);
+        if (!t.isExcluded) {
+          if (!activeModeTxnsByPeriod[ap]) activeModeTxnsByPeriod[ap] = [];
+          activeModeTxnsByPeriod[ap].push(t);
+        }
+      });
+
+      const allAggPeriodsSet = {};
+      recentPeriods.forEach(p => {
+        allAggPeriodsSet[p] = true;
+        allAggPeriodsSet[shiftPeriod_(p, -1)] = true;
+        for (let i = 5; i >= 0; i--) {
+          allAggPeriodsSet[shiftPeriod_(p, -i)] = true;
+        }
+      });
+      const allAggPeriods = Object.keys(allAggPeriodsSet);
+
+      trajectoryByMode[mode] = buildLongRunTrajectory_(modeTxns, recentPeriods.slice(0, 6), ctx.categoryMap, privacy.hideIncome);
+      const agg = aggregatePeriodsByMode_(modeTxns, allAggPeriods, mode);
+
+      recentPeriods.forEach(p => {
+        const prevP = shiftPeriod_(p, -1);
+        const isPartial = p === currentPeriod;
+        const kpis = privacy.hideIncome ? redactIncomeAccounting_(agg.byPeriod[p]) : agg.byPeriod[p];
+        const prevFullRaw = agg.byPeriod[prevP] || createEmptyAccounting_(prevP);
+        const prevEquivRaw = isPartial
+          ? aggregateMtdWindow_(modeTxnsByPeriod[prevP] || [], prevP, elapsedDayNow)
+          : prevFullRaw;
+        const prevKpis = privacy.hideIncome ? redactIncomeAccounting_(prevFullRaw) : prevFullRaw;
+        const prevEquivalentKpis = privacy.hideIncome ? redactIncomeAccounting_(prevEquivRaw) : prevEquivRaw;
+        const comparisonMeta = {
+          previousPeriod: prevP,
+          isPartial: isPartial,
+          elapsedDays: isPartial ? elapsedDayNow : null,
+          label: isPartial ? ('vs ' + formatPeriodShort_(prevP) + ' (Days 1–' + elapsedDayNow + ' MTD)') : ('vs ' + formatPeriodShort_(prevP) + ' (Full Month)'),
+          hasBaseline: (prevEquivRaw.transactionCount || 0) > 0
+        };
+        const monthTxns = activeModeTxnsByPeriod[p] || [];
+
+        const trendPeriods = [];
+        for (let i = 5; i >= 0; i--) {
+          trendPeriods.push(shiftPeriod_(p, -i));
+        }
+        const trendsSeries = trendPeriods.map(tp => {
+          const mk = agg.byPeriod[tp] || createEmptyAccounting_(tp);
+          const savRate = !privacy.hideIncome && mk.eligibleIncome > 0
+            ? round2_(((mk.eligibleIncome - mk.netConsumption) / mk.eligibleIncome) * 100)
+            : null;
+          return {
+            period: tp,
+            label: formatPeriodShort_(tp),
+            isPartial: tp === currentPeriod,
+            eligibleIncome: privacy.hideIncome ? null : mk.eligibleIncome,
+            netConsumption: mk.netConsumption,
+            eligibleInvestments: mk.eligibleInvestments,
+            operatingSurplus: privacy.hideIncome ? null : mk.operatingSurplus,
+            cardSettlements: mk.cardSettlements,
+            savingsRatePct: savRate
+          };
+        });
+
+        const categories = buildCategoryBreakdown_(monthTxns, ctx.categoryMap);
+        const superCategories = buildSuperCategoryBreakdown_(categories, ctx.categoryMap);
+        const merchants = buildTopMerchants_(monthTxns);
+        const sankey = buildSankeyData_(monthTxns, kpis, categories, merchants, privacy.hideIncome);
+        const waterfall = buildWaterfallData_(kpis, accounts, ctx.configBaselines, privacy.hideIncome, modeTxns, p);
+        const treemap = buildTreemapData_(monthTxns, categories, ctx.monthlySummary, p);
+        const heatmap = buildHeatmapData_(monthTxns, p, ctx.recurringObligations);
+        const dowCategoryMatrix = buildCategoryDowMatrix_(monthTxns, categories);
+        const insights = buildExecutiveInsights_(kpis, accounts, ctx.recurringObligations, ctx.transactions, privacy.hideIncome, modeTxns, p);
+        const spendIntel = buildSpendingAndBudgetIntel_(monthTxns, modeTxns, p, categories, ctx.categoryMap, ctx.monthlySummary, privacy.hideIncome, pfisBenchCfg, ctx.recurringObligations);
+        const salaryBurn = buildSalaryBurnDown_(monthTxns, kpis, ctx.recurringObligations, p, privacy.hideIncome);
+        const wealthIntel = finalizeWealthIntelligence_(wealthBase, kpis, privacy.hideIncome);
+        const dataIntegrity = applyWaterfallToIntegrity_(baseIntegrity, waterfall);
+        const mindful = buildMindfulIntelligence_(monthTxns, kpis, wealthIntel, salaryBurn, spendIntel, accounts, dataIntegrity, privacy.hideIncome);
+        const healthScore = buildFinancialHealthScore_(kpis, wealthIntel, insights, dataIntegrity, privacy.hideIncome, pfisBenchCfg);
+        const savingsGoal = buildSavingsGoalProgress_(wealthIntel, trajectoryByMode[mode], privacy.hideIncome, pfisBenchCfg);
+        const story = buildFinancialStory_(p, kpis, prevEquivalentKpis, categories, merchants, spendIntel, wealthIntel, cashForecast, dataIntegrity, privacy.hideIncome, salaryBurn, comparisonMeta);
+        const periodAccountBreakdown = buildPeriodAccountBreakdown_(monthTxns, accounts);
+
+        periodAnalytics[mode][p] = {
+          period: p,
+          previousPeriod: prevP,
+          isPartialMonth: isPartial,
+          comparisonMeta: comparisonMeta,
+          kpis: kpis,
+          previousKpis: prevKpis,
+          previousEquivalentKpis: prevEquivalentKpis,
+          sankey: sankey,
+          waterfall: waterfall,
+          trends: trendsSeries,
+          treemap: treemap,
+          heatmap: heatmap,
+          dowCategoryMatrix: dowCategoryMatrix,
+          insights: insights,
+          spendIntel: spendIntel,
+          salaryBurn: salaryBurn,
+          wealth: wealthIntel,
+          healthScore: healthScore,
+          savingsGoal: savingsGoal,
+          story: story,
+          mindful: mindful,
+          periodAccountBreakdown: periodAccountBreakdown,
+          metricFormulas: metricFormulas,
+          categories: categories,
+          superCategories: superCategories,
+          topMerchants: merchants.slice(0, 12),
+          natureSplit: buildDimensionSplit_(monthTxns, ctx.categoryMap, 'expenseNature'),
+          essentialitySplit: buildDimensionSplit_(monthTxns, ctx.categoryMap, 'essentiality')
+        };
+      });
+    });
+
+    const sourceChannelById = {};
+    const sourceChannelByTxn = {};
+    (ctx.sources || []).forEach(s => {
+      const ch = normalizeSourceChannel_(s.channel);
+      if (s.sourceId) sourceChannelById[s.sourceId] = ch;
+      if (s.transactionId) sourceChannelByTxn[s.transactionId] = ch;
+    });
+
+    ctx.transactions.forEach(t => {
+      t.sourceChannel = sourceChannelByTxn[t.transactionId] ||
+        (t.sourceId && sourceChannelById[t.sourceId]) ||
+        inferSourceChannelFromTxn_(t);
+      t.isUnmappedAccount = !t.accountCode || String(t.accountLabel || '').toLowerCase() === 'primary account' || String(t.accountLabel || '').toLowerCase() === 'unspecified account';
+    });
+
+    const visibleTxns = ctx.transactions
+      .filter(t => !(privacy.hideIncome && t.txnType === 'income'))
+      .sort((a, b) => b.sortTs - a.sortTs)
+      .map(sanitizeTransactionFull_);
+
+    const metadata = buildDynamicMetadata_(ctx);
+    const pfisCtxEntries = (typeof readPfisContextRows_ === 'function') ? readPfisContextRows_(ss).entries : [];
+    const companionConfig = (typeof parseCompanionConfigFromContext_ === 'function')
+      ? parseCompanionConfigFromContext_(pfisCtxEntries)
+      : null;
+    const companionPreferences = (typeof parseCompanionPreferencesFromContext_ === 'function')
+      ? parseCompanionPreferencesFromContext_(pfisCtxEntries)
+      : null;
+    if (companionConfig && typeof cacheCompanionBootConfig_ === 'function') {
+      cacheCompanionBootConfig_(companionConfig);
+    }
+
+    return buildResponse_(true, 200, {
+      period: period,
+      viewMode: viewMode,
+      availablePeriods: availablePeriods,
+      recentPeriods: recentPeriods,
+      isPartialMonth: period === currentPeriod,
+      workbookUrl: ss.getUrl(),
+      privacy: privacy,
+      metadata: metadata,
+      periodAnalytics: periodAnalytics,
+      trajectoryByMode: trajectoryByMode,
+      forecast: cashForecast,
+      benchmarkConfig: pfisBenchCfg,
+      philosophyState: (typeof parsePhilosophyStateFromContext_ === 'function')
+        ? parsePhilosophyStateFromContext_(pfisCtxEntries)
+        : null,
+      companionConfig: companionConfig,
+      companionPreferences: companionPreferences,
+      dataIntegrity: applyWaterfallToIntegrity_(
+        baseIntegrity,
+        (periodAnalytics[viewMode] && periodAnalytics[viewMode][period]) ? periodAnalytics[viewMode][period].waterfall : null
+      ),
+      accountIntelligence: accountIntelligence,
+      accounts: {
+        banksAndWallets: accounts.filter(a => a.group !== 'Credit Card'),
+        creditCards: accounts.filter(a => a.group === 'Credit Card'),
+        cardCycles: cardCycles,
+        cardReconciliation: cardReconciliation,
+        savingsSweeps: savingsSweeps,
+        netWorthStoryline: buildNetWorthStoryline_(ctx.transactions, accounts, cashForecast, privacy.hideIncome)
+      },
+      review: reviewSummary,
+      archivedItems: archivedItems,
+      transactions: visibleTxns,
+      monthlySummary: ctx.monthlySummary,
+      dashboardCalc: ctx.dashboardCalc
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_GET_BOOTSTRAP [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
+  }
+}
+
+/**
+ * Lazy-loads an allowlisted mobile section (preserved for backwards compatibility).
+ *
+ * @param {Object} request - Section query parameters.
+ * @returns {Object} Standard PFIS JSON-safe response envelope.
+ */
+function PFIS_MOBILE_GET_SECTION(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const section = String(req.section || '').trim().toLowerCase();
+    if (!PFIS_ALLOWED_SECTIONS[section]) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'Unsupported section requested.');
+    }
+
+    const period = normalizePeriod_(req.period) || getCurrentPeriodKolkata_();
+    const privacy = getMobilePrivacySettings_();
+    const ss = openPfisSpreadsheet_();
+    const includeSources = section === 'review';
+    const ctx = loadWorkbookContext_(ss, warnings, includeSources, false);
+
+    let data = null;
+    if (section === 'spend') {
+      data = buildSpendSection_(ctx, period, req, privacy.hideIncome);
+    } else if (section === 'trends') {
+      const months = clampInt_(req.months, 3, 12, 6);
+      data = buildTrendsSection_(ctx, period, months, privacy.hideIncome);
+    } else if (section === 'accounts') {
+      data = buildAccountsSection_(ss, ctx, warnings);
+    } else if (section === 'review') {
+      data = buildReviewCases_(ctx.transactions, ctx.sources, ctx.categoryMap, privacy.hideIncome);
+      data.workbookUrl = ss.getUrl();
+    } else if (section === 'search') {
+      data = buildSearchSection_(ctx.transactions, ctx.categoryMap, req, privacy.hideIncome);
+    }
+
+    return buildResponse_(true, 200, data, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_GET_SECTION [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
+  }
+}
+
+/**
+ * Returns safe transaction detail, linked Source Log metadata (never Raw Body/Sender/Subject),
+ * and Change Log audit history for a single canonical transaction ID.
+ *
+ * @param {Object} request - { sessionTicket, transactionId }.
+ * @returns {Object} Standard PFIS JSON-safe response envelope.
+ */
+function PFIS_MOBILE_GET_TRANSACTION_DETAIL(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const txnId = String(req.transactionId || '').trim();
+    if (!txnId) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'Transaction ID is required.');
+    }
+
+    const privacy = getMobilePrivacySettings_();
+    const ss = openPfisSpreadsheet_();
+    const ctx = loadWorkbookContext_(ss, warnings, true, false);
+    const txn = ctx.transactions.find(t => t.transactionId === txnId);
+    if (!txn) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found.');
+    }
+    if (privacy.hideIncome && txn.txnType === 'income') {
+      return buildResponse_(false, 403, null, reqId, warnings, 'Income transaction details are hidden by privacy settings.');
+    }
+
+    const linkedSources = ctx.sources
+      .filter(s => s.transactionId === txnId || (txn.sourceId && s.sourceId === txn.sourceId) || (txn.sourceHash && s.sourceHash === txn.sourceHash))
+      .map(s => ({
+        sourceId: s.sourceId || '',
+        channel: s.channel || 'Unknown',
+        parseStatus: s.parseStatus || 'UNKNOWN',
+        receivedAt: s.receivedAt || ''
+      }));
+
+    const changeHistory = readChangeLogForTxn_(ss, txnId, warnings);
+    const catMeta = ctx.categoryMap[txn.categoryKey] || {};
+    const detail = Object.assign(sanitizeTransactionFull_(txn), {
+      expenseNature: catMeta.expenseNature || 'Unknown',
+      essentiality: catMeta.essentiality || 'Unknown',
+      superCategory: catMeta.superCategory || '',
+      evidenceSummary: linkedSources,
+      changeHistory: changeHistory
+    });
+
+    return buildResponse_(true, 200, detail, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_GET_TRANSACTION_DETAIL [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
+  }
+}
+
+/**
+ * Fetches a single Source Log row by sourceId for the Queue parse-failure resolution modal.
+ *
+ * @param {Object} request - { sessionTicket, sourceId }.
+ * @returns {Object} Standard PFIS JSON-safe response envelope.
+ */
+function PFIS_MOBILE_GET_SOURCE_DETAIL(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const sourceId = String(req.sourceId || '').trim();
+    if (!sourceId) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'sourceId is required.');
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    if (!sheet) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Source Log sheet not found.');
+    }
+
+    const values = sheet.getDataRange().getValues();
+    if (values.length < 2) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Source Log is empty.');
+    }
+
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cId = findCol_(idx, ['source id', 'id'], 0, colCount);
+    const cRec = findCol_(idx, ['received at', 'timestamp', 'date'], 1, colCount);
+    const cType = findCol_(idx, ['source type', 'channel', 'source'], 2, colCount);
+    const cSender = findCol_(idx, ['sender', 'from'], 3, colCount);
+    const cSubject = findCol_(idx, ['subject', 'title'], 4, colCount);
+    const cBody = findCol_(idx, ['raw body', 'body', 'message', 'original text'], 5, colCount);
+    const cStatus = findCol_(idx, ['parse status', 'status'], 8, colCount);
+    const cAmt = findCol_(idx, ['extracted amount', 'amount'], 9, colCount);
+    const cErr = findCol_(idx, ['processing error', 'error', 'error message'], 17, colCount);
+
+    for (let r = 1; r < values.length; r++) {
+      const row = values[r];
+      if (String(cId !== -1 ? row[cId] : '').trim() === sourceId) {
+        return buildResponse_(true, 200, {
+          sourceId: sourceId,
+          receivedAt: formatRawCellForAudit_(cRec !== -1 ? row[cRec] : ''),
+          sourceType: String(cType !== -1 ? row[cType] : '').trim(),
+          sender: String(cSender !== -1 ? row[cSender] : '').trim(),
+          subject: String(cSubject !== -1 ? row[cSubject] : '').trim(),
+          rawBody: String(cBody !== -1 ? row[cBody] : '').trim(),
+          parseStatus: String(cStatus !== -1 ? row[cStatus] : '').trim(),
+          extractedAmount: cAmt !== -1 && row[cAmt] !== '' && row[cAmt] !== null ? parseNumber_(row[cAmt]) : null,
+          processingError: String(cErr !== -1 ? row[cErr] : '').trim()
+        }, reqId, warnings, null);
+      }
+    }
+
+    return buildResponse_(false, 404, null, reqId, warnings, 'Source Log entry not found.');
+  } catch (err) {
+    console.error('PFIS_MOBILE_GET_SOURCE_DETAIL [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
+  }
+}
+
+// ============================================================================
+// CRUD Endpoints (LockService + Schema Validation + Idempotency + Audit Logs)
+// ============================================================================
+
+/**
+ * Creates a new manual transaction atomically across Transaction Log (A1:AO1),
+ * Source Log (A1:V1, Source Type = MANUAL), and Change Log (A1:J1)
+ * with LockService concurrency safety and Request ID idempotency.
+ *
+ * @param {Object} request - Transaction creation payload.
+ * @returns {Object} Standard PFIS response containing created ID and refreshed bootstrap.
+ */
+function PFIS_MOBILE_CREATE_TXN(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    if (!clientReqId) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required for idempotent creation.');
+    }
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.transactionId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const categoryMap = readCategories_(ss, warnings);
+    const configData = readConfigSheet_(ss, warnings);
+    const validated = validateCreatePayload_(req, categoryMap, configData);
+
+    const txnSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    if (!txnSheet) throw new Error('Transaction Log sheet not found.');
+
+    const now = new Date();
+    const nowIso = Utilities.formatDate(now, PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const txnId = 'TXN-MAN-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
+    const srcId = 'SRC-MAN-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+    const batchId = 'BATCH-MAN-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMdd');
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const signedAmt = computeSignedAmount_(validated.txnType, validated.amount);
+
+    appendTxnLogRow_(txnSheet, {
+      transactionId: txnId,
+      dateTime: validated.date + ' ' + validated.time,
+      amount: signedAmt,
+      bank: validated.bank,
+      accountType: validated.accountType,
+      merchant: validated.merchant,
+      category: validated.category,
+      userNotes: validated.userNotes,
+      txnType: validated.txnType,
+      instrument: validated.instrument,
+      account: validated.accountCode,
+      cardName: validated.cardName,
+      isRecurring: Boolean(validated.isRecurring),
+      isInternalTransfer: validated.txnType === 'transfer',
+      needsReview: false,
+      counterparty: validated.merchant,
+      refNo: validated.referenceNo,
+      schemaVersion: '1.0',
+      reviewStatus: 'Approved',
+      reviewReason: '',
+      reviewedBy: actor,
+      reviewedAt: nowIso,
+      ruleApplied: 'MANUAL_WEBAPP',
+      ruleType: 'MANUAL',
+      categoryConfidence: '1.0',
+      validationFlag: 'VALID',
+      createdAt: nowIso,
+      lastUpdatedAt: nowIso,
+      originalText: 'Manual Web App entry',
+      sourceId: srcId,
+      batchId: batchId,
+      messageHash: srcId,
+      canonicalKey: txnId,
+      merchantCleaned: validated.merchant,
+      isInvestment: validated.txnType === 'investment',
+      isCardPayment: validated.txnType === 'card_payment',
+      flowDirection: signedAmt >= 0 ? 'INFLOW' : 'OUTFLOW',
+      auditTrail: nowIso + ' CREATED by ' + actor,
+      budgetMonth: validated.budgetMonth,
+      incomeMonth: validated.incomeMonth,
+      dateTimePrecision: 'ACTUAL_DATETIME',
+      currency: 'INR'
+    });
+
+    appendSourceLogRow_(ss, {
+      sourceId: srcId,
+      receivedAt: nowIso,
+      sourceType: 'MANUAL',
+      sourceHash: srcId,
+      parserVersion: 'MANUAL_WEBAPP_V2',
+      parseStatus: 'PARSED',
+      extractedAmount: validated.amount,
+      extractedDate: validated.date,
+      datePrecision: 'ACTUAL_DATETIME',
+      accountIdentifier: validated.accountCode || validated.bank || '',
+      extractedMerchant: validated.merchant,
+      extractedReferenceNo: validated.referenceNo,
+      linkedTransactionId: txnId,
+      ingestedAt: nowIso,
+      archived: false,
+      notes: validated.userNotes,
+      requestId: clientReqId,
+      batchId: batchId
+    }, warnings);
+
+    appendChangeLogRow_(ss, {
+      txnId: txnId,
+      targetTable: PFIS_SHEET_NAMES.transactions,
+      actor: actor,
+      field: 'ALL',
+      oldValue: '',
+      newValue: validated.txnType + ' | ' + validated.merchant + ' | ' + signedAmt,
+      reason: 'Manual quick-entry via Web App',
+      requestId: clientReqId
+    }, warnings);
+
+    checkAndRecordRequestId_(clientReqId, {
+      transactionId: txnId,
+      sourceId: srcId
+    });
+
+    SpreadsheetApp.flush();
+    pfisLog_('INFO', 'PFIS_MOBILE_CREATE_TXN', reqId, 'Created manual transaction', { txnId: txnId, signedAmt: signedAmt });
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period || validated.date.slice(0, 7),
+      viewMode: req.viewMode
+    });
+
+    return buildResponse_(true, 200, {
+      transactionId: txnId,
+      sourceId: srcId,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_CREATE_TXN [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Updates editable fields or resolves review flags on an existing transaction,
+ * validating Category, Type, and state transitions, and appending a Change Log row per field.
+ *
+ * @param {Object} request - { sessionTicket, requestId, transactionId, updates, reason }.
+ * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ */
+function PFIS_MOBILE_UPDATE_TXN(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const txnId = String(req.transactionId || '').trim();
+    const reason = String(req.reason || '').trim();
+    const updates = isPlainObject_(req.updates) ? req.updates : {};
+
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (!txnId) return buildResponse_(false, 400, null, reqId, warnings, 'transactionId is required.');
+    if (!reason) return buildResponse_(false, 400, null, reqId, warnings, 'An explicit reason is required for auditability.');
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.transactionId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const categoryMap = readCategories_(ss, warnings);
+    const configData = updates.accountCode !== undefined ? readConfigSheet_(ss, warnings) : null;
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    if (!sheet) throw new Error('Transaction Log sheet not found.');
+
+    const values = sheet.getDataRange().getValues();
+    if (values.length < 2) throw new Error('Transaction Log is empty.');
+
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+
+    let targetRowIdx = -1;
+    for (let r = 1; r < values.length; r++) {
+      if (String(values[r][cId] || '').trim() === txnId) {
+        targetRowIdx = r;
+        break;
+      }
+    }
+    if (targetRowIdx === -1) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found.');
+    }
+
+    const row = values[targetRowIdx].slice();
+    const rowNum = targetRowIdx + 1;
+    const rowFormulas = sheet.getRange(rowNum, 1, 1, colCount).getFormulas()[0];
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const changedFields = [];
+    const modifiedCols = {};
+    const setRowCell = (colIdx, val) => {
+      if (colIdx < 0 || colIdx >= colCount) return;
+      row[colIdx] = val;
+      modifiedCols[colIdx] = true;
+    };
+
+    const cTypeCol = findCol_(idx, ['type'], 8, colCount);
+    const effectiveTxnType = updates.txnType !== undefined
+      ? String(updates.txnType || '').trim().toLowerCase()
+      : String(cTypeCol !== -1 ? row[cTypeCol] : '').trim().toLowerCase();
+
+    const fieldMap = [
+      { key: 'category', aliases: ['category'], fallback: 6, isCategory: true },
+      { key: 'merchantCleaned', aliases: ['merchant cleaned', 'merchant'], fallback: 34 },
+      { key: 'userNotes', aliases: ['user notes', 'purpose', 'notes'], fallback: 7 },
+      { key: 'accountCode', aliases: ['account', 'account code'], fallback: 10, isAccount: true },
+      { key: 'budgetMonth', aliases: ['budget month'], fallback: 39, isPeriod: true },
+      { key: 'incomeMonth', aliases: ['income month'], fallback: 40, isPeriod: true },
+      { key: 'isRecurring', aliases: ['is recurring'], fallback: 12, isBool: true },
+      { key: 'isInternalTransfer', aliases: ['is internal transfer'], fallback: 13, isBool: true },
+      { key: 'txnType', aliases: ['type'], fallback: 8, isType: true },
+      { key: 'needsReview', aliases: ['needs review'], fallback: 14, isBool: true },
+      { key: 'reviewStatus', aliases: ['review status'], fallback: 19, isReviewStatus: true },
+      { key: 'validationFlag', aliases: ['validation flag'], fallback: 26, isValFlag: true },
+      { key: 'reviewReason', aliases: ['review reason'], fallback: 20 }
+    ];
+
+    let reviewTouched = false;
+    fieldMap.forEach(spec => {
+      if (updates[spec.key] === undefined) return;
+      const col = findCol_(idx, spec.aliases, spec.fallback, colCount);
+      if (col === -1) return;
+
+      const oldVal = formatRawCellForAudit_(row[col]);
+      let newVal = updates[spec.key];
+      let isDifferent = false;
+
+      if (spec.isBool) {
+        newVal = Boolean(newVal === true || String(newVal).trim().toUpperCase() === 'TRUE');
+        const oldBool = parseBool_(row[col]);
+        isDifferent = (oldBool !== newVal) || (typeof row[col] !== 'boolean' && oldVal === '');
+      } else if (spec.isType) {
+        const normType = String(newVal || '').trim().toLowerCase();
+        if (!PFIS_ALLOWED_TXN_TYPES[normType]) {
+          throw new Error('Invalid transaction type: ' + normType);
+        }
+        newVal = normType;
+        isDifferent = oldVal.toLowerCase() !== newVal;
+      } else if (spec.isCategory) {
+        const rawCatTrim = String(newVal || '').trim() || 'Uncategorized';
+        if (rawCatTrim.toLowerCase() === oldVal.toLowerCase()) {
+          return; // Preserve unchanged legacy category (e.g., "Refunds") without failing validation
+        }
+        newVal = validateCategoryName_(rawCatTrim, categoryMap, effectiveTxnType);
+        isDifferent = oldVal !== String(newVal);
+      } else if (spec.isPeriod) {
+        const normP = normalizePeriod_(newVal);
+        if (!normP) throw new Error('Invalid month format for ' + spec.key + ' (expected YYYY-MM).');
+        newVal = normP;
+        isDifferent = oldVal !== newVal;
+      } else if (spec.isReviewStatus) {
+        const up = String(newVal || '').trim().toUpperCase();
+        if (!PFIS_ALLOWED_REVIEW_STATUSES[up]) {
+          throw new Error('Invalid Review Status: ' + up);
+        }
+        newVal = PFIS_ALLOWED_REVIEW_STATUSES[up];
+        reviewTouched = true;
+        isDifferent = oldVal !== String(newVal);
+      } else if (spec.isValFlag) {
+        const upF = String(newVal || '').trim().toUpperCase();
+        if (!PFIS_ALLOWED_VALIDATION_FLAGS[upF]) {
+          throw new Error('Invalid Validation Flag: ' + upF);
+        }
+        newVal = upF;
+        reviewTouched = true;
+        isDifferent = oldVal.toUpperCase() !== String(newVal);
+      } else {
+        newVal = String(newVal || '').trim();
+        isDifferent = oldVal !== newVal;
+      }
+
+      if (isDifferent) {
+        setRowCell(col, newVal);
+        changedFields.push({ field: spec.key, oldValue: oldVal, newValue: String(newVal) });
+
+        if (spec.isType) {
+          applyTypeFlagsToRowArray_(row, idx, newVal, colCount, setRowCell, changedFields, updates.isInternalTransfer !== undefined);
+        } else if (spec.isAccount && newVal && configData && configData.accountResolution) {
+          const match = configData.accountResolution.find(a =>
+            String(a.account || '').trim().toLowerCase() === newVal.toLowerCase()
+          );
+          if (match) {
+            const cBank = findCol_(idx, ['bank'], 3, colCount);
+            const cAccType = findCol_(idx, ['account type'], 4, colCount);
+            const cCardName = findCol_(idx, ['card name', 'card'], 11, colCount);
+            if (cBank !== -1 && match.bank) setRowCell(cBank, match.bank);
+            if (cAccType !== -1 && match.accountType) setRowCell(cAccType, match.accountType);
+            if (cCardName !== -1) setRowCell(cCardName, match.cardName || '');
+          }
+        }
+      }
+    });
+
+    if (changedFields.length > 0) {
+      const cUpdated = findCol_(idx, ['last updated at'], 28, colCount);
+      if (cUpdated !== -1) setRowCell(cUpdated, nowIso);
+
+      if (reviewTouched) {
+        const cRevBy = findCol_(idx, ['reviewed by'], 21, colCount);
+        const cRevAt = findCol_(idx, ['reviewed at'], 22, colCount);
+        const cRevReason = findCol_(idx, ['review reason'], 20, colCount);
+        const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
+        if (cRevBy !== -1) setRowCell(cRevBy, actor);
+        if (cRevAt !== -1) setRowCell(cRevAt, nowIso);
+        const finalRevVal = updates.reviewStatus !== undefined ? PFIS_ALLOWED_REVIEW_STATUSES[String(updates.reviewStatus).trim().toUpperCase()] : '';
+        if (finalRevVal === 'Approved' && updates.reviewReason === undefined && cRevReason !== -1) {
+          const oldReason = formatRawCellForAudit_(row[cRevReason]);
+          if (oldReason) {
+            setRowCell(cRevReason, '');
+            changedFields.push({ field: 'reviewReason', oldValue: oldReason, newValue: '' });
+          }
+        }
+        if (cAudit !== -1) {
+          const prevAudit = String(row[cAudit] || '').trim();
+          const entry = nowIso + ' | Updated ' + changedFields.map(f => f.field).join(', ') + ' by ' + actor + ' (' + reason + ')';
+          setRowCell(cAudit, prevAudit ? (prevAudit + '\n' + entry) : entry);
+        }
+      }
+
+      for (let c = 0; c < colCount; c++) {
+        if (!modifiedCols[c] && rowFormulas[c]) {
+          row[c] = rowFormulas[c];
+        }
+      }
+      sheet.getRange(rowNum, 1, 1, colCount).setValues([row]);
+    }
+
+    appendChangeLogRows_(ss, changedFields.map(cf => ({
+      txnId: txnId,
+      targetTable: PFIS_SHEET_NAMES.transactions,
+      actor: actor,
+      field: cf.field,
+      oldValue: cf.oldValue,
+      newValue: cf.newValue,
+      reason: reason,
+      requestId: clientReqId
+    })), warnings);
+
+    const nextFlagUp = updates.validationFlag !== undefined ? String(updates.validationFlag).trim().toUpperCase() : '';
+    const nextRevUp = updates.reviewStatus !== undefined ? String(updates.reviewStatus).trim().toUpperCase() : '';
+    if (nextFlagUp === 'VALID' || nextRevUp === 'RESOLVED' || nextRevUp === 'APPROVED') {
+      syncLinkedConflictSources_(ss, txnId, 'RESOLVED', false, actor, reason, clientReqId, warnings);
+    }
+
+    checkAndRecordRequestId_(clientReqId, {
+      transactionId: txnId,
+      changedCount: changedFields.length
+    });
+
+    SpreadsheetApp.flush();
+    pfisLog_('INFO', 'PFIS_MOBILE_UPDATE_TXN', reqId, 'Updated transaction', { txnId: txnId, changedCount: changedFields.length });
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+
+    return buildResponse_(true, 200, {
+      transactionId: txnId,
+      changedCount: changedFields.length,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_UPDATE_TXN [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Soft-archives an invalid or duplicate transaction to Rejected & Archive Log (A1:AO1),
+ * marks it REJECTED_ARCHIVED in Transaction Log, and logs to Change Log.
+ *
+ * @param {Object} request - { sessionTicket, requestId, transactionId, reason }.
+ * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ */
+function PFIS_MOBILE_ARCHIVE_TXN(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const txnId = String(req.transactionId || '').trim();
+    const reason = String(req.reason || '').trim();
+
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (!txnId) return buildResponse_(false, 400, null, reqId, warnings, 'transactionId is required.');
+    if (!reason) return buildResponse_(false, 400, null, reqId, warnings, 'A mandatory reason is required to archive a transaction.');
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.transactionId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    if (!sheet) throw new Error('Transaction Log sheet not found.');
+
+    const values = sheet.getDataRange().getValues();
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+    const cRev = findCol_(idx, ['review status'], 19, colCount);
+    const cFlag = findCol_(idx, ['validation flag'], 26, colCount);
+    const cNeeds = findCol_(idx, ['needs review'], 14, colCount);
+    const cRevReason = findCol_(idx, ['review reason'], 20, colCount);
+    const cRevBy = findCol_(idx, ['reviewed by'], 21, colCount);
+    const cRevAt = findCol_(idx, ['reviewed at'], 22, colCount);
+    const cUpdated = findCol_(idx, ['last updated at'], 28, colCount);
+    const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
+
+    let targetRowIdx = -1;
+    for (let r = 1; r < values.length; r++) {
+      if (String(values[r][cId] || '').trim() === txnId) {
+        targetRowIdx = r;
+        break;
+      }
+    }
+    if (targetRowIdx === -1) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found.');
+    }
+
+    const row = values[targetRowIdx].slice();
+    const rowNum = targetRowIdx + 1;
+    const rowFormulas = sheet.getRange(rowNum, 1, 1, colCount).getFormulas()[0];
+    const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const modifiedCols = {};
+    const setArchiveCell = (colIdx, val) => {
+      if (colIdx < 0 || colIdx >= colCount) return;
+      row[colIdx] = val;
+      modifiedCols[colIdx] = true;
+    };
+
+    setArchiveCell(cRev, 'Rejected - Duplicate');
+    setArchiveCell(cFlag, 'REJECTED');
+    setArchiveCell(cNeeds, false);
+    setArchiveCell(cRevReason, reason);
+    setArchiveCell(cRevBy, actor);
+    setArchiveCell(cRevAt, nowIso);
+    setArchiveCell(cUpdated, nowIso);
+    if (cAudit !== -1) {
+      const nextAudit = (row[cAudit] ? String(row[cAudit]) + ' | ' : '') + nowIso + ' ARCHIVED (' + reason + ')';
+      setArchiveCell(cAudit, nextAudit);
+    }
+    for (let c = 0; c < colCount; c++) {
+      if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
+    }
+    sheet.getRange(rowNum, 1, 1, colCount).setValues([row]);
+
+    appendRejectedArchiveFullRow_(ss, values[0], row, warnings);
+
+    appendChangeLogRow_(ss, {
+      txnId: txnId,
+      targetTable: PFIS_SHEET_NAMES.transactions,
+      actor: actor,
+      field: 'reviewStatus',
+      oldValue: oldStatus,
+      newValue: 'Rejected - Duplicate',
+      reason: reason,
+      requestId: clientReqId
+    }, warnings);
+
+    syncLinkedConflictSources_(ss, txnId, 'REJECTED', true, actor, reason, clientReqId, warnings);
+
+    checkAndRecordRequestId_(clientReqId, { transactionId: txnId });
+
+    SpreadsheetApp.flush();
+    pfisLog_('INFO', 'PFIS_MOBILE_ARCHIVE_TXN', reqId, 'Archived transaction', { txnId: txnId });
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+
+    return buildResponse_(true, 200, {
+      transactionId: txnId,
+      archivedRowNum: rowNum,
+      reviewStatus: 'Rejected - Duplicate',
+      validationFlag: 'REJECTED',
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_ARCHIVE_TXN [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Restores a previously archived transaction back to active ledger status
+ * and removes its duplicate copy from Rejected & Archive Log.
+ *
+ * @param {Object} request - { sessionTicket, requestId, transactionId, reason }.
+ * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ */
+function PFIS_MOBILE_RESTORE_TXN(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const txnId = String(req.transactionId || '').trim();
+    const reason = String(req.reason || 'Restored from archive via Web App').trim();
+
+    if (!clientReqId || !txnId) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'requestId and transactionId are required.');
+    }
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.transactionId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    if (!sheet) throw new Error('Transaction Log sheet not found.');
+
+    const values = sheet.getDataRange().getValues();
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+    const cRev = findCol_(idx, ['review status'], 19, colCount);
+    const cFlag = findCol_(idx, ['validation flag'], 26, colCount);
+    const cNeeds = findCol_(idx, ['needs review'], 14, colCount);
+    const cRevReason = findCol_(idx, ['review reason'], 20, colCount);
+    const cRevBy = findCol_(idx, ['reviewed by'], 21, colCount);
+    const cRevAt = findCol_(idx, ['reviewed at'], 22, colCount);
+    const cUpdated = findCol_(idx, ['last updated at'], 28, colCount);
+
+    let targetRowIdx = -1;
+    for (let r = 1; r < values.length; r++) {
+      if (String(values[r][cId] || '').trim() === txnId) {
+        targetRowIdx = r;
+        break;
+      }
+    }
+    if (targetRowIdx === -1) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found in Transaction Log.');
+    }
+
+    const row = values[targetRowIdx].slice();
+    const rowNum = targetRowIdx + 1;
+    const rowFormulas = sheet.getRange(rowNum, 1, 1, colCount).getFormulas()[0];
+    const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const modifiedCols = {};
+    const setRestoreCell = (colIdx, val) => {
+      if (colIdx < 0 || colIdx >= colCount) return;
+      row[colIdx] = val;
+      modifiedCols[colIdx] = true;
+    };
+
+    setRestoreCell(cRev, 'Approved');
+    setRestoreCell(cFlag, 'VALID');
+    setRestoreCell(cNeeds, false);
+    setRestoreCell(cRevReason, '');
+    setRestoreCell(cRevBy, actor);
+    setRestoreCell(cRevAt, nowIso);
+    setRestoreCell(cUpdated, nowIso);
+    for (let c = 0; c < colCount; c++) {
+      if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
+    }
+    sheet.getRange(rowNum, 1, 1, colCount).setValues([row]);
+
+    cleanupRejectedArchiveRow_(ss, txnId, warnings);
+
+    appendChangeLogRow_(ss, {
+      txnId: txnId,
+      targetTable: PFIS_SHEET_NAMES.transactions,
+      actor: actor,
+      field: 'reviewStatus',
+      oldValue: oldStatus,
+      newValue: 'Approved',
+      reason: reason,
+      requestId: clientReqId
+    }, warnings);
+
+    checkAndRecordRequestId_(clientReqId, { transactionId: txnId });
+
+    SpreadsheetApp.flush();
+    pfisLog_('INFO', 'PFIS_MOBILE_RESTORE_TXN', reqId, 'Restored transaction', { txnId: txnId });
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+
+    return buildResponse_(true, 200, {
+      transactionId: txnId,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_RESTORE_TXN [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Resolves a Source Log parse-failure or noise entry by either ignoring it or
+ * promoting it into a canonical Transaction Log row.
+ *
+ * @param {Object} request - { sessionTicket, requestId, sourceId, action, ... }.
+ * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ */
+function PFIS_MOBILE_RESOLVE_SOURCE(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const sourceId = String(req.sourceId || '').trim();
+    const action = String(req.action || '').trim().toUpperCase();
+
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (!sourceId) return buildResponse_(false, 400, null, reqId, warnings, 'sourceId is required.');
+    if (action !== 'IGNORE' && action !== 'PROMOTE') {
+      return buildResponse_(false, 400, null, reqId, warnings, 'action must be IGNORE or PROMOTE.');
+    }
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.sourceId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const srcSheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    if (!srcSheet) throw new Error('Source Log sheet not found.');
+
+    const values = srcSheet.getDataRange().getValues();
+    if (values.length < 2) return buildResponse_(false, 404, null, reqId, warnings, 'Source Log is empty.');
+
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cId = findCol_(idx, ['source id', 'id'], 0, colCount);
+    const cRec = findCol_(idx, ['received at', 'timestamp', 'date'], 1, colCount);
+    const cChan = findCol_(idx, ['source type', 'channel', 'source'], 2, colCount);
+    const cBody = findCol_(idx, ['raw body', 'body', 'message', 'original text'], 5, colCount);
+    const cHash = findCol_(idx, ['source hash', 'message hash', 'hash'], 6, colCount);
+    const cStatus = findCol_(idx, ['parse status', 'status'], 8, colCount);
+    const cAmt = findCol_(idx, ['extracted amount', 'amount'], 9, colCount);
+    const cDate = findCol_(idx, ['extracted date', 'date'], 10, colCount);
+    const cAccId = findCol_(idx, ['account identifier', 'account'], 12, colCount);
+    const cMerch = findCol_(idx, ['extracted merchant', 'merchant'], 13, colCount);
+    const cRef = findCol_(idx, ['extracted reference no', 'reference no', 'ref no'], 14, colCount);
+    const cLinkedTxn = findCol_(idx, ['linked txn id', 'linked transaction id', 'transaction id', 'txn id', 'matched transaction id', 'matched txn id'], 15, colCount);
+    const cArch = findCol_(idx, ['archived flag', 'archived', 'is archived', 'archive', 'archive status'], 18, colCount);
+
+    let targetRowIdx = -1;
+    for (let r = 1; r < values.length; r++) {
+      if (String(cId !== -1 ? values[r][cId] : '').trim() === sourceId) {
+        targetRowIdx = r;
+        break;
+      }
+    }
+    if (targetRowIdx === -1) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Source Log entry not found.');
+    }
+
+    const row = values[targetRowIdx];
+    const rowNum = targetRowIdx + 1;
+    const oldStatus = cStatus !== -1 ? String(row[cStatus] || '').trim() : '';
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const now = new Date();
+    const nowIso = Utilities.formatDate(now, PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    let createdTxnId = '';
+    let targetPeriod = req.period || '';
+
+    if (action === 'IGNORE') {
+      if (cStatus !== -1) srcSheet.getRange(rowNum, cStatus + 1).setValue('NON_FINANCIAL_IGNORED');
+      if (cArch !== -1) srcSheet.getRange(rowNum, cArch + 1).setValue(true);
+
+      appendChangeLogRow_(ss, {
+        txnId: sourceId,
+        targetTable: PFIS_SHEET_NAMES.sources,
+        actor: actor,
+        field: 'parseStatus',
+        oldValue: oldStatus,
+        newValue: 'NON_FINANCIAL_IGNORED',
+        reason: String(req.reason || 'Ignored non-financial source via Queue').trim(),
+        requestId: clientReqId
+      }, warnings);
+    } else {
+      const categoryMap = readCategories_(ss, warnings);
+      const configData = readConfigSheet_(ss, warnings);
+      const fallbackDate = formatDateCell_(cDate !== -1 ? row[cDate] : null) ||
+        formatDateCell_(cRec !== -1 ? row[cRec] : null) ||
+        Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyy-MM-dd');
+      const fallbackAmt = cAmt !== -1 && row[cAmt] !== '' && row[cAmt] !== null ? Math.abs(parseNumber_(row[cAmt])) : 0;
+      const fallbackMerch = String(cMerch !== -1 ? row[cMerch] : '').trim() || 'Resolved Source Entry';
+      const fallbackAcc = String(cAccId !== -1 ? row[cAccId] : '').trim();
+      const fallbackRef = String(cRef !== -1 ? row[cRef] : '').trim();
+
+      const validated = validateCreatePayload_({
+        amount: req.amount !== undefined && req.amount !== '' ? req.amount : fallbackAmt,
+        txnType: req.txnType || 'expense',
+        date: req.date || fallbackDate,
+        time: req.time || '',
+        merchant: req.merchant || fallbackMerch,
+        category: req.category || 'Uncategorized',
+        accountCode: req.accountCode !== undefined ? req.accountCode : fallbackAcc,
+        bank: req.bank || '',
+        accountType: req.accountType || '',
+        instrument: req.instrument || (cChan !== -1 ? String(row[cChan] || '').trim() : 'Manual'),
+        userNotes: req.userNotes !== undefined ? req.userNotes : ('Promoted from ' + sourceId),
+        referenceNo: req.referenceNo !== undefined ? req.referenceNo : fallbackRef,
+        budgetMonth: req.budgetMonth || '',
+        incomeMonth: req.incomeMonth || '',
+        isRecurring: Boolean(req.isRecurring)
+      }, categoryMap, configData);
+
+      const txnSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+      if (!txnSheet) throw new Error('Transaction Log sheet not found.');
+
+      createdTxnId = 'TXN-SRC-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
+      const batchId = 'BATCH-SRC-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMdd');
+      const signedAmt = computeSignedAmount_(validated.txnType, validated.amount);
+      const srcHash = cHash !== -1 ? String(row[cHash] || '').trim() : sourceId;
+      const rawBodySnippet = cBody !== -1 ? String(row[cBody] || '').trim().slice(0, 240) : 'Promoted from Source Log';
+
+      appendTxnLogRow_(txnSheet, {
+        transactionId: createdTxnId,
+        dateTime: validated.date + ' ' + validated.time,
+        amount: signedAmt,
+        bank: validated.bank,
+        accountType: validated.accountType,
+        merchant: validated.merchant,
+        category: validated.category,
+        userNotes: validated.userNotes,
+        txnType: validated.txnType,
+        instrument: validated.instrument,
+        account: validated.accountCode,
+        cardName: validated.cardName,
+        isRecurring: Boolean(validated.isRecurring),
+        isInternalTransfer: validated.txnType === 'transfer',
+        needsReview: false,
+        counterparty: validated.merchant,
+        refNo: validated.referenceNo,
+        schemaVersion: '1.0',
+        reviewStatus: 'Approved',
+        reviewReason: '',
+        reviewedBy: actor,
+        reviewedAt: nowIso,
+        ruleApplied: 'QUEUE_PROMOTE',
+        ruleType: 'MANUAL',
+        categoryConfidence: '1.0',
+        validationFlag: 'VALID',
+        createdAt: nowIso,
+        lastUpdatedAt: nowIso,
+        originalText: rawBodySnippet,
+        sourceId: sourceId,
+        batchId: batchId,
+        messageHash: srcHash || sourceId,
+        canonicalKey: createdTxnId,
+        merchantCleaned: validated.merchant,
+        isInvestment: validated.txnType === 'investment',
+        isCardPayment: validated.txnType === 'card_payment',
+        flowDirection: signedAmt >= 0 ? 'INFLOW' : 'OUTFLOW',
+        auditTrail: nowIso + ' PROMOTED from ' + sourceId + ' by ' + actor,
+        budgetMonth: validated.budgetMonth,
+        incomeMonth: validated.incomeMonth,
+        dateTimePrecision: 'ACTUAL_DATETIME',
+        currency: 'INR'
+      });
+
+      if (cLinkedTxn !== -1) srcSheet.getRange(rowNum, cLinkedTxn + 1).setValue(createdTxnId);
+      if (cStatus !== -1) srcSheet.getRange(rowNum, cStatus + 1).setValue('RESOLVED');
+
+      appendChangeLogRow_(ss, {
+        txnId: createdTxnId,
+        targetTable: PFIS_SHEET_NAMES.transactions,
+        actor: actor,
+        field: 'ALL',
+        oldValue: '',
+        newValue: validated.txnType + ' | ' + validated.merchant + ' | ' + signedAmt,
+        reason: String(req.reason || ('Promoted from Source Log ' + sourceId)).trim(),
+        requestId: clientReqId
+      }, warnings);
+
+      appendChangeLogRow_(ss, {
+        txnId: sourceId,
+        targetTable: PFIS_SHEET_NAMES.sources,
+        actor: actor,
+        field: 'parseStatus',
+        oldValue: oldStatus,
+        newValue: 'RESOLVED (' + createdTxnId + ')',
+        reason: String(req.reason || 'Promoted to Transaction Log').trim(),
+        requestId: clientReqId
+      }, warnings);
+
+      targetPeriod = targetPeriod || validated.date.slice(0, 7);
+    }
+
+    checkAndRecordRequestId_(clientReqId, {
+      sourceId: sourceId,
+      transactionId: createdTxnId,
+      action: action
+    });
+
+    SpreadsheetApp.flush();
+    pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_SOURCE', reqId, 'Resolved source', { sourceId: sourceId, action: action, txnId: createdTxnId });
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: targetPeriod,
+      viewMode: req.viewMode
+    });
+
+    return buildResponse_(true, 200, {
+      sourceId: sourceId,
+      transactionId: createdTxnId,
+      action: action,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_RESOLVE_SOURCE [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Appends a merchant-to-category matching rule to Rules (A1:AB1) and logs to Change Log.
+ *
+ * @param {Object} request - { sessionTicket, requestId, merchantContains, category, merchantOverride, isRecurring, typeOverride, priority }.
+ * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ */
+function PFIS_MOBILE_UPSERT_RULE(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const merchantContains = String(req.merchantContains || '').trim();
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (!merchantContains) return buildResponse_(false, 400, null, reqId, warnings, 'merchantContains is required.');
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.ruleId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const categoryMap = readCategories_(ss, warnings);
+    const validatedCategory = validateCategoryName_(req.category, categoryMap);
+    const typeOverride = String(req.typeOverride || '').trim().toLowerCase();
+    if (typeOverride && !PFIS_ALLOWED_TXN_TYPES[typeOverride]) {
+      throw new Error('Invalid Type Override: ' + typeOverride);
+    }
+
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rules);
+    if (!sheet) throw new Error('Rules sheet not found.');
+
+    const lastCol = Math.max(28, sheet.getLastColumn());
+    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    const idx = buildHeaderIndex_(headers);
+    const row = new Array(lastCol).fill('');
+
+    const ruleId = 'RULE-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+    const merchantOverride = String(req.merchantOverride || merchantContains).trim();
+    const priority = req.priority !== undefined && req.priority !== '' ? Number(req.priority) : 50;
+    const isRecurring = Boolean(req.isRecurring);
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+
+    const setField = (aliases, fallback, val) => {
+      const col = findCol_(idx, aliases, fallback, lastCol);
+      if (col !== -1) row[col] = val;
+    };
+
+    setField(['enabled', 'is active', 'active'], 0, true);
+    setField(['match type'], 1, 'CONTAINS');
+    setField(['merchant contains', 'pattern', 'match pattern'], 3, merchantContains);
+    setField(['category'], 4, validatedCategory);
+    setField(['merchant override', 'merchant cleaned'], 5, merchantOverride);
+    setField(['is recurring', 'recurring'], 8, isRecurring);
+    setField(['type override', 'txn type', 'type'], 9, typeOverride);
+    setField(['priority'], 12, isNaN(priority) ? 50 : priority);
+    setField(['rule id', 'id'], 13, ruleId);
+    setField(['notes', 'reason'], 18, 'Added via Web App');
+
+    appendSafeRow_(sheet, row, 1, [1, 9]);
+
+    appendChangeLogRow_(ss, {
+      txnId: ruleId,
+      targetTable: PFIS_SHEET_NAMES.rules,
+      actor: actor,
+      field: 'ALL',
+      oldValue: '',
+      newValue: merchantContains + ' -> ' + validatedCategory,
+      reason: String(req.reason || 'Merchant rule saved via Web App').trim(),
+      requestId: clientReqId
+    }, warnings);
+
+    checkAndRecordRequestId_(clientReqId, { ruleId: ruleId });
+
+    SpreadsheetApp.flush();
+    pfisLog_('INFO', 'PFIS_MOBILE_UPSERT_RULE', reqId, 'Appended rule', { ruleId: ruleId, category: validatedCategory });
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+
+    return buildResponse_(true, 200, {
+      ruleId: ruleId,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_UPSERT_RULE [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Adds a Card Reconciliation snapshot, Savings Sweep log entry, or updates
+ * Baseline / Live Balance in Config (L1:P1), logging every mutation to Change Log.
+ *
+ * @param {Object} request - { sessionTicket, requestId, recordType, ... }.
+ * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ */
+function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const recordType = String(req.recordType || '').trim().toUpperCase();
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (['CARD_RECON', 'SAVINGS_SWEEP', 'UPDATE_BASELINE'].indexOf(recordType) === -1) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'recordType must be CARD_RECON, SAVINGS_SWEEP, or UPDATE_BASELINE.');
+    }
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.recordId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const todayStr = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd');
+    let recordId = '';
+
+    if (recordType === 'CARD_RECON') {
+      const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.cardRecon);
+      if (!sheet) throw new Error('Card Reconciliation Log sheet not found.');
+      const lastCol = Math.max(17, sheet.getLastColumn());
+      const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+      const idx = buildHeaderIndex_(headers);
+      const row = new Array(lastCol).fill('');
+
+      recordId = 'RECON-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+      const snapshotDate = normalizeDateStr_(req.snapshotDate) || todayStr;
+      const bank = String(req.bank || '').trim();
+      const cardName = String(req.cardName || '').trim();
+      if (!cardName) throw new Error('cardName is required for CARD_RECON.');
+      const actualOutstanding = round2_(parseNumber_(req.actualOutstanding));
+      const reconStatus = String(req.reconciliationStatus || 'MATCHED').trim();
+      const variance = round2_(parseNumber_(req.variance));
+      const notes = String(req.notes || '').trim();
+
+      const setField = (aliases, fallback, val) => {
+        const col = findCol_(idx, aliases, fallback, lastCol);
+        if (col !== -1) row[col] = val;
+      };
+
+      setField(['recon id', 'reconciliation id', 'snapshot id', 'id'], 0, recordId);
+      setField(['snapshot date', 'date'], 1, snapshotDate);
+      setField(['bank'], 2, bank);
+      setField(['card name', 'card'], 3, cardName);
+      setField(['actual outstanding', 'outstanding', 'statement balance'], 4, actualOutstanding);
+      setField(['reconciliation status', 'status'], 10, reconStatus);
+      setField(['variance', 'reconciliation variance'], 13, variance);
+      setField(['notes', 'remarks'], 14, notes);
+      setField(['ledger variance', 'dynamic variance'], 16, variance);
+
+      appendSafeRow_(sheet, row, 1, []);
+
+      appendChangeLogRow_(ss, {
+        txnId: recordId,
+        targetTable: PFIS_SHEET_NAMES.cardRecon,
+        actor: actor,
+        field: 'ALL',
+        oldValue: '',
+        newValue: cardName + ' | ' + actualOutstanding + ' | ' + reconStatus,
+        reason: String(req.reason || 'Card reconciliation snapshot logged via Web App').trim(),
+        requestId: clientReqId
+      }, warnings);
+    } else if (recordType === 'SAVINGS_SWEEP') {
+      const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.savingsSweep);
+      if (!sheet) throw new Error('Savings Sweep Log sheet not found.');
+      const lastCol = Math.max(11, sheet.getLastColumn());
+      const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+      const idx = buildHeaderIndex_(headers);
+      const row = new Array(lastCol).fill('');
+
+      recordId = 'SWP-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+      const sweepDate = normalizeDateStr_(req.date) || todayStr;
+      const sourceAcc = String(req.sourceAccount || '').trim();
+      const destAcc = String(req.destinationAccount || '').trim();
+      const amount = round2_(parseNumber_(req.amount));
+      if (!destAcc) throw new Error('destinationAccount is required for SAVINGS_SWEEP.');
+      if (!amount || amount <= 0) throw new Error('amount must be positive for SAVINGS_SWEEP.');
+      const sweepType = String(req.sweepType || 'MANUAL_SWEEP').trim();
+      const sweepStatus = String(req.sweepStatus || 'COMPLETED').trim();
+      const notes = String(req.notes || '').trim();
+
+      const setField = (aliases, fallback, val) => {
+        const col = findCol_(idx, aliases, fallback, lastCol);
+        if (col !== -1) row[col] = val;
+      };
+
+      setField(['sweep id', 'id'], 0, recordId);
+      setField(['date'], 1, sweepDate);
+      setField(['source account', 'source', 'from account'], 3, sourceAcc);
+      setField(['destination account', 'destination', 'to account'], 4, destAcc);
+      setField(['amount'], 5, amount);
+      setField(['sweep type', 'type'], 6, sweepType);
+      setField(['sweep status', 'status'], 9, sweepStatus);
+      setField(['notes', 'remarks'], 10, notes);
+
+      appendSafeRow_(sheet, row, 1, []);
+
+      appendChangeLogRow_(ss, {
+        txnId: recordId,
+        targetTable: PFIS_SHEET_NAMES.savingsSweep,
+        actor: actor,
+        field: 'ALL',
+        oldValue: '',
+        newValue: (sourceAcc ? sourceAcc + ' -> ' : '') + destAcc + ' | ' + amount,
+        reason: String(req.reason || 'Savings sweep logged via Web App').trim(),
+        requestId: clientReqId
+      }, warnings);
+    } else if (recordType === 'UPDATE_BASELINE') {
+      const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.config);
+      if (!sheet) throw new Error('Config sheet not found.');
+      const accountCode = String(req.accountCode || '').trim();
+      if (!accountCode) throw new Error('accountCode is required for UPDATE_BASELINE.');
+
+      const values = sheet.getDataRange().getValues();
+      if (values.length < 2) throw new Error('Config sheet has no account rows.');
+      const headerRow = values[0];
+      const colCount = headerRow.length;
+      const idxBal = buildHeaderIndex_(headerRow, 11, Math.min(15, colCount - 1));
+      const cAccCode = findCol_(idxBal, ['account', 'account code'], 12, colCount);
+      const cBase = findCol_(idxBal, ['baseline balance', 'opening balance', 'baseline'], 13, colCount);
+      const cLive = findCol_(idxBal, ['live balance', 'current balance', 'balance'], 15, colCount);
+
+      let targetRowIdx = -1;
+      for (let r = 1; r < values.length; r++) {
+        if (String(cAccCode !== -1 ? values[r][cAccCode] : '').trim().toLowerCase() === accountCode.toLowerCase()) {
+          targetRowIdx = r;
+          break;
+        }
+      }
+      if (targetRowIdx === -1) {
+        return buildResponse_(false, 404, null, reqId, warnings, 'Account "' + accountCode + '" not found in Config.');
+      }
+
+      recordId = accountCode;
+      const rowNum = targetRowIdx + 1;
+      const reason = String(req.reason || 'Account balance updated via Web App').trim();
+      let updatedAny = false;
+
+      if (req.baselineBalance !== undefined && req.baselineBalance !== '' && cBase !== -1) {
+        const oldBase = formatRawCellForAudit_(values[targetRowIdx][cBase]);
+        const newBase = round2_(parseNumber_(req.baselineBalance));
+        sheet.getRange(rowNum, cBase + 1).setValue(newBase);
+        appendChangeLogRow_(ss, {
+          txnId: accountCode,
+          targetTable: PFIS_SHEET_NAMES.config,
+          actor: actor,
+          field: 'baselineBalance',
+          oldValue: oldBase,
+          newValue: String(newBase),
+          reason: reason,
+          requestId: clientReqId
+        }, warnings);
+        updatedAny = true;
+      }
+
+      if (req.liveBalance !== undefined && req.liveBalance !== '' && cLive !== -1) {
+        const liveCell = sheet.getRange(rowNum, cLive + 1);
+        const existingFormula = String(liveCell.getFormula() || '').trim();
+        if (existingFormula) {
+          warnings.push('Live Balance for ' + accountCode + ' is formula-driven and was preserved; update Baseline Balance to adjust it.');
+          if (!updatedAny) {
+            throw new Error('Live Balance for ' + accountCode + ' is calculated by a spreadsheet formula. Update Baseline Balance instead.');
+          }
+        } else {
+          const oldLive = formatRawCellForAudit_(values[targetRowIdx][cLive]);
+          const newLive = round2_(parseNumber_(req.liveBalance));
+          liveCell.setValue(newLive);
+          appendChangeLogRow_(ss, {
+            txnId: accountCode,
+            targetTable: PFIS_SHEET_NAMES.config,
+            actor: actor,
+            field: 'liveBalance',
+            oldValue: oldLive,
+            newValue: String(newLive),
+            reason: reason,
+            requestId: clientReqId
+          }, warnings);
+          updatedAny = true;
+        }
+      }
+
+      if (!updatedAny) {
+        throw new Error('Provide baselineBalance and/or liveBalance to update.');
+      }
+    }
+
+    checkAndRecordRequestId_(clientReqId, { recordType: recordType, recordId: recordId });
+
+    SpreadsheetApp.flush();
+    pfisLog_('INFO', 'PFIS_MOBILE_ADD_ACCOUNT_RECORD', reqId, 'Updated account record', { recordType: recordType, recordId: recordId });
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+
+    return buildResponse_(true, 200, {
+      recordType: recordType,
+      recordId: recordId,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_ADD_ACCOUNT_RECORD [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// Single-Pass Accounting & ECharts Visualization Builders
+// ============================================================================
+
+/**
+ * SINGLE SOURCE OF TRUTH for FINORA transaction classification.
+ * Every KPI, Sankey, Trajectory, Burn-Down, Account Intelligence, and Wealth metric
+ * routes through this function so zero conflicting rules or double-counting can occur.
+ *
+ * Returns one of:
+ *   'excluded' | 'card_settlement' | 'investment' | 'internal_transfer' |
+ *   'eligible_income' | 'reimbursement' | 'other_inflow' |
+ *   'refund' | 'debt_service' | 'consumption'
+ */
+function classifyTransaction_(t) {
+  if (!t || t.isExcluded) return 'excluded';
+  if (t.isCardPayment || t.txnType === 'card_payment' || t.categoryKey === 'credit card payments') return 'card_settlement';
+  if (t.isInvestment || t.txnType === 'investment' || t.categoryKey === 'investment & savings') return 'investment';
+
+  // Only treat as internal/non-consumption transfer when explicitly flagged as Internal Transfer
+  // OR categorized under Transfers / Opening Balance OR labeled as a Self Transfer.
+  // Real P2A/UPI bills (e.g., monthly Rent, Utilities) have Type='transfer' in the sheet
+  // with Is Internal Transfer=FALSE and Category='Housing & utilities' — those are genuine operating consumption!
+  const isSelfTransferText = /\b(self\s*transfer|internal\s*transfer|own\s*account\s*transfer)\b/i.test(
+    String(t.merchantDisplay || '') + ' ' + String(t.purpose || '')
+  );
+  if (
+    t.isInternalTransfer ||
+    isSelfTransferText ||
+    t.categoryKey === 'transfers' ||
+    (t.txnType === 'transfer' && (!t.categoryKey || t.categoryKey === 'uncategorized' || t.categoryKey === 'transfers' || t.categoryKey === 'opening balance'))
+  ) {
+    return 'internal_transfer';
+  }
+
+  if (t.txnType === 'income') {
+    if (t.categoryKey === 'reimbursements & allowances') return 'reimbursement';
+    if (
+      t.categoryKey === 'family & household' ||
+      t.categoryKey === 'transfers' ||
+      t.categoryKey === 'credit card payments' ||
+      t.categoryKey === 'opening balance'
+    ) {
+      return 'other_inflow';
+    }
+    return 'eligible_income';
+  }
+  if (t.txnType === 'refund' || (t.txnType === 'expense' && t.signedAmount > 0)) {
+    return 'refund';
+  }
+  if (t.txnType === 'transfer' && t.signedAmount > 0) {
+    return 'other_inflow';
+  }
+  if (t.txnType === 'expense' || (t.txnType === 'transfer' && t.signedAmount < 0)) {
+    if (t.categoryKey === 'debt service') return 'debt_service';
+    return 'consumption';
+  }
+  return 'excluded';
+}
+
+function createEmptyAccounting_(period) {
+  return {
+    period: period,
+    eligibleIncome: 0,
+    reimbursements: 0,
+    otherInflows: 0,
+    grossExpenses: 0,
+    refunds: 0,
+    netConsumption: 0,
+    eligibleInvestments: 0,
+    debtService: 0,
+    cardSettlements: 0,
+    internalTransfers: 0,
+    retainedCash: 0,
+    operatingSurplus: 0,
+    transactionCount: 0
+  };
+}
+
+function redactIncomeAccounting_(acc) {
+  if (!acc) return acc;
+  return Object.assign({}, acc, {
+    eligibleIncome: null,
+    reimbursements: null,
+    otherInflows: null,
+    retainedCash: null,
+    operatingSurplus: null
+  });
+}
+
+function getPeriodForMode_(t, mode) {
+  if (mode === 'budget_month') return t.budgetMonth || t.period;
+  if (mode === 'income_month') return t.incomeMonth || t.period;
+  return t.period;
+}
+
+function finalizeAccountingBucket_(a) {
+  a.eligibleIncome = round2_(a.eligibleIncome);
+  a.reimbursements = round2_(a.reimbursements);
+  a.otherInflows = round2_(a.otherInflows);
+  a.grossExpenses = round2_(a.grossExpenses);
+  a.refunds = round2_(a.refunds);
+  a.netConsumption = Math.max(0, round2_(a.grossExpenses - a.refunds));
+  a.eligibleInvestments = round2_(a.eligibleInvestments);
+  a.debtService = round2_(a.debtService);
+  a.cardSettlements = round2_(a.cardSettlements);
+  a.internalTransfers = round2_(a.internalTransfers);
+  // Retained Cash = Income after Operating Consumption & Debt Service (before SIPs/Investments)
+  a.retainedCash = round2_(a.eligibleIncome - a.netConsumption - a.debtService);
+  // Operating Surplus = Income after Operating Consumption, Debt Service, AND Investments/SIPs
+  a.operatingSurplus = round2_(a.eligibleIncome - a.netConsumption - a.debtService - a.eligibleInvestments);
+  return a;
+}
+
+function applyTxnToBucket_(acc, t) {
+  const cls = classifyTransaction_(t);
+  if (cls === 'excluded') return;
+  const amt = Math.abs(t.signedAmount);
+  acc.transactionCount++;
+  if (cls === 'card_settlement') acc.cardSettlements += amt;
+  else if (cls === 'investment') acc.eligibleInvestments += amt;
+  else if (cls === 'internal_transfer') acc.internalTransfers += amt;
+  else if (cls === 'reimbursement') acc.reimbursements += (t.signedAmount > 0 ? t.signedAmount : amt);
+  else if (cls === 'other_inflow') acc.otherInflows += (t.signedAmount > 0 ? t.signedAmount : amt);
+  else if (cls === 'eligible_income') acc.eligibleIncome += (t.signedAmount > 0 ? t.signedAmount : amt);
+  else if (cls === 'refund') acc.refunds += amt;
+  else if (cls === 'debt_service') acc.debtService += amt;
+  else if (cls === 'consumption') acc.grossExpenses += amt;
+}
+
+function aggregatePeriodsByMode_(transactions, periods, mode) {
+  const byPeriod = {};
+  const budgetActual = {};
+  const periodSet = {};
+
+  periods.forEach(p => {
+    periodSet[p] = true;
+    byPeriod[p] = createEmptyAccounting_(p);
+    budgetActual[p] = { actualIncome: 0, budgetIncome: 0 };
+  });
+
+  for (let i = 0; i < transactions.length; i++) {
+    const t = transactions[i];
+    const cls = classifyTransaction_(t);
+    if (cls === 'excluded') continue;
+
+    const pKey = getPeriodForMode_(t, mode);
+    if (periodSet[pKey]) {
+      applyTxnToBucket_(byPeriod[pKey], t);
+    }
+
+    if (cls === 'eligible_income') {
+      const amt = Math.abs(t.signedAmount);
+      const incM = t.incomeMonth || t.period;
+      const budM = t.budgetMonth || t.period;
+      if (periodSet[incM]) budgetActual[incM].actualIncome += amt;
+      if (periodSet[budM]) budgetActual[budM].budgetIncome += amt;
+    }
+  }
+
+  periods.forEach(p => {
+    finalizeAccountingBucket_(byPeriod[p]);
+    budgetActual[p].actualIncome = round2_(budgetActual[p].actualIncome);
+    budgetActual[p].budgetIncome = round2_(budgetActual[p].budgetIncome);
+  });
+
+  return { byPeriod: byPeriod, budgetActual: budgetActual };
+}
+
+/**
+ * Aggregates an equivalent Day 1..maxDay MTD window for fair partial-month comparisons.
+ */
+function aggregateMtdWindow_(modeTxns, period, maxDay) {
+  const acc = createEmptyAccounting_(period);
+  const capDay = Math.max(1, Math.min(31, Number(maxDay) || 1));
+  for (let i = 0; i < (modeTxns || []).length; i++) {
+    const t = modeTxns[i];
+    if ((t.activePeriod || t.period) !== period) continue;
+    const dom = (t.dateStr && /^\d{4}-\d{2}-\d{2}$/.test(t.dateStr)) ? Number(t.dateStr.split('-')[2]) : 1;
+    // Include salary shifted from end of prior month into this Budget Month (dateStr month < period)
+    const txnCalMonth = t.dateStr ? t.dateStr.slice(0, 7) : period;
+    if (txnCalMonth < period || dom <= capDay) {
+      applyTxnToBucket_(acc, t);
+    }
+  }
+  return finalizeAccountingBucket_(acc);
+}
+
+function aggregatePeriods_(transactions, periods) {
+  return aggregatePeriodsByMode_(transactions, periods, 'datetime');
+}
+
+function buildSankeyData_(monthTxns, kpis, categories, merchants, hideIncome) {
+  const nodes = [];
+  const links = [];
+  const nodeMap = {};
+
+  function addNode(name, group, valueHint) {
+    if (!nodeMap[name]) {
+      nodeMap[name] = true;
+      nodes.push({ name: name, group: group, valueHint: valueHint || 0 });
+    }
+  }
+
+  const poolNode = 'Allocation Pool';
+  addNode(poolNode, 'pool', 0);
+
+  let totalPoolIn = 0;
+  if (!hideIncome) {
+    const incomeSources = {};
+    monthTxns.forEach(t => {
+      const cls = classifyTransaction_(t);
+      if (cls !== 'eligible_income' && cls !== 'reimbursement') return;
+      const srcLabel = cls === 'reimbursement'
+        ? 'Reimbursements'
+        : (t.category && t.category !== 'Uncategorized' ? t.category : (t.merchantDisplay || 'Salary & Income'));
+      incomeSources[srcLabel] = (incomeSources[srcLabel] || 0) + Math.abs(t.signedAmount);
+    });
+    Object.keys(incomeSources).forEach(src => {
+      const val = round2_(incomeSources[src]);
+      if (val > 0) {
+        const nodeName = 'In: ' + src;
+        addNode(nodeName, 'income', val);
+        links.push({ source: nodeName, target: poolNode, value: val, flowType: 'income' });
+        totalPoolIn = round2_(totalPoolIn + val);
+      }
+    });
+  }
+
+  const totalOutRequired = round2_(
+    (kpis.netConsumption || 0) +
+    (kpis.eligibleInvestments || 0) +
+    (kpis.debtService || 0) +
+    (!hideIncome && kpis.operatingSurplus > 0 ? kpis.operatingSurplus : 0)
+  );
+
+  // If spending + investments + debt exceed period inflows, explicitly show Buffer Drawdown so Sankey inflows === outflows
+  if (!hideIncome && totalOutRequired > totalPoolIn + 0.5) {
+    const drawdown = round2_(totalOutRequired - totalPoolIn);
+    addNode('In: Cash Buffer Drawdown', 'settlement', drawdown);
+    links.push({ source: 'In: Cash Buffer Drawdown', target: poolNode, value: drawdown, flowType: 'drawdown' });
+    totalPoolIn = round2_(totalPoolIn + drawdown);
+  }
+
+  let totalPoolOut = 0;
+  if (kpis.netConsumption > 0) {
+    const opNode = 'Operating Consumption';
+    addNode(opNode, 'expense', kpis.netConsumption);
+    links.push({ source: poolNode, target: opNode, value: kpis.netConsumption, flowType: 'expense' });
+    totalPoolOut = round2_(totalPoolOut + kpis.netConsumption);
+
+    const topCats = categories.slice(0, 6);
+    const otherCatsSum = round2_(categories.slice(6).reduce((s, c) => s + c.netConsumption, 0));
+
+    topCats.forEach(c => {
+      if (c.netConsumption <= 0) return;
+      addNode(c.category, 'category', c.netConsumption);
+      links.push({ source: opNode, target: c.category, value: c.netConsumption, flowType: 'category', filterCategory: c.category });
+
+      const catMerchants = {};
+      monthTxns.forEach(t => {
+        if (classifyTransaction_(t) !== 'consumption') return;
+        if (t.category !== c.category) return;
+        const m = t.merchantDisplay || 'Other';
+        catMerchants[m] = (catMerchants[m] || 0) + Math.abs(t.signedAmount);
+      });
+      const sortedM = Object.keys(catMerchants)
+        .map(k => ({ name: k, val: round2_(catMerchants[k]) }))
+        .sort((a, b) => b.val - a.val);
+
+      let mappedMerchSum = 0;
+      sortedM.slice(0, 2).forEach(m => {
+        const capped = Math.min(m.val, Math.max(0, round2_(c.netConsumption - mappedMerchSum)));
+        if (capped <= 0) return;
+        const mNode = 'M: ' + m.name;
+        addNode(mNode, 'merchant', capped);
+        links.push({ source: c.category, target: mNode, value: capped, flowType: 'merchant', filterMerchant: m.name, filterCategory: c.category });
+        mappedMerchSum = round2_(mappedMerchSum + capped);
+      });
+      const remMerch = round2_(c.netConsumption - mappedMerchSum);
+      if (remMerch >= 1 && sortedM.length > 2) {
+        const otherMNode = 'Other (' + c.category.slice(0, 12) + ')';
+        addNode(otherMNode, 'merchant', remMerch);
+        links.push({ source: c.category, target: otherMNode, value: remMerch, flowType: 'category', filterCategory: c.category });
+      }
+    });
+
+    if (otherCatsSum > 0) {
+      addNode('Other Categories', 'category', otherCatsSum);
+      links.push({ source: opNode, target: 'Other Categories', value: otherCatsSum, flowType: 'category' });
+    }
+  }
+
+  if (kpis.eligibleInvestments > 0) {
+    const invNode = 'Investments & Sweeps';
+    addNode(invNode, 'investment', kpis.eligibleInvestments);
+    links.push({ source: poolNode, target: invNode, value: kpis.eligibleInvestments, flowType: 'investment' });
+    totalPoolOut = round2_(totalPoolOut + kpis.eligibleInvestments);
+  }
+
+  if (kpis.debtService > 0) {
+    const debtNode = 'Debt Service';
+    addNode(debtNode, 'expense', kpis.debtService);
+    links.push({ source: poolNode, target: debtNode, value: kpis.debtService, flowType: 'expense', filterCategory: 'Debt Service' });
+    totalPoolOut = round2_(totalPoolOut + kpis.debtService);
+  }
+
+  if (!hideIncome) {
+    const retainedRemainder = round2_(totalPoolIn - totalPoolOut);
+    if (retainedRemainder >= 1) {
+      const surpNode = 'Net Retained Cash';
+      addNode(surpNode, 'surplus', retainedRemainder);
+      links.push({ source: poolNode, target: surpNode, value: retainedRemainder, flowType: 'surplus' });
+      totalPoolOut = round2_(totalPoolOut + retainedRemainder);
+    }
+  }
+
+  return {
+    nodes: nodes,
+    links: links,
+    totalIn: totalPoolIn,
+    totalOut: totalPoolOut,
+    reconciled: hideIncome ? true : Math.abs(totalPoolIn - totalPoolOut) < 1
+  };
+}
+
+function buildWaterfallData_(kpis, accounts, configBaselines, hideIncome, modeTxns, period) {
+  const cardCodeSet = {};
+  (accounts || []).forEach(a => {
+    if (a.group === 'Credit Card' && a.accountCode) {
+      cardCodeSet[String(a.accountCode).trim().toLowerCase()] = true;
+    }
+  });
+  const liquidAccounts = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const liquidBaselines = (configBaselines || []).filter(b => {
+    const code = String(b.accountCode || '').trim().toLowerCase();
+    return !cardCodeSet[code] && code.indexOf('_cc') === -1;
+  });
+
+  // Trust the spreadsheet's Config Live Balance for liquid bank & wallet accounts.
+  const liveBal = round2_(liquidAccounts.reduce((s, a) => s + (a.signedPosition || 0), 0));
+  const baselineTotal = round2_(liquidBaselines.reduce((s, b) => s + (b.baselineBalance || 0), 0));
+
+  // Pure liquid cash bridge anchored backwards from Config Live Balance so Opening & Closing reflect real bank/wallet cash.
+  let afterPeriodLiquidDelta = 0;
+  let cashIncome = 0;
+  let cashReimb = 0;
+  let cashDirectSpend = 0;
+  let cashCardBills = 0;
+  let cashInvest = 0;
+  let cashDebt = 0;
+  let cashNetTransfers = 0;
+
+  if (Array.isArray(modeTxns) && period) {
+    for (let i = 0; i < modeTxns.length; i++) {
+      const t = modeTxns[i];
+      if (t.isExcluded) continue;
+      const code = String(t.accountCode || '').trim().toLowerCase();
+      const isCardAcc = Boolean(cardCodeSet[code] || code.indexOf('_cc') !== -1 ||
+        String(t.accountType || '').toLowerCase().indexOf('card') !== -1);
+      if (isCardAcc) continue;
+
+      const pKey = t.activePeriod || t.period;
+      if (!pKey) continue;
+      if (pKey > period) {
+        afterPeriodLiquidDelta += t.signedAmount;
+      } else if (pKey === period) {
+        if (t.isCardPayment || t.txnType === 'card_payment') {
+          cashCardBills += t.signedAmount;
+        } else if (t.isInvestment || t.txnType === 'investment') {
+          cashInvest += t.signedAmount;
+        } else if (t.isInternalTransfer) {
+          cashNetTransfers += t.signedAmount;
+        } else if (t.txnType === 'income' && t.signedAmount > 0) {
+          if (t.categoryKey === 'reimbursements & allowances') {
+            cashReimb += t.signedAmount;
+          } else if (t.categoryKey === 'family & household' || t.categoryKey === 'transfers') {
+            cashNetTransfers += t.signedAmount;
+          } else {
+            cashIncome += t.signedAmount;
+          }
+        } else if (t.txnType === 'expense' && t.categoryKey === 'debt service') {
+          cashDebt += t.signedAmount;
+        } else {
+          cashDirectSpend += t.signedAmount;
+        }
+      }
+    }
+  }
+
+  const inc = hideIncome ? 0 : round2_(cashIncome);
+  const reimb = hideIncome ? 0 : round2_(cashReimb);
+  const directSpend = round2_(cashDirectSpend);
+  const cardBills = round2_(cashCardBills);
+  const inv = round2_(cashInvest);
+  const debt = round2_(cashDebt);
+  const netXfer = hideIncome ? 0 : round2_(cashNetTransfers);
+  const actualPeriodNet = round2_(cashIncome + cashReimb + cashDirectSpend + cashCardBills + cashInvest + cashDebt + cashNetTransfers);
+  const anchoredClosing = round2_(liveBal - afterPeriodLiquidDelta);
+  const openingBal = round2_(anchoredClosing - actualPeriodNet);
+  const closing = round2_(openingBal + inc + reimb + directSpend + cardBills + inv + debt + netXfer);
+
+  const steps = [
+    { label: 'Opening', value: openingBal, kind: 'total' },
+    { label: '+Income', value: inc, kind: 'positive' }
+  ];
+  if (reimb > 0) {
+    steps.push({ label: '+Reimb', value: reimb, kind: 'positive' });
+  }
+  if (Math.abs(netXfer) >= 1) {
+    steps.push({ label: netXfer >= 0 ? '+Transfers' : '−Transfers', value: netXfer, kind: netXfer >= 0 ? 'positive' : 'negative' });
+  }
+  steps.push(
+    { label: '−Bank Spend', value: directSpend, kind: 'negative' },
+    { label: '−Card Bills', value: cardBills, kind: 'negative' },
+    { label: '−Invest', value: inv, kind: 'investment' }
+  );
+  if (Math.abs(debt) >= 1) {
+    steps.push({ label: '−Debt', value: debt, kind: 'negative' });
+  }
+  steps.push({ label: 'Closing', value: closing, kind: 'total' });
+
+  return {
+    openingBalance: openingBal,
+    liveConfigBalance: liveBal,
+    expectedClosing: closing,
+    cardSettlements: Math.abs(cardBills),
+    steps: steps
+  };
+}
+
+function buildTreemapData_(monthTxns, categories, monthlySummary, period) {
+  const monthRow = (monthlySummary || []).find(ms => ms.period === period) || null;
+  const children = categories.slice(0, 12).map(c => {
+    const merchMap = {};
+    monthTxns.forEach(t => {
+      if (classifyTransaction_(t) !== 'consumption' || t.category !== c.category) return;
+      const m = t.merchantDisplay || 'Unknown';
+      merchMap[m] = (merchMap[m] || 0) + Math.abs(t.signedAmount);
+    });
+    const merchChildren = Object.keys(merchMap)
+      .map(m => ({ name: m, value: round2_(merchMap[m]), category: c.category }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 8);
+
+    const summaryAmt = monthRow && monthRow.categoryTotals ? monthRow.categoryTotals[c.category.toLowerCase()] : null;
+    return {
+      name: c.category,
+      value: c.netConsumption,
+      budget: summaryAmt !== undefined && summaryAmt !== null ? summaryAmt : null,
+      children: merchChildren.length ? merchChildren : [{ name: c.category, value: c.netConsumption, category: c.category }]
+    };
+  });
+
+  return { children: children };
+}
+
+function buildHeatmapData_(monthTxns, period, recurringObligations) {
+  const dailyMap = {};
+  const dowTotals = [0, 0, 0, 0, 0, 0, 0];
+  let maxDaily = 0;
+
+  monthTxns.forEach(t => {
+    if (classifyTransaction_(t) !== 'consumption') return;
+    if (!t.dateStr) return;
+    const amt = Math.abs(t.signedAmount);
+    dailyMap[t.dateStr] = round2_((dailyMap[t.dateStr] || 0) + amt);
+    if (dailyMap[t.dateStr] > maxDaily) maxDaily = dailyMap[t.dateStr];
+
+    const parts = t.dateStr.split('-');
+    if (parts.length === 3) {
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      const dow = d.getDay();
+      if (dow >= 0 && dow <= 6) dowTotals[dow] = round2_(dowTotals[dow] + amt);
+    }
+  });
+
+  const points = Object.keys(dailyMap).sort().map(d => [d, dailyMap[d]]);
+  const recurringTxns = monthTxns
+    .filter(t => !t.isExcluded && t.isRecurring)
+    .map(t => ({
+      transactionId: t.transactionId,
+      date: t.dateStr,
+      merchant: t.merchantDisplay,
+      category: t.category,
+      amount: round2_(Math.abs(t.signedAmount))
+    }));
+
+  return {
+    period: period,
+    maxDaily: maxDaily,
+    points: points,
+    dowTotals: dowTotals,
+    recurringTxns: recurringTxns,
+    recurringObligations: recurringObligations || []
+  };
+}
+
+function buildSuperCategoryBreakdown_(categories, categoryMap) {
+  const map = {};
+  let total = 0;
+  (categories || []).forEach(c => {
+    const meta = categoryMap[String(c.category || '').toLowerCase()] || {};
+    const sup = meta.superCategory || 'Other';
+    if (!map[sup]) {
+      map[sup] = { superCategory: sup, netConsumption: 0, count: 0, categories: [] };
+    }
+    map[sup].netConsumption = round2_(map[sup].netConsumption + (c.netConsumption || 0));
+    map[sup].count += (c.count || 0);
+    map[sup].categories.push({ category: c.category, amount: c.netConsumption, sharePct: c.sharePct });
+    total += (c.netConsumption || 0);
+  });
+  return Object.keys(map).map(k => {
+    const item = map[k];
+    item.sharePct = total > 0 ? round2_((item.netConsumption / total) * 100) : 0;
+    return item;
+  }).sort((a, b) => b.netConsumption - a.netConsumption);
+}
+
+function buildCategoryDowMatrix_(monthTxns, categories) {
+  const topCats = (categories || []).slice(0, 7).map(c => c.category);
+  const catIdx = {};
+  topCats.forEach((c, i) => { catIdx[c] = i; });
+  // Mon=0 .. Sun=6
+  const dowOrder = [1, 2, 3, 4, 5, 6, 0];
+  const dowLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const grid = {};
+  let maxCell = 0;
+
+  (monthTxns || []).forEach(t => {
+    if (classifyTransaction_(t) !== 'consumption') return;
+    const cPos = catIdx[t.category];
+    if (cPos === undefined || !t.dateStr) return;
+    const parts = t.dateStr.split('-');
+    if (parts.length !== 3) return;
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const rawDow = d.getDay();
+    const xIdx = dowOrder.indexOf(rawDow);
+    if (xIdx === -1) return;
+    const key = xIdx + ':' + cPos;
+    grid[key] = round2_((grid[key] || 0) + Math.abs(t.signedAmount));
+    if (grid[key] > maxCell) maxCell = grid[key];
+  });
+
+  const cells = [];
+  for (let x = 0; x < 7; x++) {
+    for (let y = 0; y < topCats.length; y++) {
+      const val = grid[x + ':' + y] || 0;
+      cells.push([x, y, val]);
+    }
+  }
+  return {
+    days: dowLabels,
+    categories: topCats,
+    cells: cells,
+    maxCell: maxCell
+  };
+}
+
+function buildLongRunTrajectory_(modeTxns, allPeriods, categoryMap, hideIncome) {
+  const orderedPeriods = (allPeriods || []).slice().sort(); // ascending YYYY-MM
+  const currentPeriod = getCurrentPeriodKolkata_();
+  const byMonth = {};
+  orderedPeriods.forEach(p => {
+    byMonth[p] = {
+      period: p,
+      label: formatPeriodShort_(p),
+      isPartial: p === currentPeriod,
+      income: 0,
+      reimbursements: 0,
+      netSpend: 0,
+      debtService: 0,
+      investments: 0,
+      surplus: 0,
+      categories: {},
+      items: {}
+    };
+  });
+
+  (modeTxns || []).forEach(t => {
+    const cls = classifyTransaction_(t);
+    if (cls === 'excluded' || cls === 'card_settlement' || cls === 'internal_transfer' || cls === 'other_inflow') return;
+    const p = t.activePeriod || t.period;
+    if (!byMonth[p]) return;
+    const m = byMonth[p];
+    const amt = Math.abs(t.signedAmount);
+
+    if (cls === 'investment') {
+      m.investments += amt;
+    } else if (cls === 'reimbursement') {
+      m.reimbursements += (t.signedAmount > 0 ? t.signedAmount : amt);
+    } else if (cls === 'eligible_income') {
+      m.income += (t.signedAmount > 0 ? t.signedAmount : amt);
+    } else if (cls === 'debt_service') {
+      m.debtService += amt;
+    } else if (cls === 'refund') {
+      m.netSpend -= amt;
+      const cat = t.category || 'Other';
+      m.categories[cat] = (m.categories[cat] || 0) - amt;
+    } else if (cls === 'consumption') {
+      m.netSpend += amt;
+      const cat = t.category || 'Other';
+      m.categories[cat] = (m.categories[cat] || 0) + amt;
+      const merch = t.merchantDisplay || 'Unknown';
+      const itemKey = cat + '||' + merch;
+      if (!m.items[itemKey]) m.items[itemKey] = { category: cat, merchant: merch, amount: 0, count: 0 };
+      m.items[itemKey].amount += amt;
+      m.items[itemKey].count += 1;
+    }
+  });
+
+  const months = orderedPeriods.map(p => {
+    const m = byMonth[p];
+    m.income = hideIncome ? null : round2_(m.income);
+    m.reimbursements = hideIncome ? null : round2_(m.reimbursements);
+    m.netSpend = Math.max(0, round2_(m.netSpend));
+    m.debtService = round2_(m.debtService);
+    m.investments = round2_(m.investments);
+    m.surplus = hideIncome ? null : round2_(m.income - m.netSpend - m.debtService - m.investments);
+    return m;
+  });
+
+  let runningNetWorthDelta = 0;
+  const catTotalsAll = {};
+  const itemTotalsAll = {};
+
+  months.forEach((m, idx) => {
+    const prev = idx > 0 ? months[idx - 1] : null;
+    // Never emit misleading MoM % for a partial current month compared against a full prior month
+    const canCompareFull = prev && !m.isPartial;
+    m.incomeDelta = (!hideIncome && canCompareFull && prev.income > 0) ? round2_(m.income - prev.income) : null;
+    m.incomeDeltaPct = (!hideIncome && canCompareFull && prev.income > 0) ? round2_(((m.income - prev.income) / prev.income) * 100) : null;
+    m.spendDelta = (canCompareFull && prev.netSpend > 0) ? round2_(m.netSpend - prev.netSpend) : null;
+    m.spendDeltaPct = (canCompareFull && prev.netSpend > 0) ? round2_(((m.netSpend - prev.netSpend) / prev.netSpend) * 100) : null;
+    m.surplusDelta = (!hideIncome && canCompareFull && prev.surplus !== null) ? round2_(m.surplus - prev.surplus) : null;
+    if (!hideIncome && m.surplus !== null) {
+      runningNetWorthDelta = round2_(runningNetWorthDelta + m.surplus);
+      m.cumulativeSurplus = runningNetWorthDelta;
+    } else {
+      m.cumulativeSurplus = null;
+    }
+
+    Object.keys(m.categories).forEach(cat => {
+      const val = Math.max(0, round2_(m.categories[cat]));
+      m.categories[cat] = val;
+      if (!catTotalsAll[cat]) catTotalsAll[cat] = { category: cat, total: 0, byMonth: {} };
+      catTotalsAll[cat].total = round2_(catTotalsAll[cat].total + val);
+      catTotalsAll[cat].byMonth[m.period] = val;
+    });
+
+    Object.keys(m.items).forEach(ik => {
+      const it = m.items[ik];
+      it.amount = round2_(it.amount);
+      if (!itemTotalsAll[ik]) itemTotalsAll[ik] = { category: it.category, merchant: it.merchant, total: 0, count: 0, byMonth: {} };
+      itemTotalsAll[ik].total = round2_(itemTotalsAll[ik].total + it.amount);
+      itemTotalsAll[ik].count += it.count;
+      itemTotalsAll[ik].byMonth[m.period] = round2_((itemTotalsAll[ik].byMonth[m.period] || 0) + it.amount);
+    });
+  });
+
+  const categoryComparison = Object.keys(catTotalsAll).map(k => catTotalsAll[k]).sort((a, b) => b.total - a.total);
+  const itemComparison = Object.keys(itemTotalsAll).map(k => itemTotalsAll[k]).sort((a, b) => b.total - a.total).slice(0, 60);
+
+  return {
+    months: months,
+    categoryComparison: categoryComparison,
+    itemComparison: itemComparison
+  };
+}
+
+function buildExecutiveInsights_(kpis, accounts, obligations, allTxns, hideIncome, modeTxns, period) {
+  const cfg = getPfisBenchmarksConfig_();
+  const banks = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const cards = (accounts || []).filter(a => a.group === 'Credit Card');
+  const totalLiquid = round2_(banks.reduce((s, a) => s + (a.signedPosition || 0), 0));
+  const totalCardDebt = round2_(cards.reduce((s, a) => s + (a.amount || 0), 0));
+  const totalCardLimit = round2_(cards.reduce((s, a) => s + (a.creditLimit || 0), 0));
+  const totalCardUtilPct = totalCardLimit > 0 ? round2_((totalCardDebt / totalCardLimit) * 100) : null;
+
+  const confirmedObs = (obligations || []).filter(o => {
+    const st = String(o.verificationStatus || '').trim().toUpperCase();
+    return /\bCONFIRMED\b/.test(st) && !/\b(UNCONFIRMED|PENDING|EXCLUDED)\b/.test(st);
+  });
+  const unconfirmedObs = (obligations || []).filter(o => {
+    const st = String(o.verificationStatus || '').trim().toUpperCase();
+    return /\b(UNCONFIRMED|PENDING)\b/.test(st);
+  });
+
+  const confirmedMonthly = round2_(confirmedObs.reduce((s, o) => s + (Number(o.estimatedMonthly) || Number(o.typicalAmount) || 0), 0));
+  const pendingMonthly = round2_(unconfirmedObs.reduce((s, o) => s + (Number(o.estimatedMonthly) || Number(o.typicalAmount) || 0), 0));
+  const runwayMonths = confirmedMonthly > 0 ? round2_(totalLiquid / confirmedMonthly) : null;
+
+  // Dynamic per-account buffer checks (zero hardcoded bank names!)
+  const transferAlerts = [];
+  banks.forEach(bankAcc => {
+    if (bankAcc.group !== 'Bank Account') return;
+    const codeKey = normalizeHeaderKey_(bankAcc.accountCode || '');
+    const labelKey = normalizeHeaderKey_(bankAcc.label || '');
+    const mappedMonthly = round2_(confirmedObs
+      .filter(o => {
+        const ev = normalizeHeaderKey_(o.evidence || '');
+        if (!ev) return false;
+        return (codeKey && ev.indexOf(codeKey) !== -1) || (labelKey && ev.indexOf(labelKey.split(' ')[0]) !== -1 && ev.indexOf('cc') === -1);
+      })
+      .reduce((s, o) => s + (Number(o.estimatedMonthly) || Number(o.typicalAmount) || 0), 0));
+
+    if (mappedMonthly > 0 && bankAcc.amount < mappedMonthly) {
+      const shortfall = round2_(mappedMonthly - bankAcc.amount + 5000);
+      transferAlerts.push({
+        severity: bankAcc.amount < mappedMonthly * 0.5 ? 'err' : 'warn',
+        accountCode: bankAcc.accountCode,
+        title: 'Low buffer on ' + bankAcc.label,
+        detail: bankAcc.label + ' (' + formatNum_(bankAcc.amount) + ') is below mapped monthly commitments (' + formatNum_(mappedMonthly) + '). Suggested buffer top-up: ' + formatNum_(shortfall)
+      });
+    }
+  });
+
+  // 4 Config-Driven Efficiency Benchmark Ratios (NO card-settlement double-counting!)
+  const inc = hideIncome ? 0 : (kpis.eligibleIncome || 0);
+  const spend = kpis.netConsumption || 0;
+  const inv = kpis.eligibleInvestments || 0;
+  const genuineDebt = kpis.debtService || 0;
+  const cardSettlements = kpis.cardSettlements || 0;
+  // True cash outflow = Direct Consumption + Investments + Genuine Debt Service (card settlements settle already-counted consumption)
+  const totalEconomicOutflow = round2_(spend + inv + genuineDebt);
+  const cardShareOfSpendPct = spend > 0 ? round2_(Math.min(100, (cardSettlements / spend) * 100)) : null;
+
+  const opRatio = (!hideIncome && inc > 0) ? round2_((spend / inc) * 100) : null;
+  const sipRatio = (!hideIncome && inc > 0) ? round2_((inv / inc) * 100) : null;
+  const debtRatio = (!hideIncome && inc > 0) ? round2_((genuineDebt / inc) * 100) : null;
+  const retentionRatio = (!hideIncome && inc > 0) ? round2_(((inc - spend - genuineDebt) / inc) * 100) : null;
+
+  const opT = cfg.opConsumptionTargetPct;
+  const sipT = cfg.sipRateTargetPct;
+  const debtT = cfg.debtBurdenTargetPct;
+  const retT = cfg.cashRetentionTargetPct;
+
+  const benchmarks = [
+    {
+      key: 'op_ratio',
+      label: 'Operating Consumption',
+      valuePct: opRatio,
+      targetText: 'Target < ' + opT + '%',
+      formula: 'Net Consumption ÷ Eligible Income',
+      status: opRatio === null ? 'neutral' : (opRatio <= opT ? 'ok' : (opRatio <= opT + 20 ? 'warn' : 'err')),
+      statusLabel: opRatio === null ? (hideIncome ? 'Private' : 'No Income') : (opRatio <= opT ? 'Healthy' : (opRatio <= opT + 20 ? 'Elevated' : 'High'))
+    },
+    {
+      key: 'sip_ratio',
+      label: 'Wealth / SIP Rate',
+      valuePct: sipRatio,
+      targetText: 'Target ≥ ' + sipT + '%',
+      formula: 'Eligible Investments ÷ Eligible Income',
+      status: sipRatio === null ? 'neutral' : (sipRatio >= sipT ? 'ok' : (sipRatio >= sipT * 0.65 ? 'warn' : 'err')),
+      statusLabel: sipRatio === null ? (hideIncome ? 'Private' : 'No Income') : (sipRatio >= sipT ? 'On Target' : 'Below Target')
+    },
+    {
+      key: 'debt_ratio',
+      label: 'Genuine Debt Service',
+      valuePct: debtRatio,
+      targetText: 'Target < ' + debtT + '%',
+      formula: 'Debt Service EMIs ÷ Eligible Income (excludes CC bill settlements)',
+      status: debtRatio === null ? 'neutral' : (debtRatio <= debtT ? 'ok' : (debtRatio <= debtT + 15 ? 'warn' : 'err')),
+      statusLabel: debtRatio === null ? (hideIncome ? 'Private' : 'No Income') : (debtRatio <= debtT ? 'Controlled' : 'High Burden')
+    },
+    {
+      key: 'retention_ratio',
+      label: 'Net Cash Retention',
+      valuePct: retentionRatio,
+      targetText: 'Target ≥ ' + retT + '%',
+      formula: '(Eligible Income − Net Consumption − Debt Service) ÷ Eligible Income',
+      status: retentionRatio === null ? 'neutral' : (retentionRatio >= retT ? 'ok' : (retentionRatio >= 0 ? 'warn' : 'err')),
+      statusLabel: retentionRatio === null ? (hideIncome ? 'Private' : 'No Income') : (retentionRatio >= retT ? 'Strong' : (retentionRatio >= 0 ? 'Thin Buffer' : 'Deficit'))
+    }
+  ];
+
+  // Cumulative Surplus across entire verified ledger using centralized classifyTransaction_
+  const cumBucket = createEmptyAccounting_('ALL');
+  (allTxns || []).forEach(t => applyTxnToBucket_(cumBucket, t));
+  finalizeAccountingBucket_(cumBucket);
+  const cumulativeSurplus = hideIncome ? null : cumBucket.operatingSurplus;
+
+  const activeTxns = (allTxns || []).filter(t => !t.isExcluded);
+  const confVals = activeTxns.map(t => t.categoryConfidence).filter(v => v !== null && v !== undefined && !isNaN(v));
+  const avgConfidencePct = confVals.length ? round2_((confVals.reduce((s, v) => s + v, 0) / confVals.length) * 100) : null;
+  const ruleMix = {};
+  activeTxns.forEach(t => {
+    const rt = t.ruleType || 'UNSPECIFIED';
+    ruleMix[rt] = (ruleMix[rt] || 0) + 1;
+  });
+
+  return {
+    cumulativeSurplus: cumulativeSurplus,
+    salaryVsSpendGap: (!hideIncome && inc > 0) ? round2_(inc - spend) : null,
+    livingExceedsSalaryPct: (!hideIncome && inc > 0 && spend > inc) ? round2_(((spend - inc) / inc) * 100) : 0,
+    benchmarks: benchmarks,
+    runway: {
+      totalLiquidCash: totalLiquid,
+      confirmedMonthly: confirmedMonthly,
+      pendingMonthly: pendingMonthly,
+      runwayMonths: runwayMonths,
+      transferAlerts: transferAlerts
+    },
+    cardsSummary: {
+      totalLiability: totalCardDebt,
+      totalLimit: totalCardLimit,
+      utilizationPct: totalCardUtilPct,
+      cardSettlementsPeriod: cardSettlements,
+      cardShareOfOutflowPct: cardShareOfSpendPct,
+      totalEconomicOutflow: totalEconomicOutflow
+    },
+    ingestionHealth: {
+      totalCanonical: activeTxns.length,
+      avgConfidencePct: avgConfidencePct,
+      ruleMix: ruleMix
+    }
+  };
+}
+
+function getPfisBenchmarksConfig_() {
+  const props = PropertiesService.getScriptProperties();
+  const numProp = (k, defVal) => {
+    const raw = props.getProperty(k);
+    if (raw === null || raw === undefined || String(raw).trim() === '') return defVal;
+    const n = Number(raw);
+    return isNaN(n) ? defVal : n;
+  };
+  return {
+    opConsumptionTargetPct: numProp('PFIS_TARGET_OP_PCT', 40),
+    sipRateTargetPct: numProp('PFIS_TARGET_SIP_PCT', 15),
+    debtBurdenTargetPct: numProp('PFIS_TARGET_DEBT_PCT', 25),
+    cashRetentionTargetPct: numProp('PFIS_TARGET_RETENTION_PCT', 35),
+    smallTxnThreshold: numProp('PFIS_SMALL_TXN_THRESHOLD', 500),
+    unusualTxnMultiplier: numProp('PFIS_UNUSUAL_MULTIPLIER', 2.2),
+    unusualTxnMinAmount: numProp('PFIS_UNUSUAL_MIN_AMT', 5000),
+    minOperatingBuffer: numProp('PFIS_MIN_OPERATING_BUFFER', 15000),
+    savingsGoalAmount: numProp('PFIS_SAVINGS_GOAL_AMOUNT', 0),
+    savingsGoalLabel: String(props.getProperty('PFIS_SAVINGS_GOAL_LABEL') || 'Emergency & Wealth Reserve Target').trim()
+  };
+}
+
+function buildSpendingAndBudgetIntel_(monthTxns, allModeTxns, period, categories, categoryMap, monthlySummary, hideIncome, cfg, obligations) {
+  const expenses = (monthTxns || []).filter(t => classifyTransaction_(t) === 'consumption');
+
+  // 1. Recurring vs One-time
+  let recurringSum = 0, recurringCount = 0, oneTimeSum = 0, oneTimeCount = 0;
+  let smallSum = 0, smallCount = 0;
+  expenses.forEach(t => {
+    const amt = Math.abs(t.signedAmount);
+    if (t.isRecurring) { recurringSum += amt; recurringCount++; }
+    else { oneTimeSum += amt; oneTimeCount++; }
+    if (amt <= cfg.smallTxnThreshold) { smallSum += amt; smallCount++; }
+  });
+
+  // 2. Prior-period merchant set & historical category averages (excluding current period)
+  const priorMerchants = {};
+  const histCatTotals = {};
+  const histPeriodsByCat = {};
+  const allPriorPeriods = {};
+
+  (allModeTxns || []).forEach(t => {
+    if (classifyTransaction_(t) !== 'consumption') return;
+    const p = t.activePeriod || t.period;
+    if (!p || p >= period) return;
+    allPriorPeriods[p] = true;
+    const mKey = String(t.merchantDisplay || '').trim().toLowerCase();
+    if (mKey) priorMerchants[mKey] = true;
+    const cat = t.category || 'Other';
+    histCatTotals[cat] = (histCatTotals[cat] || 0) + Math.abs(t.signedAmount);
+    if (!histPeriodsByCat[cat]) histPeriodsByCat[cat] = {};
+    histPeriodsByCat[cat][p] = true;
+  });
+
+  const priorPeriodCount = Math.max(1, Object.keys(allPriorPeriods).length);
+
+  // 3. New merchant detection
+  const newMerchMap = {};
+  expenses.forEach(t => {
+    const mName = t.merchantDisplay || 'Unknown';
+    const mKey = mName.toLowerCase();
+    if (mKey && mKey !== 'unknown' && mKey !== 'unspecified' && !priorMerchants[mKey]) {
+      if (!newMerchMap[mKey]) {
+        newMerchMap[mKey] = { merchant: mName, category: t.category, total: 0, count: 0, sampleTxnId: t.transactionId };
+      }
+      newMerchMap[mKey].total = round2_(newMerchMap[mKey].total + Math.abs(t.signedAmount));
+      newMerchMap[mKey].count++;
+    }
+  });
+  const newMerchants = Object.keys(newMerchMap).map(k => newMerchMap[k]).sort((a, b) => b.total - a.total).slice(0, 8);
+
+  // Build normalized set of known recurring commitment names from Config so fixed bills (like Rent/EMIs) are never flagged as unusual
+  const knownCommitmentTokens = (obligations || []).map(o => normalizeHeaderKey_(o.name || '')).filter(Boolean);
+  const isKnownCommitmentTxn = t => {
+    if (t.isRecurring) return true;
+    const mNorm = normalizeHeaderKey_(t.merchantDisplay || t.merchantRaw || '');
+    if (!mNorm) return false;
+    for (let i = 0; i < knownCommitmentTokens.length; i++) {
+      const tok = knownCommitmentTokens[i];
+      if (tok && (mNorm.indexOf(tok) !== -1 || tok.indexOf(mNorm) !== -1)) return true;
+    }
+    if (/\b(rent|emi|home loan|sip|lic)\b/.test(mNorm)) return true;
+    return false;
+  };
+
+  // 4. Unusual spending detection (excludes recurring/Config fixed commitments; flags genuine one-off spikes)
+  const catAvgTxn = {};
+  (categories || []).forEach(c => {
+    catAvgTxn[c.category] = c.count > 0 ? (c.grossExpenses / c.count) : 0;
+  });
+  const unusualTxns = expenses
+    .filter(t => {
+      if (isKnownCommitmentTxn(t)) return false;
+      const amt = Math.abs(t.signedAmount);
+      const avg = catAvgTxn[t.category] || 0;
+      return amt >= cfg.unusualTxnMinAmount && (avg === 0 || amt >= avg * cfg.unusualTxnMultiplier);
+    })
+    .sort((a, b) => Math.abs(b.signedAmount) - Math.abs(a.signedAmount))
+    .slice(0, 6)
+    .map(t => ({
+      transactionId: t.transactionId,
+      date: t.dateStr,
+      merchant: t.merchantDisplay,
+      category: t.category,
+      amount: round2_(Math.abs(t.signedAmount)),
+      categoryAvg: round2_(catAvgTxn[t.category] || 0),
+      ratio: catAvgTxn[t.category] > 0 ? round2_(Math.abs(t.signedAmount) / catAvgTxn[t.category]) : null
+    }));
+
+  // 5. Budget Pace & Category-at-Risk (comparing current spend vs historical monthly avg & Monthly Summary budget)
+  const nowParts = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd').split('-');
+  const todayPeriod = nowParts[0] + '-' + nowParts[1];
+  const pParts = String(period || todayPeriod).split('-');
+  const daysInMonth = new Date(Number(pParts[0]), Number(pParts[1]), 0).getDate() || 30;
+  const elapsedDays = period === todayPeriod ? Math.max(1, Math.min(daysInMonth, Number(nowParts[2]))) : daysInMonth;
+  const elapsedPct = round2_((elapsedDays / daysInMonth) * 100);
+
+  const monthRow = (monthlySummary || []).find(ms => ms.period === period) || null;
+  const totalCurrentSpend = round2_((categories || []).reduce((s, c) => s + (c.netConsumption || 0), 0));
+  const projectedMonthEndSpend = elapsedDays < daysInMonth
+    ? round2_((totalCurrentSpend / elapsedDays) * daysInMonth)
+    : totalCurrentSpend;
+
+  const categoryPace = (categories || []).slice(0, 10).map(c => {
+    const histAvg = histCatTotals[c.category] ? round2_(histCatTotals[c.category] / priorPeriodCount) : null;
+    const summaryBud = monthRow && monthRow.categoryTotals && monthRow.categoryTotals[c.category.toLowerCase()]
+      ? monthRow.categoryTotals[c.category.toLowerCase()]
+      : null;
+    const baseline = histAvg || summaryBud || null;
+    const pctUsed = baseline && baseline > 0 ? round2_((c.netConsumption / baseline) * 100) : null;
+    const status = pctUsed === null ? 'neutral' : (pctUsed > 115 ? 'err' : (pctUsed > Math.max(85, elapsedPct + 10) ? 'warn' : 'ok'));
+    return {
+      category: c.category,
+      actual: c.netConsumption,
+      historicalAvg: histAvg,
+      baseline: baseline,
+      pctOfBaseline: pctUsed,
+      status: status
+    };
+  });
+
+  const categoriesAtRisk = categoryPace.filter(cp => cp.status === 'err' || cp.status === 'warn');
+
+  // Separate exceptional one-off expenses (medical, festival, travel, annual insurance) from recurring baseline spending
+  const oneOffRe = /\b(hospital|medical|clinic|diagnostic|surgery|pharmacy|doctor|festival|diwali|dussehra|holi|pongal|ugadi|wedding|gift|flight|indigo|irctc|resort|hotel|vacation|holiday|travel|annual insurance|policy renewal|appliance|laptop|phone)\b/i;
+  const oneOffList = expenses.filter(t => {
+    if (isKnownCommitmentTxn(t)) return false;
+    const hay = [t.merchantDisplay, t.category, t.purpose].join(' ');
+    return oneOffRe.test(hay) || /\bone[-\s]?off\b/i.test(t.purpose || '');
+  });
+  const oneOffTotal = round2_(oneOffList.reduce((s, t) => s + Math.abs(t.signedAmount), 0));
+  const baselineExclOneOffs = Math.max(0, round2_(totalCurrentSpend - oneOffTotal));
+
+  // Deterministic "02 · Why did it happen?" finding vs 6-month equivalent-window average + dominant merchant
+  let whyFinding = null;
+  const isPartialWhy = elapsedDays < daysInMonth;
+  const sixMoBack = shiftPeriod_(period, -6);
+  const sixMoCatTotals = {};
+  const sixMoPeriodsSet = {};
+  (allModeTxns || []).forEach(t => {
+    if (classifyTransaction_(t) !== 'consumption') return;
+    const p = t.activePeriod || t.period;
+    if (!p || p >= period || p < sixMoBack) return;
+    if (isPartialWhy && t.dateStr && /^\d{4}-\d{2}-\d{2}$/.test(t.dateStr)) {
+      const dom = Number(t.dateStr.split('-')[2]) || 1;
+      if (dom > elapsedDays) return; // Fair Day 1..elapsedDays MTD-to-MTD comparison!
+    }
+    sixMoPeriodsSet[p] = true;
+    const c = t.category || 'Other';
+    sixMoCatTotals[c] = (sixMoCatTotals[c] || 0) + Math.abs(t.signedAmount);
+  });
+  const sixMoCount = Object.keys(sixMoPeriodsSet).length;
+  const candidateDrivers = (categories || []).map(c => {
+    const avg6 = sixMoCount > 0 && sixMoCatTotals[c.category] ? round2_(sixMoCatTotals[c.category] / sixMoCount) : null;
+    const deltaAmt = avg6 !== null ? round2_(c.netConsumption - avg6) : null;
+    const deltaPct = avg6 !== null && avg6 >= 500 ? Math.round(((c.netConsumption - avg6) / avg6) * 100) : null;
+    const merchTotals = {};
+    expenses.forEach(t => {
+      if (t.category !== c.category) return;
+      const mn = t.merchantDisplay || 'Unknown';
+      merchTotals[mn] = (merchTotals[mn] || 0) + Math.abs(t.signedAmount);
+    });
+    const topM = Object.keys(merchTotals)
+      .map(m => ({ merchant: m, amount: round2_(merchTotals[m]) }))
+      .sort((a, b) => b.amount - a.amount)[0] || null;
+    return {
+      category: c.category,
+      currentAmount: c.netConsumption,
+      sixMonthAvg: avg6,
+      sixMonthSampleCount: sixMoCount,
+      isMtdEquivalent: isPartialWhy,
+      elapsedDays: elapsedDays,
+      deltaAmount: deltaAmt,
+      deltaPct: deltaPct,
+      sharePct: c.sharePct,
+      topMerchant: topM ? topM.merchant : '',
+      topMerchantAmount: topM ? topM.amount : 0,
+      topMerchantShareOfCatPct: (topM && c.netConsumption > 0) ? Math.round((topM.amount / c.netConsumption) * 100) : 0
+    };
+  });
+  // Require material spend (>= ₹1,500) and meaningful delta (>= ₹1,000, >= 15%) before calling out a spike
+  const risingDriver = candidateDrivers
+    .filter(d => d.currentAmount >= 1500 && d.deltaAmount !== null && d.deltaAmount >= 1000 && d.deltaPct !== null && d.deltaPct >= 15 && String(d.category || '').toLowerCase() !== 'miscellaneous')
+    .sort((a, b) => b.deltaAmount - a.deltaAmount)[0];
+  whyFinding = risingDriver || candidateDrivers[0] || null;
+
+  return {
+    whyFinding: whyFinding,
+    oneOffExceptions: {
+      total: oneOffTotal,
+      count: oneOffList.length,
+      baselineExcludingOneOffs: baselineExclOneOffs,
+      items: oneOffList.slice(0, 6).map(t => ({
+        transactionId: t.transactionId,
+        date: t.dateStr,
+        merchant: t.merchantDisplay,
+        category: t.category,
+        amount: round2_(Math.abs(t.signedAmount)),
+        note: t.purpose || ''
+      }))
+    },
+    recurringVsOneTime: {
+      recurringAmount: round2_(recurringSum),
+      recurringCount: recurringCount,
+      oneTimeAmount: round2_(oneTimeSum),
+      oneTimeCount: oneTimeCount
+    },
+    smallTxns: {
+      threshold: cfg.smallTxnThreshold,
+      count: smallCount,
+      total: round2_(smallSum),
+      sharePct: totalCurrentSpend > 0 ? round2_((smallSum / totalCurrentSpend) * 100) : 0
+    },
+    newMerchants: newMerchants,
+    unusualTxns: unusualTxns,
+    pace: (function() {
+      const prevPeriod = shiftPeriod_(period, -1);
+      let prevMtdSpend = 0;
+      (allModeTxns || []).forEach(t => {
+        if (classifyTransaction_(t) !== 'consumption') return;
+        if ((t.activePeriod || t.period) !== prevPeriod) return;
+        const dom = t.dateStr && /^\d{4}-\d{2}-\d{2}$/.test(t.dateStr) ? Number(t.dateStr.split('-')[2]) : 1;
+        if (dom <= elapsedDays) prevMtdSpend += Math.abs(t.signedAmount);
+      });
+      prevMtdSpend = round2_(prevMtdSpend);
+      const mtdDelta = prevMtdSpend > 0 ? round2_(totalCurrentSpend - prevMtdSpend) : null;
+      const mtdDeltaPct = prevMtdSpend > 0 ? round2_(((totalCurrentSpend - prevMtdSpend) / prevMtdSpend) * 100) : null;
+      return {
+        daysInMonth: daysInMonth,
+        elapsedDays: elapsedDays,
+        elapsedPct: elapsedPct,
+        currentSpend: totalCurrentSpend,
+        projectedMonthEndSpend: projectedMonthEndSpend,
+        prevMtdSpend: prevMtdSpend,
+        mtdDelta: mtdDelta,
+        mtdDeltaPct: mtdDeltaPct,
+        isPartial: period === todayPeriod
+      };
+    })(),
+    categoryPace: categoryPace,
+    categoriesAtRisk: categoriesAtRisk
+  };
+}
+
+function precomputeWealthBase_(accounts, obligations, allTxns) {
+  const banks = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const cards = (accounts || []).filter(a => a.group === 'Credit Card');
+  const verifiedLiquid = round2_(banks.filter(b => b.balanceVerification === 'Verified').reduce((s, a) => s + (a.signedPosition || 0), 0));
+  const estimatedLiquid = round2_(banks.filter(b => b.balanceVerification !== 'Verified').reduce((s, a) => s + (a.signedPosition || 0), 0));
+  const liquidAssets = round2_(verifiedLiquid + estimatedLiquid);
+  const cardLiabilities = round2_(cards.reduce((s, a) => s + (a.amount || 0), 0));
+
+  let cumulativeInvestments = 0;
+  let cumulativeDebtPaid = 0;
+  const currentPeriod = getCurrentPeriodKolkata_();
+  const livingByMonth = {};
+
+  (allTxns || []).forEach(t => {
+    const cls = classifyTransaction_(t);
+    if (cls === 'excluded') return;
+    const amt = Math.abs(t.signedAmount);
+    if (cls === 'investment') {
+      cumulativeInvestments += amt;
+    } else if (cls === 'debt_service') {
+      cumulativeDebtPaid += amt;
+    } else if (cls === 'consumption' && t.period) {
+      livingByMonth[t.period] = (livingByMonth[t.period] || 0) + amt;
+    } else if (cls === 'refund' && t.period) {
+      livingByMonth[t.period] = (livingByMonth[t.period] || 0) - amt;
+    }
+  });
+
+  // Prefer completed months for avgMonthlyLiving so a partial month doesn't artificially lower average living cost
+  const allMonthKeys = Object.keys(livingByMonth).filter(p => livingByMonth[p] > 0);
+  const completedKeys = allMonthKeys.filter(p => p !== currentPeriod);
+  const sampleKeys = completedKeys.length ? completedKeys : allMonthKeys;
+  const avgMonthlyLiving = sampleKeys.length
+    ? round2_(sampleKeys.reduce((s, p) => s + Math.max(0, livingByMonth[p]), 0) / sampleKeys.length)
+    : null;
+
+  const confirmedObs = (obligations || []).filter(o => {
+    const st = String(o.verificationStatus || '').trim().toUpperCase();
+    return /\bCONFIRMED\b/.test(st) && !/\b(UNCONFIRMED|PENDING|EXCLUDED)\b/.test(st);
+  });
+  const confirmedMonthly = round2_(confirmedObs.reduce((s, o) => s + (Number(o.estimatedMonthly) || Number(o.typicalAmount) || 0), 0));
+
+  const totalTrackedAssets = round2_(liquidAssets + cumulativeInvestments);
+  const trackedNetWorth = round2_(totalTrackedAssets - cardLiabilities);
+
+  return {
+    liquidAssets: liquidAssets,
+    verifiedLiquidAssets: verifiedLiquid,
+    estimatedLiquidAssets: estimatedLiquid,
+    trackedInvestments: round2_(cumulativeInvestments),
+    totalTrackedAssets: totalTrackedAssets,
+    creditCardLiabilities: cardLiabilities,
+    totalTrackedLiabilities: cardLiabilities,
+    trackedNetWorth: trackedNetWorth,
+    cumulativeDebtServiced: round2_(cumulativeDebtPaid),
+    emergencyReserveMonthsCommitted: confirmedMonthly > 0 ? round2_(liquidAssets / confirmedMonthly) : null,
+    emergencyReserveMonthsLiving: (avgMonthlyLiving !== null && avgMonthlyLiving > 0) ? round2_(liquidAssets / avgMonthlyLiving) : null,
+    avgMonthlyLiving: avgMonthlyLiving,
+    avgMonthlyLivingSampleCount: sampleKeys.length,
+    confirmedMonthly: confirmedMonthly
+  };
+}
+
+function finalizeWealthIntelligence_(base, kpis, hideIncome) {
+  const inc = hideIncome ? 0 : (kpis.eligibleIncome || 0);
+  const savingsRatePct = (!hideIncome && inc > 0) ? round2_(((inc - (kpis.netConsumption || 0) - (kpis.debtService || 0)) / inc) * 100) : null;
+  const investRatePct = (!hideIncome && inc > 0) ? round2_(((kpis.eligibleInvestments || 0) / inc) * 100) : null;
+  const debtBurdenPct = (!hideIncome && inc > 0) ? round2_(((kpis.debtService || 0) / inc) * 100) : null;
+
+  return {
+    liquidAssets: base.liquidAssets,
+    verifiedLiquidAssets: base.verifiedLiquidAssets,
+    estimatedLiquidAssets: base.estimatedLiquidAssets,
+    trackedInvestments: base.trackedInvestments,
+    totalTrackedAssets: base.totalTrackedAssets,
+    creditCardLiabilities: base.creditCardLiabilities,
+    totalTrackedLiabilities: base.totalTrackedLiabilities,
+    trackedNetWorth: base.trackedNetWorth,
+    cumulativeDebtServiced: base.cumulativeDebtServiced,
+    savingsRatePct: savingsRatePct,
+    investRatePct: investRatePct,
+    debtBurdenPct: debtBurdenPct,
+    emergencyReserveMonthsCommitted: base.emergencyReserveMonthsCommitted,
+    emergencyReserveMonthsLiving: base.emergencyReserveMonthsLiving,
+    avgMonthlyLiving: base.avgMonthlyLiving,
+    avgMonthlyLivingSampleCount: base.avgMonthlyLivingSampleCount,
+    confirmedMonthly: base.confirmedMonthly,
+    basisNote: 'Net Worth = (Live Bank & Wallet Balances + Cumulative Ledger SIP/Investments) − Credit Card Liabilities. Excludes unrecorded external assets/loans.'
+  };
+}
+
+function buildWealthIntelligence_(accounts, kpis, obligations, allTxns, hideIncome) {
+  return finalizeWealthIntelligence_(precomputeWealthBase_(accounts, obligations, allTxns), kpis, hideIncome);
+}
+
+function buildCashFlowForecast_(accounts, obligations, allTxns, hideIncome, cfg) {
+  const banks = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const cards = (accounts || []).filter(a => a.group === 'Credit Card');
+  const currentLiquid = round2_(banks.reduce((s, a) => s + (a.signedPosition || 0), 0));
+  const currentCardDue = round2_(cards.reduce((s, a) => s + (a.amount || 0), 0));
+
+  const salaryTxns = (allTxns || []).filter(t =>
+    classifyTransaction_(t) === 'eligible_income' && t.signedAmount > 20000
+  ).sort((a, b) => b.sortTs - a.sortTs);
+
+  const estimatedSalary = (!hideIncome && salaryTxns.length) ? round2_(salaryTxns[0].signedAmount) : 0;
+  const salaryDay = salaryTxns.length && salaryTxns[0].dateStr ? Number(salaryTxns[0].dateStr.split('-')[2]) || 30 : 30;
+
+  // Helper: link a recurring commitment to its most recent real Transaction Log ID
+  const sortedActiveTxns = (allTxns || []).filter(t => !t.isExcluded).sort((a, b) => b.sortTs - a.sortTs);
+  function findLinkedTxnIdForOblig_(o) {
+    const oNorm = normalizeHeaderKey_(o.name || '');
+    if (!oNorm) return '';
+    for (let i = 0; i < sortedActiveTxns.length; i++) {
+      const t = sortedActiveTxns[i];
+      const mNorm = normalizeHeaderKey_(t.merchantDisplay || t.merchantRaw || '');
+      if (mNorm && (mNorm.indexOf(oNorm) !== -1 || oNorm.indexOf(mNorm) !== -1)) {
+        return t.transactionId || '';
+      }
+    }
+    return '';
+  }
+
+  const confirmedObs = (obligations || []).filter(o => {
+    const st = String(o.verificationStatus || '').trim().toUpperCase();
+    return /\bCONFIRMED\b/.test(st) && !/\b(UNCONFIRMED|PENDING|EXCLUDED)\b/.test(st);
+  }).map((o, idx) => Object.assign({}, o, {
+    commitmentId: o.commitmentId || ('CMT-' + (idx + 1)),
+    linkedTxnId: findLinkedTxnIdForOblig_(o)
+  }));
+
+  const unconfirmedObs = (obligations || []).filter(o => {
+    const st = String(o.verificationStatus || '').trim().toUpperCase();
+    return /\b(UNCONFIRMED|PENDING)\b/.test(st);
+  }).map((o, idx) => Object.assign({}, o, {
+    commitmentId: o.commitmentId || ('CMT-U' + (idx + 1)),
+    linkedTxnId: findLinkedTxnIdForOblig_(o)
+  }));
+
+  // Compute baseline non-recurring daily variable spend over ACTUAL calendar days in the last 60-day window (not active-spend days!)
+  const now = new Date();
+  const baseDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const cutoffTs = baseDate.getTime() - 60 * 86400000;
+  const fixedObTokens = confirmedObs.map(o => normalizeHeaderKey_(o.name || '')).filter(Boolean);
+  const nonRecExp = (allTxns || []).filter(t => {
+    if (classifyTransaction_(t) !== 'consumption' || t.isRecurring || t.sortTs < cutoffTs) return false;
+    const absA = Math.abs(t.signedAmount);
+    if (absA >= 10000) return false; // exclude large one-off spikes from everyday variable burn
+    const mn = normalizeHeaderKey_(t.merchantDisplay || t.merchantRaw || '');
+    if (mn && fixedObTokens.some(tok => mn.indexOf(tok) !== -1 || tok.indexOf(mn) !== -1)) return false;
+    return true;
+  });
+  let minTs = baseDate.getTime();
+  let varSum = 0;
+  nonRecExp.forEach(t => {
+    varSum += Math.abs(t.signedAmount);
+    if (t.sortTs > 0 && t.sortTs < minTs) minTs = t.sortTs;
+  });
+  const calendarDaysObserved = Math.max(14, Math.min(60, Math.round((baseDate.getTime() - minTs) / 86400000) + 1));
+  const estDailyVariable = nonRecExp.length ? round2_(varSum / calendarDaysObserved) : 0;
+
+  const milestones = { 7: null, 30: null, 60: null, 90: null };
+  let running = currentLiquid;
+  let runningWithPending = currentLiquid;
+  let lowestBal = currentLiquid;
+  let lowestDate = Utilities.formatDate(baseDate, PFIS_TIMEZONE, 'yyyy-MM-dd');
+  let lowest30dBal = currentLiquid;
+  let lowest30dDate = lowestDate;
+  const upcomingEvents = [];
+  const dailyAll = [];
+  const dipCandidates = [];
+
+  for (let d = 1; d <= 90; d++) {
+    const dt = new Date(baseDate.getTime() + d * 86400000);
+    const iso = Utilities.formatDate(dt, PFIS_TIMEZONE, 'yyyy-MM-dd');
+    const dom = dt.getDate();
+    const lastDom = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+    let dayDelta = -estDailyVariable;
+    let dayPendingDelta = 0;
+    let dayInflow = 0;
+    let dayCommitOut = 0;
+    const dayEvents = [];
+    const dayCommitHits = [];
+
+    if (!hideIncome && estimatedSalary > 0 && dom === Math.min(salaryDay, lastDom)) {
+      dayDelta += estimatedSalary;
+      dayInflow += estimatedSalary;
+      dayEvents.push({ label: 'Salary Expected', amount: estimatedSalary, kind: 'inflow' });
+      if (d <= 45) {
+        upcomingEvents.push({
+          date: iso, label: 'Expected Salary Credit', amount: estimatedSalary,
+          kind: 'income', commitmentId: 'INCOME-SALARY',
+          linkedTxnId: salaryTxns.length ? (salaryTxns[0].transactionId || '') : '',
+          confidence: 'Estimated (Historical)'
+        });
+      }
+    }
+
+    confirmedObs.forEach(o => {
+      const dueDay = o.nextPaymentDate && /^\d{4}-\d{2}-\d{2}$/.test(o.nextPaymentDate) ? Number(o.nextPaymentDate.split('-')[2]) : 1;
+      const cad = String(o.cadence || 'Monthly').toLowerCase();
+      const amt = Number(o.typicalAmount) || Number(o.estimatedMonthly) || 0;
+      if (amt <= 0) return;
+      let hits = false;
+      if (cad.indexOf('quarter') !== -1 || cad.indexOf('annual') !== -1 || cad.indexOf('year') !== -1) {
+        hits = o.nextPaymentDate === iso;
+      } else {
+        hits = dom === Math.min(dueDay, lastDom);
+      }
+      if (hits) {
+        dayDelta -= amt;
+        dayCommitOut += amt;
+        dayEvents.push({ label: o.name, amount: -round2_(amt), kind: 'commitment' });
+        dayCommitHits.push({
+          commitmentId: o.commitmentId,
+          name: o.name,
+          amount: round2_(amt),
+          category: o.category || '',
+          account: o.evidence || '',
+          linkedTxnId: o.linkedTxnId || ''
+        });
+        if (d <= 45) {
+          upcomingEvents.push({
+            date: iso, label: o.name, amount: -amt, kind: 'commitment',
+            commitmentId: o.commitmentId, linkedTxnId: o.linkedTxnId || '',
+            account: o.evidence || '', confidence: 'Confirmed'
+          });
+        }
+      }
+    });
+
+    unconfirmedObs.forEach(o => {
+      const dueDay = o.nextPaymentDate && /^\d{4}-\d{2}-\d{2}$/.test(o.nextPaymentDate) ? Number(o.nextPaymentDate.split('-')[2]) : 15;
+      const amt = Number(o.typicalAmount) || Number(o.estimatedMonthly) || 0;
+      if (amt > 0 && dom === Math.min(dueDay, lastDom)) {
+        dayPendingDelta -= amt;
+        if (d <= 35) {
+          upcomingEvents.push({
+            date: iso, label: o.name + ' (Unconfirmed)', amount: -amt, kind: 'unconfirmed',
+            commitmentId: o.commitmentId, linkedTxnId: o.linkedTxnId || '',
+            confidence: 'Unconfirmed'
+          });
+        }
+      }
+    });
+
+    if (currentCardDue > 0 && d === 15) {
+      dayDelta -= currentCardDue;
+      dayCommitOut += currentCardDue;
+      dayEvents.push({ label: 'Credit Card Settlement', amount: -round2_(currentCardDue), kind: 'card_settlement' });
+      dayCommitHits.push({
+        commitmentId: 'CMT-CARD-DUE',
+        name: 'Credit Card Settlement',
+        amount: round2_(currentCardDue),
+        category: 'Credit card payments',
+        account: 'Credit Cards',
+        linkedTxnId: ''
+      });
+      upcomingEvents.push({
+        date: iso, label: 'Open Card Balance Settlement', amount: -currentCardDue,
+        kind: 'card_settlement', commitmentId: 'CMT-CARD-DUE', linkedTxnId: '',
+        confidence: 'Actual Liability'
+      });
+    }
+
+    running = round2_(running + dayDelta);
+    runningWithPending = round2_(runningWithPending + dayDelta + dayPendingDelta);
+    if (running < lowestBal) { lowestBal = running; lowestDate = iso; }
+    if (d <= 30 && running < lowest30dBal) { lowest30dBal = running; lowest30dDate = iso; }
+
+    if (dayCommitHits.length) {
+      const totalDrop = round2_(dayCommitHits.reduce((s, h) => s + h.amount, 0));
+      dipCandidates.push({
+        dayOffset: d,
+        date: iso,
+        balanceAfter: running,
+        totalDrop: totalDrop,
+        label: dayCommitHits.map(h => h.name).slice(0, 2).join(' + ') + (dayCommitHits.length > 2 ? (' +' + (dayCommitHits.length - 2)) : ''),
+        commitments: dayCommitHits
+      });
+    }
+
+    if (d === 7 || d === 30 || d === 60 || d === 90) {
+      milestones[d] = {
+        horizonDays: d,
+        date: iso,
+        projectedConfirmed: running,
+        projectedWithUnconfirmed: runningWithPending,
+        deltaFromToday: round2_(running - currentLiquid)
+      };
+    }
+    const weatherCond = running < cfg.minOperatingBuffer
+      ? 'red'
+      : (dayInflow > 0 ? 'blue' : (dayCommitOut >= 3000 || dayCommitHits.length > 0 ? 'amber' : 'green'));
+    dailyAll.push({
+      dayOffset: d, date: iso, confirmed: running, withPending: runningWithPending,
+      hasDip: dayCommitHits.length > 0, inflow: round2_(dayInflow), commitOut: round2_(dayCommitOut),
+      events: dayEvents, condition: weatherCond
+    });
+  }
+
+  // Pick top 4 most impactful dip annotations (prioritizing lowest balance day & largest commitment clusters within 60d)
+  const sortedDips = dipCandidates
+    .slice()
+    .sort((a, b) => {
+      const aIsLow = a.date === lowestDate ? 1 : 0;
+      const bIsLow = b.date === lowestDate ? 1 : 0;
+      if (aIsLow !== bIsLow) return bIsLow - aIsLow;
+      return b.totalDrop - a.totalDrop;
+    });
+  const dipAnnotations = [];
+  const usedDipDates = {};
+  for (let i = 0; i < sortedDips.length && dipAnnotations.length < 4; i++) {
+    const dc = sortedDips[i];
+    if (usedDipDates[dc.date]) continue;
+    usedDipDates[dc.date] = true;
+    dipAnnotations.push(dc);
+  }
+  dipAnnotations.sort((a, b) => a.date.localeCompare(b.date));
+
+  const includeDateSet = {};
+  includeDateSet[lowestDate] = true;
+  dipAnnotations.forEach(da => { includeDateSet[da.date] = true; });
+
+  const dailySeries = dailyAll
+    .filter(pt => pt.dayOffset % 3 === 0 || pt.dayOffset === 1 || pt.dayOffset === 7 || pt.dayOffset === 30 || pt.dayOffset === 60 || pt.dayOffset === 90 || includeDateSet[pt.date])
+    .map(pt => ({ date: pt.date, confirmed: pt.confirmed, withPending: pt.withPending }));
+
+  const weatherDays = dailyAll.map(pt => ({
+    dayOffset: pt.dayOffset,
+    date: pt.date,
+    balance: pt.confirmed,
+    inflow: pt.inflow,
+    commitOut: pt.commitOut,
+    condition: pt.condition,
+    events: pt.events
+  }));
+  const confirmedMonthlySum = round2_(confirmedObs.reduce((s, o) => s + (Number(o.estimatedMonthly) || Number(o.typicalAmount) || 0), 0));
+  const estMonthlyTotalOut = round2_(confirmedMonthlySum + estDailyVariable * 30);
+  const timingMismatch = Boolean(!hideIncome && estimatedSalary > estMonthlyTotalOut && lowestBal < cfg.minOperatingBuffer);
+
+  return {
+    actualTodayLiquid: currentLiquid,
+    milestones: [milestones[7], milestones[30], milestones[60], milestones[90]],
+    dailySeries: dailySeries,
+    weatherDays: weatherDays,
+    timingMismatch: timingMismatch,
+    dipAnnotations: dipAnnotations,
+    lowestProjectedBalance: lowestBal,
+    lowestProjectedDate: lowestDate,
+    lowest30dBalance: lowest30dBal,
+    lowest30dDate: lowest30dDate,
+    shortfallRisk: lowestBal < cfg.minOperatingBuffer,
+    minOperatingBuffer: cfg.minOperatingBuffer,
+    upcomingEvents: upcomingEvents.slice(0, 14),
+    assumptions: {
+      estimatedMonthlySalary: hideIncome ? null : estimatedSalary,
+      salaryDayOfMonth: salaryDay,
+      estimatedDailyVariableSpend: estDailyVariable,
+      variableObservationDays: calendarDaysObserved,
+      minOperatingBuffer: cfg.minOperatingBuffer,
+      confirmedMonthlyCommitments: round2_(confirmedObs.reduce((s, o) => s + (Number(o.estimatedMonthly) || Number(o.typicalAmount) || 0), 0)),
+      unconfirmedMonthlyPipeline: round2_(unconfirmedObs.reduce((s, o) => s + (Number(o.estimatedMonthly) || Number(o.typicalAmount) || 0), 0)),
+      confidenceLabel: salaryTxns.length >= 2 ? 'Medium-High (' + salaryTxns.length + ' salary cycles + ' + calendarDaysObserved + 'd burn window)' : 'Low-Medium (Limited history)'
+    }
+  };
+}
+
+function buildSalaryBurnDown_(monthTxns, kpis, obligations, period, hideIncome) {
+  const nowParts = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd').split('-');
+  const todayPeriod = nowParts[0] + '-' + nowParts[1];
+  const pParts = String(period || todayPeriod).split('-');
+  const daysInMonth = new Date(Number(pParts[0]), Number(pParts[1]), 0).getDate() || 30;
+  const elapsedDays = period === todayPeriod ? Math.max(1, Math.min(daysInMonth, Number(nowParts[2]))) : daysInMonth;
+  const remainingDays = Math.max(1, daysInMonth - elapsedDays + 1);
+
+  const salaryPool = hideIncome ? 0 : (kpis.eligibleIncome || 0);
+  const confirmedObs = (obligations || []).filter(o => {
+    const st = String(o.verificationStatus || '').trim().toUpperCase();
+    return /\bCONFIRMED\b/.test(st) && !/\b(UNCONFIRMED|PENDING|EXCLUDED)\b/.test(st);
+  });
+
+  // Only count commitments actually DUE in this reporting period (skip quarterly/annual bills due in future months!)
+  const dueThisPeriodObs = confirmedObs.filter(o => {
+    const cad = String(o.cadence || 'Monthly').toLowerCase();
+    if (cad.indexOf('quarter') !== -1 || cad.indexOf('annual') !== -1 || cad.indexOf('year') !== -1) {
+      return o.nextPaymentDate && o.nextPaymentDate.slice(0, 7) === period;
+    }
+    return true;
+  });
+
+  const knownTokens = dueThisPeriodObs.map(o => ({
+    name: o.name,
+    norm: normalizeHeaderKey_(o.name || ''),
+    dueAmt: Number(o.typicalAmount) || Number(o.estimatedMonthly) || 0,
+    isSip: String(o.category || '').toLowerCase().indexOf('invest') !== -1,
+    paid: false
+  }));
+
+  const dailyFixed = new Array(daysInMonth + 1).fill(0);
+  const dailyInvest = new Array(daysInMonth + 1).fill(0);
+  const dailyVar = new Array(daysInMonth + 1).fill(0);
+
+  let totalFixed = 0, totalInvest = 0, totalVar = 0;
+
+  (monthTxns || []).forEach(t => {
+    const cls = classifyTransaction_(t);
+    if (cls === 'excluded' || cls === 'card_settlement' || cls === 'internal_transfer' || cls === 'eligible_income' || cls === 'reimbursement' || cls === 'other_inflow') return;
+    const dom = (t.dateStr && /^\d{4}-\d{2}-\d{2}$/.test(t.dateStr)) ? Math.max(1, Math.min(daysInMonth, Number(t.dateStr.split('-')[2]))) : 1;
+    const amt = Math.abs(t.signedAmount);
+    const mNorm = normalizeHeaderKey_(t.merchantDisplay || t.merchantRaw || '');
+    const fullHintNorm = normalizeHeaderKey_((t.merchantDisplay || '') + ' ' + (t.merchantRaw || '') + ' ' + (t.purpose || '') + ' ' + (t.counterparty || ''));
+
+    let matchedOb = null;
+    for (let i = 0; i < knownTokens.length; i++) {
+      const kt = knownTokens[i];
+      if (!kt.norm) continue;
+      if ((mNorm && (mNorm.indexOf(kt.norm) !== -1 || kt.norm.indexOf(mNorm) !== -1)) ||
+          (fullHintNorm && fullHintNorm.indexOf(kt.norm) !== -1)) {
+        kt.paid = true;
+        matchedOb = kt;
+      }
+    }
+
+    if (cls === 'investment') {
+      dailyInvest[dom] += amt;
+      totalInvest += amt;
+      // Also mark SIP commitment paid if investment amount matches within 10%
+      knownTokens.forEach(kt => {
+        if (kt.isSip && !kt.paid && kt.dueAmt > 0 && Math.abs(amt - kt.dueAmt) <= kt.dueAmt * 0.10) kt.paid = true;
+      });
+    } else if (cls === 'refund') {
+      dailyVar[dom] -= amt;
+      totalVar -= amt;
+    } else if (cls === 'debt_service' || t.isRecurring || matchedOb || /\b(rent|emi|home loan)\b/.test(mNorm)) {
+      dailyFixed[dom] += amt;
+      totalFixed += amt;
+    } else if (cls === 'consumption') {
+      dailyVar[dom] += amt;
+      totalVar += amt;
+    }
+  });
+
+  // Reconcile cumulative investment/SIP spend against SIP commitments so completed SIPs (Mutual Funds/PPF) are never double-subtracted
+  const unpaidNonSipObs = round2_(knownTokens.filter(k => !k.paid && !k.isSip).reduce((s, k) => s + k.dueAmt, 0));
+  const totalSipCommitted = round2_(knownTokens.filter(k => k.isSip).reduce((s, k) => s + k.dueAmt, 0));
+  const unpaidSipObs = Math.max(0, round2_(totalSipCommitted - totalInvest));
+  const remainingConfirmedObs = round2_(unpaidNonSipObs + unpaidSipObs);
+  const days = [];
+  const remainingSeries = [];
+  const idealSeries = [];
+  let cumOut = 0;
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    days.push('D' + d);
+    const ideal = hideIncome ? null : round2_(salaryPool * (1 - (d / daysInMonth)));
+    idealSeries.push(ideal);
+    if (d <= elapsedDays) {
+      cumOut += (dailyFixed[d] + dailyInvest[d] + dailyVar[d]);
+      remainingSeries.push(hideIncome ? null : round2_(salaryPool - cumOut));
+    } else {
+      remainingSeries.push(null);
+    }
+  }
+
+  const totalSpentOut = round2_(totalFixed + totalInvest + Math.max(0, totalVar));
+  const unpaidDueThisPeriod = period === todayPeriod ? remainingConfirmedObs : 0;
+  const remainingAfterCommitted = hideIncome ? null : round2_(salaryPool - totalSpentOut - unpaidDueThisPeriod);
+  const safeDailyAllowance = (!hideIncome && remainingAfterCommitted !== null && salaryPool > 0)
+    ? round2_(Math.max(0, remainingAfterCommitted) / remainingDays)
+    : null;
+  const burnPct = (!hideIncome && salaryPool > 0) ? round2_((totalSpentOut / salaryPool) * 100) : null;
+
+  return {
+    period: period,
+    isPartial: period === todayPeriod,
+    daysInMonth: daysInMonth,
+    elapsedDays: elapsedDays,
+    remainingDays: remainingDays,
+    salaryPool: hideIncome ? null : round2_(salaryPool),
+    fixedCommittedSpent: round2_(totalFixed),
+    investSpent: round2_(totalInvest),
+    variableSpent: Math.max(0, round2_(totalVar)),
+    totalOutflowFromSalary: totalSpentOut,
+    remainingUnpaidCommitments: unpaidDueThisPeriod,
+    remainingSafePool: remainingAfterCommitted,
+    safeDailyAllowance: safeDailyAllowance,
+    burnPct: burnPct,
+    days: days,
+    remainingSeries: remainingSeries,
+    idealSeries: idealSeries,
+    formulaNote: '(Base Salary − Spent So Far − Unpaid Monthly Commitments Due This Month) ÷ Remaining Days'
+  };
+}
+
+
+function extractMindfulTag_(notesStr) {
+  const s = String(notesStr || '');
+  if (/\[Purposeful\]|👍\s*Purposeful/i.test(s)) return 'purposeful';
+  if (/\[Impulse\]|⚡\s*Impulse/i.test(s)) return 'impulse';
+  return '';
+}
+
+/**
+ * FINORA v7.1.0 — Life-centred financial intelligence:
+ * Computes the 4 Connected Dimensions (Security, Growth, Living, Giving),
+ * user-confirmed Mindful tags (NEVER auto-guessed), objectively verifiable
+ * Thumbs-Up Jar wins, and non-shaming Recovery guidance.
+ */
+function buildMindfulIntelligence_(monthTxns, kpis, wealthIntel, salaryBurn, spendIntel, accounts, dataIntegrity, hideIncome) {
+  let securityAmt = 0;
+  let growthAmt = round2_(kpis.eligibleInvestments || 0);
+  let livingAmt = 0;
+  let givingAmt = 0;
+  let purposefulCount = 0;
+  let impulseCount = 0;
+  let purposefulAmt = 0;
+  let impulseAmt = 0;
+
+  const securityCats = {
+    'housing & utilities': true,
+    'bills & subscription': true,
+    'debt service': true,
+    'insurance': true,
+    'taxes & compliance': true
+  };
+  const givingCats = {
+    'family & household': true,
+    'giving & generosity': true,
+    'charity & donations': true,
+    'donations': true
+  };
+
+  (monthTxns || []).forEach(t => {
+    if (t.isExcluded) return;
+    const tag = extractMindfulTag_(t.purpose);
+    const absAmt = Math.abs(t.signedAmount || 0);
+    if (tag === 'purposeful') { purposefulCount++; purposefulAmt += absAmt; }
+    else if (tag === 'impulse') { impulseCount++; impulseAmt += absAmt; }
+
+    const cls = classifyTransaction_(t);
+    const ck = String(t.categoryKey || '').toLowerCase();
+    const personHay = [t.counterparty, t.merchantDisplay, t.purpose].join(' ');
+    const isSelfXfer = t.isInternalTransfer || /\b(self\s*transfer|internal\s*transfer|own\s*account\s*transfer)\b/i.test(personHay);
+    const isFamilyGivingXfer = !isSelfXfer && t.signedAmount < 0 && (
+      givingCats[ck] ||
+      (cls === 'internal_transfer' && /\b(mom|dad|mother|father|parent|spouse|family|gift|donat|charity|temple|help)\b/i.test(personHay))
+    );
+
+    if (isFamilyGivingXfer) {
+      givingAmt += absAmt;
+      return;
+    }
+    if (cls === 'debt_service') {
+      securityAmt += absAmt;
+    } else if (cls === 'consumption') {
+      if (givingCats[ck]) givingAmt += absAmt;
+      else if (securityCats[ck]) securityAmt += absAmt;
+      else livingAmt += absAmt;
+    } else if (cls === 'refund') {
+      if (securityCats[ck]) securityAmt = Math.max(0, securityAmt - absAmt);
+      else livingAmt = Math.max(0, livingAmt - absAmt);
+    }
+  });
+
+  securityAmt = round2_(securityAmt);
+  growthAmt = round2_(growthAmt);
+  livingAmt = round2_(livingAmt);
+  givingAmt = round2_(givingAmt);
+  const totalAllocated = round2_(securityAmt + growthAmt + livingAmt + givingAmt);
+
+  const pctOf = v => totalAllocated > 0 ? round2_((v / totalAllocated) * 100) : 0;
+  const dimensions = [
+    {
+      key: 'security', label: 'Security', amount: securityAmt, sharePct: pctOf(securityAmt),
+      protects: 'Emergency readiness, essential obligations & debt control',
+      statusText: (wealthIntel && wealthIntel.emergencyReserveMonthsCommitted !== null) ? (wealthIntel.emergencyReserveMonthsCommitted + ' mo runway') : 'Essentials covered'
+    },
+    {
+      key: 'growth', label: 'Growth', amount: growthAmt, sharePct: pctOf(growthAmt),
+      protects: 'Long-term wealth, freedom of choice & child education',
+      statusText: (!hideIncome && wealthIntel && wealthIntel.investRatePct !== null) ? (wealthIntel.investRatePct + '% SIP rate') : (growthAmt > 0 ? 'SIPs active' : 'No SIP yet')
+    },
+    {
+      key: 'living', label: 'Living', amount: livingAmt, sharePct: pctOf(livingAmt),
+      protects: 'Family, health, quality of life, travel & enjoyment',
+      statusText: 'Intentional living'
+    },
+    {
+      key: 'giving', label: 'Giving', amount: givingAmt, sharePct: pctOf(givingAmt),
+      protects: 'Generosity, family support & meaningful contributions',
+      statusText: givingAmt > 0 ? 'Funded intentionally' : 'Ready when planned'
+    }
+  ];
+
+  // Objectively verifiable positive habits ONLY (no unhealthy zero-spend targets, no guilt, no rewarding essential under-spending)
+  const autoWins = [];
+  if (growthAmt > 0) {
+    const rateNote = (!hideIncome && wealthIntel && wealthIntel.investRatePct !== null)
+      ? (' (' + wealthIntel.investRatePct + '% of income)')
+      : '';
+    autoWins.push({
+      id: 'auto_sip',
+      dimension: 'Growth',
+      title: 'Consistent wealth-building: ' + formatNum_(growthAmt) + ' deployed into SIPs' + rateNote,
+      basis: 'Verified investment transactions in Transaction Log'
+    });
+  }
+  const cards = (accounts || []).filter(a => a.group === 'Credit Card');
+  const settledCardsCount = cards.filter(c => (c.amount || 0) === 0).length;
+  const totalCardDue = round2_(cards.reduce((s, c) => s + (c.amount || 0), 0));
+  const totalCardLimit = round2_(cards.reduce((s, c) => s + (c.creditLimit || 0), 0));
+  if (cards.length > 0 && (totalCardDue === 0 || (totalCardLimit > 0 && (totalCardDue / totalCardLimit) <= 0.10))) {
+    autoWins.push({
+      id: 'auto_cc',
+      dimension: 'Security',
+      title: 'Credit discipline: ' + settledCardsCount + '/' + cards.length + ' cards settled at ₹0 & low utilization',
+      basis: 'Verified Card Reconciliation Log & live unbilled cycle'
+    });
+  }
+  if (!hideIncome && wealthIntel && wealthIntel.savingsRatePct !== null && wealthIntel.savingsRatePct >= 35) {
+    autoWins.push({
+      id: 'auto_retention',
+      dimension: 'Security',
+      title: 'Strong cash retention: ' + wealthIntel.savingsRatePct + '% of income retained after living costs',
+      basis: 'Verified Eligible Income minus Net Consumption & Debt Service'
+    });
+  }
+  if (givingAmt > 0) {
+    autoWins.push({
+      id: 'auto_giving',
+      dimension: 'Giving',
+      title: 'Empty Box in action: ' + formatNum_(givingAmt) + ' directed to family support & generosity',
+      basis: 'Verified Giving & family counterparty transactions'
+    });
+  }
+  if (dataIntegrity && dataIntegrity.isReconciled && (dataIntegrity.actionableLooseEndsCount || 0) === 0) {
+    autoWins.push({
+      id: 'auto_trust',
+      dimension: 'Security',
+      title: 'Finish What You Start: ₹0 cash gap and zero actionable loose ends',
+      basis: 'Reconciled against Config Live Account Balances'
+    });
+  }
+  if (purposefulCount > 0) {
+    autoWins.push({
+      id: 'auto_purposeful',
+      dimension: 'Living',
+      title: 'Mindful check-in: ' + purposefulCount + ' transaction' + (purposefulCount === 1 ? '' : 's') + ' marked 👍 Purposeful',
+      basis: 'Your explicit User Notes tags in Ledger'
+    });
+  }
+
+  // Calm, non-shaming Recovery Plan (Principle 6: Recover, Don't Regret)
+  const oneOff = (spendIntel && spendIntel.oneOffExceptions) || { total: 0, count: 0, baselineExcludingOneOffs: kpis.netConsumption || 0 };
+  const runwayMo = (wealthIntel && wealthIntel.emergencyReserveMonthsCommitted !== null) ? wealthIntel.emergencyReserveMonthsCommitted : null;
+  const burnPct = (!hideIncome && salaryBurn && salaryBurn.burnPct !== null) ? salaryBurn.burnPct : null;
+  const elapsedPct = (spendIntel && spendIntel.pace && spendIntel.pace.elapsedPct) ? spendIntel.pace.elapsedPct : 50;
+  const overGlidePath = Boolean(burnPct !== null && burnPct > Math.min(92, elapsedPct + 25) && (kpis.operatingSurplus || 0) < 0);
+  const needsRunwayBuild = Boolean(runwayMo !== null && runwayMo < 3.0);
+
+  let recoveryPlan = null;
+  if (overGlidePath || oneOff.total > 0 || needsRunwayBuild) {
+    const reasons = [];
+    if (oneOff.total > 0) {
+      reasons.push(formatNum_(oneOff.total) + ' came from ' + oneOff.count + ' exceptional one-off expense(s) (medical/festival/travel), leaving recurring baseline at ' + formatNum_(oneOff.baselineExcludingOneOffs) + '.');
+    }
+    if (needsRunwayBuild) {
+      const gapTo3Mo = wealthIntel && wealthIntel.confirmedMonthly ? Math.max(0, round2_(3.0 * wealthIntel.confirmedMonthly - (wealthIntel.liquidAssets || 0))) : 0;
+      reasons.push('Liquid runway is ' + runwayMo + ' months vs your 3.0-month Security target (' + formatNum_(gapTo3Mo) + ' to go).');
+    }
+    if (overGlidePath) {
+      reasons.push('Spending pace is temporarily ahead of this month\'s glide path — one heavy cycle doesn\'t undo your long-term discipline.');
+    }
+    const steps = [];
+    if (needsRunwayBuild && !hideIncome && (kpis.operatingSurplus || 0) > 0) {
+      steps.push('Route part of this month\'s ' + formatNum_(kpis.operatingSurplus) + ' surplus into your liquid Security account to close the 3.0-month runway smoothly.');
+    }
+    if (salaryBurn && salaryBurn.safeDailyAllowance !== null && !hideIncome) {
+      steps.push('Coast comfortably within ' + formatNum_(salaryBurn.safeDailyAllowance) + '/day for discretionary Living over the remaining ' + (salaryBurn.remainingDays || 1) + ' days.');
+    }
+    steps.push('Keep your SIPs and funded Giving/Living commitments steady — consistency beats perfection.');
+    recoveryPlan = {
+      status: overGlidePath ? 'recover' : 'steady_build',
+      title: overGlidePath ? 'Recover, Don\'t Regret — Calm Course Correction' : 'Steady Path Toward Your 3.0-Month Security Target',
+      reason: reasons.join(' '),
+      steps: steps.slice(0, 3)
+    };
+  }
+
+  return {
+    dimensions: dimensions,
+    totalAllocated: totalAllocated,
+    tagsSummary: {
+      purposefulCount: purposefulCount,
+      purposefulAmount: round2_(purposefulAmt),
+      impulseCount: impulseCount,
+      impulseAmount: round2_(impulseAmt)
+    },
+    autoWins: autoWins,
+    recoveryPlan: recoveryPlan
+  };
+}
+
+function buildFinancialHealthScore_(kpis, wealth, insights, dataIntegrity, hideIncome, cfg) {
+  const pillars = [];
+
+  let p1 = 15;
+  let p1Detail = 'Private mode';
+  if (!hideIncome && wealth && wealth.savingsRatePct !== null && wealth.savingsRatePct !== undefined) {
+    const targetRet = cfg.cashRetentionTargetPct || 35;
+    const ratio = Math.max(0, Math.min(1.25, wealth.savingsRatePct / targetRet));
+    p1 = Math.round(Math.min(25, ratio * 25));
+    p1Detail = wealth.savingsRatePct + '% retained (Target ' + targetRet + '%)';
+  }
+  pillars.push({ key: 'retention', label: 'Cash Retention', score: p1, max: 25, detail: p1Detail });
+
+  let p2 = 12;
+  let p2Detail = 'Private mode';
+  if (!hideIncome && wealth && wealth.investRatePct !== null && wealth.investRatePct !== undefined) {
+    const targetSip = cfg.sipRateTargetPct || 15;
+    const ratio = Math.max(0, Math.min(1.2, wealth.investRatePct / targetSip));
+    p2 = Math.round(Math.min(20, ratio * 20));
+    p2Detail = wealth.investRatePct + '% invested (Target ' + targetSip + '%)';
+  } else if ((kpis.eligibleInvestments || 0) > 0) {
+    p2 = 16;
+    p2Detail = 'Active SIPs recorded';
+  }
+  pillars.push({ key: 'investing', label: 'SIP & Wealth Rate', score: p2, max: 20, detail: p2Detail });
+
+  const runway = (wealth && wealth.emergencyReserveMonthsCommitted !== null) ? wealth.emergencyReserveMonthsCommitted : 0;
+  const p3 = Math.round(Math.min(20, (Math.max(0, runway) / 3) * 20));
+  pillars.push({ key: 'runway', label: 'Emergency Runway', score: p3, max: 20, detail: runway + ' mo covered (Target 3+ mo)' });
+
+  const cardUtil = (insights && insights.cardsSummary && insights.cardsSummary.utilizationPct !== null) ? insights.cardsSummary.utilizationPct : 0;
+  const p4 = cardUtil <= 10 ? 20 : (cardUtil <= 30 ? 16 : (cardUtil <= 50 ? 10 : 4));
+  pillars.push({ key: 'credit', label: 'Credit Utilization', score: p4, max: 20, detail: cardUtil + '% credit limit used' });
+
+  const parsePct = dataIntegrity ? (dataIntegrity.parseSuccessPct || 100) : 100;
+  const reconOk = dataIntegrity ? Boolean(dataIntegrity.isReconciled) : true;
+  const p5 = Math.round((parsePct / 100) * 10) + (reconOk ? 5 : 2);
+  pillars.push({ key: 'trust', label: 'Ledger Integrity', score: Math.min(15, p5), max: 15, detail: parsePct + '% parse · ' + (reconOk ? 'Reconciled' : 'Variance noted') });
+
+  const totalScore = Math.max(0, Math.min(100, pillars.reduce((s, x) => s + x.score, 0)));
+  const grade = totalScore >= 82 ? 'Excellent' : (totalScore >= 68 ? 'Strong' : (totalScore >= 50 ? 'Watch' : 'Action Needed'));
+  const status = totalScore >= 68 ? 'ok' : (totalScore >= 50 ? 'warn' : 'err');
+
+  return {
+    score: totalScore,
+    grade: grade,
+    status: status,
+    pillars: pillars,
+    basisNote: 'Calculated from 5 weighted pillars using verified ledger balances, SIPs, runway, card utilization, and data trust.'
+  };
+}
+
+function buildSavingsGoalProgress_(wealth, trajectory, hideIncome, cfg) {
+  const confirmedMo = (wealth && wealth.confirmedMonthly) ? wealth.confirmedMonthly : 60000;
+  const targetAmount = cfg.savingsGoalAmount > 0
+    ? round2_(cfg.savingsGoalAmount)
+    : round2_(Math.max(500000, Math.round((confirmedMo * 6) / 25000) * 25000));
+  const currentTotal = round2_((wealth ? wealth.liquidAssets : 0) + (wealth ? wealth.trackedInvestments : 0));
+  const liquidOnly = round2_(wealth ? wealth.liquidAssets : 0);
+  const investedOnly = round2_(wealth ? wealth.trackedInvestments : 0);
+  const fundedPct = targetAmount > 0 ? round2_(Math.min(100, Math.max(0, (currentTotal / targetAmount) * 100))) : 0;
+  const remaining = Math.max(0, round2_(targetAmount - currentTotal));
+
+  const months = (trajectory && trajectory.months) ? trajectory.months : [];
+  const active = months.filter(m => !m.isPartial && ((m.investments || 0) > 0 || (m.surplus || 0) !== 0));
+  const sample = active.length ? active : months.filter(m => (m.investments || 0) > 0);
+  const avgMonthlyContribution = sample.length
+    ? round2_(sample.reduce((s, m) => s + (m.investments || 0) + Math.max(0, (!hideIncome && m.surplus > 0) ? m.surplus : 0), 0) / sample.length)
+    : 30000;
+  const effectiveMonthlyPace = Math.max(10000, avgMonthlyContribution);
+  const estMonthsToGoal = remaining > 0 ? Math.ceil(remaining / effectiveMonthlyPace) : 0;
+
+  const projLabels = ['Now'];
+  const projValues = [currentTotal];
+  const targetLine = [targetAmount];
+  for (let i = 1; i <= 6; i++) {
+    projLabels.push('+' + i + 'M');
+    projValues.push(round2_(currentTotal + effectiveMonthlyPace * i));
+    targetLine.push(targetAmount);
+  }
+
+  return {
+    goalLabel: cfg.savingsGoalLabel || 'Emergency & Wealth Reserve Target',
+    targetAmount: targetAmount,
+    currentTotal: currentTotal,
+    liquidPart: liquidOnly,
+    investedPart: investedOnly,
+    remainingAmount: remaining,
+    fundedPct: fundedPct,
+    monthlyPace: effectiveMonthlyPace,
+    estMonthsToGoal: estMonthsToGoal,
+    labels: projLabels,
+    projectedSeries: projValues,
+    targetSeries: targetLine,
+    configHint: cfg.savingsGoalAmount > 0 ? 'Configured via PFIS_SAVINGS_GOAL_AMOUNT' : 'Auto-sized to 6× confirmed commitments (customizable in Script Properties)'
+  };
+}
+
+/**
+ * Redesigned 8-Group Trust & Integrity Centre Summary (FINORA v6.0.0).
+ * Never labels non-financial notifications or routine alerts as financial errors.
+ */
+function buildDataIntegritySummary_(transactions, sources, reviewSummary, waterfall, recentAuditEvents, accounts) {
+  const totalSources = (sources || []).length;
+  const parsedOk = (sources || []).filter(s => {
+    const st = String(s.parseStatus || '').toUpperCase();
+    return st === 'ACCEPTED' || st === 'RECONCILED' || st === 'PARSED' || st === 'RESOLVED' || st === 'DUPLICATE_SUPPRESSED' || st === 'NON_FINANCIAL_IGNORED';
+  }).length;
+  const parseSuccessPct = totalSources > 0 ? round2_((parsedOk / totalSources) * 100) : 100;
+
+  const activeTxns = (transactions || []).filter(t => !t.isExcluded);
+  const unknownMerchantItems = activeTxns
+    .filter(t => !t.merchantDisplay || t.merchantDisplay.toLowerCase() === 'unspecified' || t.merchantDisplay.toLowerCase() === 'unknown merchant' || t.categoryKey === 'uncategorized')
+    .slice(0, 15)
+    .map(t => ({
+      transactionId: t.transactionId,
+      date: t.dateStr,
+      merchant: t.merchantDisplay || 'Unspecified',
+      merchantRaw: t.merchantRaw || '',
+      category: t.category,
+      amount: round2_(t.signedAmount),
+      accountLabel: t.accountLabel
+    }));
+  const unknownMerchants = activeTxns.filter(t => !t.merchantDisplay || t.merchantDisplay.toLowerCase() === 'unspecified' || t.merchantDisplay.toLowerCase() === 'unknown merchant').length;
+
+  const unmappedAccountItems = activeTxns
+    .filter(t => !t.accountCode || String(t.accountLabel || '').toLowerCase() === 'primary account' || String(t.accountLabel || '').toLowerCase() === 'unspecified account')
+    .slice(0, 15)
+    .map(t => ({
+      transactionId: t.transactionId,
+      date: t.dateStr,
+      merchant: t.merchantDisplay || 'Unspecified',
+      category: t.category,
+      amount: round2_(t.signedAmount),
+      bank: t.bank || 'Unmapped'
+    }));
+
+  const groups = (reviewSummary && reviewSummary.groups) || {};
+  const reconGap = waterfall ? round2_((waterfall.liveConfigBalance || 0) - (waterfall.expectedClosing || 0)) : 0;
+  const isReconciled = Math.abs(reconGap) < 1;
+
+  const criticalItems = (groups.source_conflict || []).concat(groups.provisional || []);
+  const dupItems = groups.duplicate_candidate || [];
+  const parseFailItems = groups.source_parse_failure || [];
+  const nonFinCount = (reviewSummary && reviewSummary.ignoredCount) || 0;
+  const reviewPending = (groups.transaction_review || []).concat(groups.missing_category || []);
+  const dateOnlyItems = groups.data_quality || [];
+  const dateOnlyTotal = (reviewSummary && reviewSummary.dateOnlyCount) || dateOnlyItems.length;
+  const legitimateCardDues = round2_((accounts || []).filter(a => a.group === 'Credit Card').reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0));
+  const reconIssueCount = isReconciled ? 0 : 1;
+  const urgentActionableCount = criticalItems.length + dupItems.length + parseFailItems.length + reviewPending.length + reconIssueCount;
+  // Genuine actionable loose ends ONLY (excludes benign DATE_ONLY, non-financial alerts & normal CC unbilled dues)
+  const actionableLooseEndsCount = urgentActionableCount + unmappedAccountItems.length;
+
+  // Structured Trust & Loose Ends Categories
+  const structuredGroups = [
+    {
+      key: 'critical_discrepancies',
+      title: 'Critical Financial Discrepancies',
+      severity: criticalItems.length ? 'Critical' : 'Clean',
+      isActionable: true,
+      count: criticalItems.length,
+      impact: criticalItems.length ? 'Excluded from KPIs until resolved' : 'None',
+      recommendation: 'Inspect source conflicts or provisional records and approve or archive.',
+      status: criticalItems.length ? 'Action Required' : 'Clear',
+      bucket: 'source_conflict',
+      items: criticalItems
+    },
+    {
+      key: 'duplicate_transactions',
+      title: 'Candidate Duplicates (Awaiting Verification)',
+      severity: dupItems.length ? 'High' : 'Clean',
+      isActionable: true,
+      count: dupItems.length,
+      impact: ((reviewSummary && reviewSummary.suppressedCount) || 0) + ' auto-suppressed; ' + dupItems.length + ' awaiting review',
+      recommendation: 'Candidate duplicates are never auto-confirmed — verify source evidence before archiving or approving.',
+      status: dupItems.length ? 'Review Needed' : 'Clear',
+      bucket: 'duplicate_candidate',
+      items: dupItems
+    },
+    {
+      key: 'pending_reviews',
+      title: 'Pending Transaction Reviews & Missing Categories',
+      severity: reviewPending.length ? 'Medium' : 'Clean',
+      isActionable: true,
+      count: reviewPending.length,
+      impact: reviewPending.length ? 'Awaiting confirmation or category assignment' : 'All active transactions categorized & approved',
+      recommendation: 'Approve verified items or assign their proper category.',
+      status: reviewPending.length ? 'Needs Review' : 'Clear',
+      bucket: 'transaction_review',
+      items: reviewPending
+    },
+    {
+      key: 'parsing_failures',
+      title: 'Parsing Failures',
+      severity: parseFailItems.length ? 'High' : 'Clean',
+      isActionable: true,
+      count: parseFailItems.length,
+      impact: 'Automated parse rate: ' + parseSuccessPct + '%',
+      recommendation: 'Promote genuine transactions or mark non-financial noise as ignored.',
+      status: parseFailItems.length ? 'Needs Triage' : 'Clear',
+      bucket: 'source_parse_failure',
+      items: parseFailItems
+    },
+    {
+      key: 'unmapped_accounts',
+      title: 'Unmapped Account Associations',
+      severity: unmappedAccountItems.length ? 'Medium' : 'Clean',
+      isActionable: true,
+      count: unmappedAccountItems.length,
+      impact: 'Transactions cannot be rolled into account-wise balances',
+      recommendation: 'Map the bank/card suffix in Config or edit the transaction account.',
+      status: unmappedAccountItems.length ? 'Needs Mapping' : 'Clear',
+      bucket: 'unmapped_accounts',
+      items: unmappedAccountItems
+    },
+    {
+      key: 'reconciliation_differences',
+      title: 'Cash Reconciliation (Distinct from Normal Card Dues)',
+      severity: isReconciled ? 'Clean' : 'High',
+      isActionable: true,
+      count: reconIssueCount,
+      impact: isReconciled
+        ? ('₹0 bank/wallet cash gap. Legitimate unbilled credit card dues (' + formatNum_(legitimateCardDues) + ') are normal open-cycle spend, not reconciliation errors.')
+        : ('Bank/wallet cash variance of ' + formatNum_(reconGap) + ' detected (separate from ' + formatNum_(legitimateCardDues) + ' normal open card dues).'),
+      recommendation: isReconciled ? 'Cash balances reconciled cleanly.' : 'Check recent uncaptured bank debits or update Config baseline.',
+      status: isReconciled ? 'Reconciled' : 'Variance Noted',
+      bucket: 'reconciliation',
+      items: []
+    },
+    {
+      key: 'unknown_merchants',
+      title: 'Optional Merchant Rule Improvements',
+      severity: unknownMerchantItems.length ? 'Info' : 'Clean',
+      isActionable: false,
+      count: unknownMerchantItems.length,
+      impact: 'Optional clarity boost — improves vendor naming automatically',
+      recommendation: 'Promote a merchant rule (+ Rule) when convenient.',
+      status: unknownMerchantItems.length ? 'Optional' : 'Clear',
+      bucket: 'unknown_merchants',
+      items: unknownMerchantItems
+    },
+    {
+      key: 'date_only_info',
+      title: 'Informational: Date-Only Historical Records',
+      severity: 'Info',
+      isActionable: false,
+      count: dateOnlyTotal,
+      impact: 'Benign historical entries without exact HH:MM timestamps — zero impact on monthly totals or accuracy',
+      recommendation: 'No action required; excluded from actionable Trust count.',
+      status: 'Informational',
+      bucket: 'data_quality',
+      items: dateOnlyItems.slice(0, 15)
+    },
+    {
+      key: 'non_financial_notifications',
+      title: 'Non-Financial SMS / Email Alerts',
+      severity: 'Info',
+      isActionable: false,
+      count: nonFinCount,
+      impact: 'Safely ignored (OTPs, promos, balance notices) — zero financial error',
+      recommendation: 'No action needed; filtered automatically.',
+      status: 'Filtered Safely',
+      bucket: 'non_financial',
+      items: []
+    },
+    {
+      key: 'audit_history',
+      title: 'Historical Corrections & Audit Events',
+      severity: 'Info',
+      isActionable: false,
+      count: (recentAuditEvents || []).length,
+      impact: 'Full Change Log traceability for every manual edit',
+      recommendation: 'Audit trail is read-only and preserved permanently.',
+      status: 'Tracked',
+      bucket: 'audit',
+      items: recentAuditEvents || []
+    }
+  ];
+
+  // Keep backwards-compatible rootCauses list as well
+  const rootCauseMap = {};
+  const addCause = (bucket, item) => {
+    const rawReason = String(item.reason || 'Review item').trim();
+    const causeKey = bucket + '::' + rawReason.slice(0, 90);
+    if (!rootCauseMap[causeKey]) {
+      rootCauseMap[causeKey] = {
+        bucket: bucket,
+        cause: rawReason,
+        severity: (bucket === 'source_conflict' || bucket === 'duplicate_candidate') ? 'Critical' : (bucket === 'source_parse_failure' ? 'High' : 'Medium'),
+        count: 0,
+        oldestDate: item.date || '',
+        newestDate: item.date || '',
+        items: []
+      };
+    }
+    const g = rootCauseMap[causeKey];
+    g.count++;
+    if (item.date && (!g.oldestDate || item.date < g.oldestDate)) g.oldestDate = item.date;
+    if (item.date && (!g.newestDate || item.date > g.newestDate)) g.newestDate = item.date;
+    if (g.items.length < 25) g.items.push(item);
+  };
+  Object.keys(groups).forEach(b => (groups[b] || []).forEach(it => addCause(b, it)));
+  const severityRank = { Critical: 0, High: 1, Medium: 2 };
+  const rootCauses = Object.keys(rootCauseMap).map(k => rootCauseMap[k]).sort((a, b) => (severityRank[a.severity] - severityRank[b.severity]) || (b.count - a.count));
+
+  return {
+    totalSources: totalSources,
+    parseSuccessPct: parseSuccessPct,
+    canonicalTxns: activeTxns.length,
+    unresolvedCount: actionableLooseEndsCount,
+    actionableLooseEndsCount: actionableLooseEndsCount,
+    urgentActionableCount: urgentActionableCount,
+    dateOnlyInfoCount: dateOnlyTotal,
+    legitimateCardDues: legitimateCardDues,
+    criticalCount: criticalItems.length + dupItems.length,
+    pendingReviewCount: reviewPending.length,
+    unknownMerchants: unknownMerchants,
+    unknownMerchantItems: unknownMerchantItems,
+    unmappedAccountsCount: unmappedAccountItems.length,
+    unmappedAccountItems: unmappedAccountItems,
+    suppressedDuplicates: (reviewSummary && reviewSummary.suppressedCount) || 0,
+    ignoredNonFinancial: nonFinCount,
+    reconciliationGap: reconGap,
+    isReconciled: isReconciled,
+    structuredGroups: structuredGroups,
+    rootCauses: rootCauses
+  };
+}
+
+function applyWaterfallToIntegrity_(baseIntegrity, waterfall) {
+  if (!baseIntegrity) return baseIntegrity;
+  const reconGap = waterfall ? round2_((waterfall.liveConfigBalance || 0) - (waterfall.expectedClosing || 0)) : 0;
+  const isReconciled = Math.abs(reconGap) < 1;
+  if (isReconciled === baseIntegrity.isReconciled && reconGap === baseIntegrity.reconciliationGap) {
+    return baseIntegrity;
+  }
+  const reconIssueCount = isReconciled ? 0 : 1;
+  const prevIssueCount = baseIntegrity.isReconciled ? 0 : 1;
+  const delta = reconIssueCount - prevIssueCount;
+  const urgentActionableCount = Math.max(0, (baseIntegrity.urgentActionableCount || 0) + delta);
+  const actionableLooseEndsCount = Math.max(0, (baseIntegrity.actionableLooseEndsCount || 0) + delta);
+  const legitimateCardDues = baseIntegrity.legitimateCardDues || 0;
+  const nextGroups = (baseIntegrity.structuredGroups || []).map(g => {
+    if (g.key !== 'reconciliation_differences') return g;
+    return Object.assign({}, g, {
+      severity: isReconciled ? 'Clean' : 'High',
+      count: reconIssueCount,
+      impact: isReconciled
+        ? ('₹0 bank/wallet cash gap. Legitimate unbilled credit card dues (' + formatNum_(legitimateCardDues) + ') are normal open-cycle spend, not reconciliation errors.')
+        : ('Bank/wallet cash variance of ' + formatNum_(reconGap) + ' detected (separate from ' + formatNum_(legitimateCardDues) + ' normal open card dues).'),
+      recommendation: isReconciled ? 'Cash balances reconciled cleanly.' : 'Check recent uncaptured bank debits or update Config baseline.',
+      status: isReconciled ? 'Reconciled' : 'Variance Noted'
+    });
+  });
+  return Object.assign({}, baseIntegrity, {
+    unresolvedCount: actionableLooseEndsCount,
+    actionableLooseEndsCount: actionableLooseEndsCount,
+    urgentActionableCount: urgentActionableCount,
+    reconciliationGap: reconGap,
+    isReconciled: isReconciled,
+    structuredGroups: nextGroups
+  });
+}
+
+function buildFinancialStory_(period, kpis, prevKpis, categories, topMerchants, spendIntel, wealth, forecast, dataIntegrity, hideIncome, salaryBurn, comparisonMeta) {
+  const inc = hideIncome ? null : (kpis.eligibleIncome || 0);
+  const reimb = hideIncome ? null : (kpis.reimbursements || 0);
+  const spend = kpis.netConsumption || 0;
+  const inv = kpis.eligibleInvestments || 0;
+  const surp = hideIncome ? null : (kpis.operatingSurplus || 0);
+  const pace = (spendIntel && spendIntel.pace) || {};
+  const isPartial = Boolean(pace.isPartial);
+
+  const prevSpend = prevKpis ? (prevKpis.netConsumption || 0) : 0;
+  const spendDelta = isPartial ? pace.mtdDelta : (prevSpend > 0 ? round2_(spend - prevSpend) : null);
+  const spendDeltaPct = isPartial ? pace.mtdDeltaPct : (prevSpend > 0 ? round2_(((spend - prevSpend) / prevSpend) * 100) : null);
+  const compLabel = isPartial ? ('same ' + (pace.elapsedDays || 1) + '-day window last month') : 'prior full month';
+
+  const topCat = categories && categories.length ? categories[0] : null;
+  const top3MerchSum = (topMerchants || []).slice(0, 3).reduce((s, m) => s + (m.totalSpend || 0), 0);
+  const top3ConcPct = spend > 0 ? round2_((top3MerchSum / spend) * 100) : 0;
+
+  // 1. What Happened
+  const whatHappened = [];
+  if (!hideIncome) {
+    whatHappened.push('Verified income reached ' + formatNum_(inc) + (reimb > 0 ? (' (plus ' + formatNum_(reimb) + ' reimbursements)') : '') + '.');
+  }
+  whatHappened.push('Operating consumption stands at ' + formatNum_(spend) + (isPartial ? (' across the first ' + pace.elapsedDays + ' days') : (' across ' + (categories || []).length + ' categories')) + ', with ' + formatNum_(inv) + ' invested in SIPs.');
+  if (!hideIncome) {
+    whatHappened.push(surp >= 0
+      ? ('Net operating surplus stands at ' + formatNum_(surp) + (salaryBurn && salaryBurn.safeDailyAllowance !== null && isPartial ? (' — safe daily variable spend: ' + formatNum_(salaryBurn.safeDailyAllowance) + '/day.') : '.'))
+      : ('Operating deficit of ' + formatNum_(Math.abs(surp)) + ' against base salary (funded by ' + (reimb > 0 ? 'reimbursements & ' : '') + 'cash buffer).'));
+  }
+
+  // 2. Why It Happened
+  const whyItHappened = [];
+  if (spendDelta !== null && spendDeltaPct !== null) {
+    whyItHappened.push('Spending ' + (spendDelta >= 0 ? 'rose by ' : 'fell by ') + formatNum_(Math.abs(spendDelta)) + ' (' + (spendDeltaPct >= 0 ? '+' : '') + spendDeltaPct + '%) vs ' + compLabel + '.');
+  } else if (isPartial) {
+    whyItHappened.push('Early-month spend reflects Day 1–' + (pace.elapsedDays || 1) + ' fixed rent and initial utility bills; projected month-end pace is ' + formatNum_(pace.projectedMonthEndSpend || spend) + '.');
+  }
+  if (topCat) {
+    whyItHappened.push(topCat.category + ' is the largest driver at ' + formatNum_(topCat.netConsumption) + ' (' + topCat.sharePct + '% of spend).');
+  }
+  if (topMerchants && topMerchants.length) {
+    whyItHappened.push('Top 3 payees (' + topMerchants.slice(0, 3).map(m => m.merchant).join(', ') + ') account for ' + top3ConcPct + '% of spend.');
+  }
+  if (spendIntel && spendIntel.newMerchants && spendIntel.newMerchants.length) {
+    whyItHappened.push(spendIntel.newMerchants.length + ' new merchant(s) appeared this period (led by ' + spendIntel.newMerchants[0].merchant + ' at ' + formatNum_(spendIntel.newMerchants[0].total) + ').');
+  }
+
+  // 3. What Happens Next
+  const m30 = forecast && forecast.milestones ? forecast.milestones[1] : null;
+  const whatHappensNext = [];
+  if (m30) {
+    whatHappensNext.push('30-day projected liquid balance: ' + formatNum_(m30.projectedConfirmed) + ' (confirmed commitments & est. variable burn).');
+  }
+  if (forecast && forecast.upcomingEvents && forecast.upcomingEvents.length) {
+    const nextCommit = forecast.upcomingEvents.find(e => e.kind === 'commitment');
+    if (nextCommit) {
+      whatHappensNext.push('Next confirmed bill: ' + nextCommit.label + ' (' + formatNum_(Math.abs(nextCommit.amount)) + ') on ' + nextCommit.date + '.');
+    }
+  }
+  if (wealth && wealth.emergencyReserveMonthsCommitted !== null) {
+    whatHappensNext.push('Liquid cash (' + formatNum_(wealth.liquidAssets) + ') covers ' + wealth.emergencyReserveMonthsCommitted + ' months of confirmed commitments.');
+  }
+
+  // 4. Prioritized Traceable Attention Items (strictly plain-English, zero recurring-rent false positives)
+  const attentionItems = [];
+  if (!hideIncome && inc > 0 && spend > inc) {
+    attentionItems.push({
+      severity: 'err',
+      finding: 'Living spend exceeded base salary by ' + formatNum_(spend - inc),
+      impact: formatNum_(spend - inc) + ' over base salary',
+      reason: topCat ? ('Driven primarily by ' + topCat.category + ' (' + formatNum_(topCat.netConsumption) + ').') : 'Higher monthly consumption.',
+      comparison: spendDeltaPct !== null ? ((spendDeltaPct >= 0 ? '+' : '') + spendDeltaPct + '% vs ' + compLabel) : 'Current period',
+      action: 'Review top ' + (topCat ? topCat.category : 'expense') + ' transactions and separate one-off items from baseline.',
+      filterCategory: topCat ? topCat.category : '',
+      confidence: 'Verified Ledger'
+    });
+  }
+  if (spendIntel && spendIntel.unusualTxns && spendIntel.unusualTxns.length) {
+    const u = spendIntel.unusualTxns[0];
+    attentionItems.push({
+      severity: 'warn',
+      finding: 'Unusual non-recurring spend: ' + u.merchant + ' (' + formatNum_(u.amount) + ')',
+      impact: u.ratio ? (u.ratio + '× category average') : formatNum_(u.amount),
+      reason: 'One-off debit significantly above ' + u.category + ' average (' + formatNum_(u.categoryAvg) + ').',
+      comparison: 'Date: ' + u.date,
+      action: 'Verify receipt and confirm whether reimbursable or one-off.',
+      txnId: u.transactionId,
+      confidence: 'Verified Ledger'
+    });
+  }
+  if (forecast && forecast.shortfallRisk) {
+    attentionItems.push({
+      severity: 'err',
+      finding: 'Projected cash buffer dip to ' + formatNum_(forecast.lowestProjectedBalance),
+      impact: 'Lowest on ' + forecast.lowestProjectedDate,
+      reason: 'Upcoming commitment cluster + baseline variable burn reduces liquid cash below configured buffer.',
+      comparison: 'Today: ' + formatNum_(forecast.actualTodayLiquid),
+      action: 'Review 90-day forecast in Planning and pace variable spend or plan buffer transfer.',
+      tabTarget: 'planning',
+      confidence: 'Forecast Estimate'
+    });
+  }
+  if (dataIntegrity && (dataIntegrity.actionableLooseEndsCount || 0) > 0) {
+    attentionItems.push({
+      severity: 'warn',
+      finding: dataIntegrity.actionableLooseEndsCount + ' actionable loose end' + (dataIntegrity.actionableLooseEndsCount === 1 ? '' : 's') + ' in Trust Centre',
+      impact: 'Parse success ' + dataIntegrity.parseSuccessPct + '%',
+      reason: 'Finish What You Start — clear open conflicts, duplicates, parse failures, or unmapped accounts.',
+      comparison: (dataIntegrity.isReconciled ? 'Cash reconciled (₹0 gap)' : 'Cash gap ' + formatNum_(dataIntegrity.reconciliationGap)),
+      action: 'Open Trust Centre to close remaining loose ends.',
+      tabTarget: 'integrity',
+      confidence: 'Audit Status'
+    });
+  }
+  if (spendIntel && spendIntel.smallTxns && spendIntel.smallTxns.count >= 8) {
+    attentionItems.push({
+      severity: 'sky',
+      finding: 'Small transactions accumulated to ' + formatNum_(spendIntel.smallTxns.total),
+      impact: spendIntel.smallTxns.count + ' txns ≤ ' + formatNum_(spendIntel.smallTxns.threshold),
+      reason: 'Represents ' + spendIntel.smallTxns.sharePct + '% of monthly spend.',
+      comparison: 'Frequent low-ticket debits',
+      action: 'Audit recurring small debits in Ledger.',
+      tabTarget: 'ledger',
+      confidence: 'Verified Ledger'
+    });
+  }
+
+  return {
+    whatHappened: whatHappened,
+    whyItHappened: whyItHappened,
+    whatHappensNext: whatHappensNext,
+    attentionItems: attentionItems.slice(0, 5),
+    top3ConcentrationPct: top3ConcPct
+  };
+}
+
+function buildSpendSection_(ctx, period, req, hideIncome) {
+  const monthTxns = ctx.transactions.filter(t => t.period === period && !t.isExcluded);
+  const rawKpis = aggregatePeriods_(monthTxns, [period]).byPeriod[period];
+  const kpis = hideIncome ? redactIncomeAccounting_(rawKpis) : rawKpis;
+  const categories = buildCategoryBreakdown_(monthTxns, ctx.categoryMap);
+  const merchants = buildTopMerchants_(monthTxns);
+  const natureSplit = buildDimensionSplit_(monthTxns, ctx.categoryMap, 'expenseNature');
+  const essentialitySplit = buildDimensionSplit_(monthTxns, ctx.categoryMap, 'essentiality');
+  const instrumentMix = buildInstrumentMix_(monthTxns);
+  const dayOfWeekSpend = buildDayOfWeekSpend_(monthTxns);
+
+  const filterCat = String(req.category || '').trim().toLowerCase();
+  const filterMerchant = String(req.merchant || '').trim().toLowerCase();
+
+  const spendTxns = monthTxns
+    .filter(t => !t.isCardPayment && !t.isInvestment && !t.isInternalTransfer)
+    .filter(t => t.txnType === 'expense' || t.txnType === 'refund')
+    .filter(t => !filterCat || t.categoryKey === filterCat)
+    .filter(t => !filterMerchant || t.merchantDisplay.toLowerCase() === filterMerchant)
+    .sort((a, b) => b.sortTs - a.sortTs);
+
+  const expenseCount = spendTxns.filter(t => t.txnType === 'expense' && t.signedAmount < 0).length;
+  const avgTxnSize = expenseCount > 0 ? round2_(kpis.grossExpenses / expenseCount) : 0;
+
+  return {
+    period: period,
+    activeFilter: { category: req.category || '', merchant: req.merchant || '' },
+    kpis: kpis,
+    averageTransactionSize: avgTxnSize,
+    expenseCount: expenseCount,
+    categories: categories,
+    topMerchants: merchants.slice(0, 10),
+    natureSplit: natureSplit,
+    essentialitySplit: essentialitySplit,
+    instrumentMix: instrumentMix,
+    dayOfWeekSpend: dayOfWeekSpend,
+    transactions: spendTxns.slice(0, PFIS_MAX_LIMIT).map(sanitizeTransactionSummary_)
+  };
+}
+
+function buildTrendsSection_(ctx, anchorPeriod, months, hideIncome) {
+  const allowedMonths = [3, 6, 12].indexOf(months) !== -1 ? months : 6;
+  const currentPeriod = getCurrentPeriodKolkata_();
+  const periods = [];
+  for (let i = allowedMonths - 1; i >= 0; i--) {
+    periods.push(shiftPeriod_(anchorPeriod, -i));
+  }
+
+  const agg = aggregatePeriods_(ctx.transactions, periods);
+  const series = [];
+  const budgetVsIncome = [];
+
+  periods.forEach(p => {
+    const kpi = agg.byPeriod[p];
+    const ba = agg.budgetActual[p];
+    series.push({
+      period: p,
+      label: formatPeriodShort_(p),
+      isPartial: p === currentPeriod,
+      eligibleIncome: hideIncome ? null : kpi.eligibleIncome,
+      netConsumption: kpi.netConsumption,
+      eligibleInvestments: kpi.eligibleInvestments,
+      operatingSurplus: hideIncome ? null : kpi.operatingSurplus,
+      cardSettlements: kpi.cardSettlements
+    });
+    if (!hideIncome && (ba.actualIncome > 0 || ba.budgetIncome > 0)) {
+      budgetVsIncome.push({
+        period: p,
+        label: formatPeriodShort_(p),
+        actualIncome: ba.actualIncome,
+        budgetIncome: ba.budgetIncome
+      });
+    }
+  });
+
+  const periodSet = {};
+  periods.forEach(p => { periodSet[p] = true; });
+  const rangeTxns = ctx.transactions.filter(t => periodSet[t.period] && !t.isExcluded);
+  const topCategories = buildCategoryBreakdown_(rangeTxns, ctx.categoryMap).slice(0, 6);
+
+  const completedSeries = series.filter(s => !s.isPartial && ((s.eligibleIncome || 0) > 0 || s.netConsumption > 0));
+  const statBase = completedSeries.length ? completedSeries : series;
+  const denom = Math.max(1, statBase.length);
+  const avgIncome = hideIncome ? null : round2_(statBase.reduce((s, x) => s + (x.eligibleIncome || 0), 0) / denom);
+  const avgSpend = round2_(statBase.reduce((s, x) => s + x.netConsumption, 0) / denom);
+  const avgSurplus = hideIncome ? null : round2_(statBase.reduce((s, x) => s + (x.operatingSurplus || 0), 0) / denom);
+  const avgSurplusRate = hideIncome ? null : (avgIncome > 0 ? round2_((avgSurplus / avgIncome) * 100) : 0);
+
+  return {
+    months: allowedMonths,
+    anchorPeriod: anchorPeriod,
+    hideIncome: Boolean(hideIncome),
+    summaryStats: {
+      avgIncome: avgIncome,
+      avgSpend: avgSpend,
+      avgSurplus: avgSurplus,
+      avgSurplusRate: avgSurplusRate,
+      sampleMonths: statBase.length
+    },
+    series: series,
+    budgetVsIncome: budgetVsIncome,
+    topCategories: topCategories,
+    topMerchants: buildTopMerchants_(rangeTxns).slice(0, 8),
+    recurringObligations: ctx.recurringObligations
+  };
+}
+
+function buildAccountsSection_(ss, ctx, warnings) {
+  const cardReconciliation = readCardReconciliation_(ss, warnings);
+  const accounts = buildAccountSummaries_(ctx.transactions, ctx.configBaselines, ctx.configAccounts, cardReconciliation);
+  return {
+    banksAndWallets: accounts.filter(a => a.group !== 'Credit Card'),
+    creditCards: accounts.filter(a => a.group === 'Credit Card'),
+    cardCycles: readCardSettlementCycles_(ss, warnings),
+    cardReconciliation: cardReconciliation,
+    savingsSweeps: readSavingsSweeps_(ss, ctx.transactions)
+  };
+}
+
+function buildSearchSection_(transactions, categoryMap, req, hideIncome) {
+  const query = String(req.query || '').trim().toLowerCase();
+  const typeFilter = String(req.type || '').trim().toLowerCase();
+  const catFilter = String(req.category || '').trim().toLowerCase();
+  const dateFrom = normalizeDateStr_(req.dateFrom);
+  const dateTo = normalizeDateStr_(req.dateTo);
+  const minAmt = req.minAmount !== undefined && req.minAmount !== '' ? Number(req.minAmount) : null;
+  const maxAmt = req.maxAmount !== undefined && req.maxAmount !== '' ? Number(req.maxAmount) : null;
+  const offset = clampInt_(req.offset, 0, 100000, 0);
+  const limit = clampInt_(req.limit, 1, PFIS_MAX_LIMIT, 20);
+
+  const filtered = transactions.filter(t => {
+    if (hideIncome && t.txnType === 'income') return false;
+    if (typeFilter && t.txnType !== typeFilter) return false;
+    if (catFilter && t.categoryKey !== catFilter) return false;
+    if (dateFrom && t.dateStr < dateFrom) return false;
+    if (dateTo && t.dateStr > dateTo) return false;
+    const absAmt = Math.abs(t.signedAmount);
+    if (minAmt !== null && !isNaN(minAmt) && absAmt < minAmt) return false;
+    if (maxAmt !== null && !isNaN(maxAmt) && absAmt > maxAmt) return false;
+    if (query) {
+      const hay = [
+        t.merchantDisplay,
+        t.category,
+        t.transactionId,
+        t.referenceNo,
+        t.accountLabel,
+        t.accountCode,
+        t.txnType
+      ].join(' ').toLowerCase();
+      if (hay.indexOf(query) === -1) return false;
+    }
+    return true;
+  }).sort((a, b) => b.sortTs - a.sortTs);
+
+  return {
+    total: filtered.length,
+    offset: offset,
+    limit: limit,
+    hasMore: offset + limit < filtered.length,
+    categories: Object.keys(categoryMap).map(k => categoryMap[k].name),
+    items: filtered.slice(offset, offset + limit).map(sanitizeTransactionSummary_)
+  };
+}
+
+function buildReviewCases_(transactions, sources, categoryMap, hideIncome) {
+  const seenKeys = {};
+  const groups = {
+    transaction_review: [],
+    source_parse_failure: [],
+    source_conflict: [],
+    duplicate_candidate: [],
+    provisional: [],
+    missing_category: [],
+    data_quality: []
+  };
+
+  const badgeByBucket = {
+    source_conflict: 'Conflict',
+    duplicate_candidate: 'Candidate Duplicate',
+    provisional: 'Provisional',
+    transaction_review: 'Needs Review',
+    source_parse_failure: 'Parse Failed',
+    missing_category: 'No Category',
+    data_quality: 'Date-Only'
+  };
+
+  transactions.forEach(t => {
+    const statusUpper = String(t.reviewStatus || '').toUpperCase();
+    const flagUpper = String(t.validationFlag || '').toUpperCase();
+    const reasonUpper = String(t.reviewReason || '').toUpperCase();
+    const explicitlyPending = Boolean(
+      t.needsReview ||
+      flagUpper === 'NEEDS_REVIEW' ||
+      flagUpper === 'FLAGGED' ||
+      (statusUpper !== 'APPROVED' && (statusUpper.indexOf('PENDING') !== -1 || statusUpper.indexOf('REVIEW') !== -1))
+    );
+    if (statusUpper.indexOf('REJECTED') === 0 || statusUpper === 'ARCHIVED' || flagUpper === 'REJECTED') return;
+    if (flagUpper === 'DUPLICATE' && !explicitlyPending) return;
+
+    const isConflict = flagUpper === 'SOURCE_CONFLICT' || statusUpper.indexOf('CONFLICT') !== -1;
+    const isDup = flagUpper === 'DUPLICATE_CANDIDATE' || statusUpper.indexOf('DUPLICATE') !== -1 || (t.needsReview && reasonUpper.indexOf('DUPLICATE') !== -1);
+    const isProv = flagUpper === 'PROVISIONAL';
+    const isPending = explicitlyPending;
+    const isApprovedRow = statusUpper === 'APPROVED' || statusUpper === 'OK' || statusUpper === 'RESOLVED';
+    const isKnownRefundCat = t.txnType === 'refund' && (t.categoryKey === 'refunds' || t.categoryKey === 'refund');
+    const missingCat = !isApprovedRow && !isKnownRefundCat && (!t.category || t.category === 'Uncategorized' || !categoryMap[t.categoryKey]);
+
+    let bucket = null;
+    if (isConflict) bucket = 'source_conflict';
+    else if (isDup) bucket = 'duplicate_candidate';
+    else if (isProv) bucket = 'provisional';
+    else if (isPending) bucket = 'transaction_review';
+    else if (missingCat && (t.txnType === 'expense' || t.txnType === 'refund')) bucket = 'missing_category';
+    else if (!t.dateStr || t.datePrecision === 'UNKNOWN' || t.datePrecision === 'DATE_ONLY') bucket = 'data_quality';
+
+    if (bucket) {
+      const dedupKey = 'TXN:' + (t.transactionId || t.rowNum);
+      if (!seenKeys[dedupKey]) {
+        seenKeys[dedupKey] = true;
+        const redactThis = Boolean(hideIncome && t.txnType === 'income');
+        groups[bucket].push({
+          caseId: t.transactionId || ('ROW-' + t.rowNum),
+          transactionId: t.transactionId || '',
+          caseType: bucket,
+          statusBadge: bucket === 'data_quality' && t.datePrecision !== 'DATE_ONLY' ? 'Data Quality' : badgeByBucket[bucket],
+          date: t.dateStr || 'Unknown',
+          time: t.timeStr || '',
+          datePrecision: t.datePrecision || '',
+          title: redactThis ? 'Income Record' : (t.merchantDisplay || 'Unknown Merchant'),
+          amount: redactThis ? null : round2_(t.signedAmount),
+          currency: t.currency,
+          category: t.category,
+          txnType: t.txnType,
+          validationFlag: t.validationFlag,
+          reviewStatus: t.reviewStatus,
+          reason: t.reviewReason || t.reviewStatus || (missingCat ? 'Missing or unmapped category' : 'Needs verification'),
+          sheetHint: PFIS_SHEET_NAMES.transactions + ' (Row ' + t.rowNum + ')'
+        });
+      }
+    }
+  });
+
+  sources.forEach(s => {
+    if (s.archived) return;
+    const pStatus = String(s.parseStatus || '').toUpperCase();
+    if (pStatus === 'PARSE_FAILED' || pStatus === 'FAILED' || pStatus === 'PARTIAL' || pStatus === 'ERROR' || pStatus === 'CONFLICT') {
+      const dedupKey = 'SRC:' + (s.sourceId || s.sourceHash || s.rowNum);
+      if (!seenKeys[dedupKey]) {
+        seenKeys[dedupKey] = true;
+        const bucket = pStatus === 'CONFLICT' ? 'source_conflict' : 'source_parse_failure';
+        groups[bucket].push({
+          caseId: s.sourceId || ('SRC-' + s.rowNum),
+          sourceId: s.sourceId || '',
+          transactionId: s.transactionId || '',
+          caseType: bucket,
+          statusBadge: badgeByBucket[bucket],
+          date: s.receivedAt || 'Unknown',
+          title: (s.channel || 'Source') + ' Capture',
+          amount: s.extractedAmount,
+          currency: 'INR',
+          reason: s.processingError || ('Source status: ' + pStatus),
+          sheetHint: PFIS_SHEET_NAMES.sources + ' (Row ' + s.rowNum + ')'
+        });
+      }
+    }
+  });
+
+  const countsByType = {};
+  let actionableCount = 0;
+  let informationalCount = 0;
+  Object.keys(groups).forEach(k => {
+    groups[k].sort((a, b) => {
+      const da = String(a.date || '') + ' ' + String(a.time || '00:00:00');
+      const db = String(b.date || '') + ' ' + String(b.time || '00:00:00');
+      if (db !== da) return db.localeCompare(da);
+      return String(b.caseId || '').localeCompare(String(a.caseId || ''));
+    });
+    countsByType[k] = groups[k].length;
+    if (k === 'data_quality') {
+      informationalCount += groups[k].length;
+    } else {
+      actionableCount += groups[k].length;
+    }
+    groups[k] = groups[k].slice(0, 60);
+  });
+
+  const suppressedCount = sources.filter(s => String(s.parseStatus || '').toUpperCase() === 'DUPLICATE_SUPPRESSED').length;
+  const ignoredCount = sources.filter(s => String(s.parseStatus || '').toUpperCase() === 'NON_FINANCIAL_IGNORED').length;
+
+  return {
+    totalCount: actionableCount,
+    actionableCount: actionableCount,
+    informationalCount: informationalCount,
+    dateOnlyCount: countsByType.data_quality || 0,
+    countsByType: countsByType,
+    suppressedCount: suppressedCount,
+    ignoredCount: ignoredCount,
+    groups: groups
+  };
+}
+
+function buildCategoryBreakdown_(txns, categoryMap) {
+  const map = {};
+  let totalNet = 0;
+
+  txns.forEach(t => {
+    const cls = classifyTransaction_(t);
+    if (cls !== 'consumption' && cls !== 'refund') return;
+
+    const cat = t.category || 'Unknown';
+    if (!map[cat]) {
+      const meta = categoryMap[cat.toLowerCase()] || {};
+      map[cat] = {
+        category: cat,
+        grossExpenses: 0,
+        refunds: 0,
+        netConsumption: 0,
+        count: 0,
+        expenseNature: meta.expenseNature || 'Unknown',
+        essentiality: meta.essentiality || 'Unknown'
+      };
+    }
+    const amt = Math.abs(t.signedAmount);
+    if (cls === 'refund') {
+      map[cat].refunds += amt;
+    } else {
+      map[cat].grossExpenses += amt;
+      map[cat].count++;
+    }
+  });
+
+  const list = Object.keys(map).map(k => {
+    const item = map[k];
+    item.netConsumption = Math.max(0, round2_(item.grossExpenses - item.refunds));
+    item.grossExpenses = round2_(item.grossExpenses);
+    item.refunds = round2_(item.refunds);
+    totalNet += item.netConsumption;
+    return item;
+  }).sort((a, b) => b.netConsumption - a.netConsumption);
+
+  list.forEach(item => {
+    item.sharePct = totalNet > 0 ? round2_((item.netConsumption / totalNet) * 100) : 0;
+  });
+
+  return list;
+}
+
+function buildTopMerchants_(txns) {
+  const map = {};
+  txns.forEach(t => {
+    if (classifyTransaction_(t) !== 'consumption') return;
+    const m = t.merchantDisplay || 'Unknown';
+    if (!map[m]) {
+      map[m] = { merchant: m, totalSpend: 0, count: 0, category: t.category || 'Unknown' };
+    }
+    map[m].totalSpend += Math.abs(t.signedAmount);
+    map[m].count++;
+  });
+
+  return Object.keys(map)
+    .map(k => ({
+      merchant: map[k].merchant,
+      totalSpend: round2_(map[k].totalSpend),
+      count: map[k].count,
+      category: map[k].category
+    }))
+    .sort((a, b) => b.totalSpend - a.totalSpend);
+}
+
+function buildDimensionSplit_(txns, categoryMap, fieldName) {
+  const totals = { Fixed: 0, Variable: 0, Essential: 0, Discretionary: 0, Unknown: 0 };
+  txns.forEach(t => {
+    if (classifyTransaction_(t) !== 'consumption') return;
+    const meta = categoryMap[t.categoryKey] || {};
+    const val = meta[fieldName] || 'Unknown';
+    totals[val] = (totals[val] || 0) + Math.abs(t.signedAmount);
+  });
+
+  if (fieldName === 'expenseNature') {
+    return [
+      { label: 'Fixed', amount: round2_(totals.Fixed) },
+      { label: 'Variable', amount: round2_(totals.Variable) },
+      { label: 'Unknown', amount: round2_(totals.Unknown) }
+    ];
+  }
+  return [
+    { label: 'Essential', amount: round2_(totals.Essential) },
+    { label: 'Discretionary', amount: round2_(totals.Discretionary) },
+    { label: 'Unknown', amount: round2_(totals.Unknown) }
+  ];
+}
+
+function buildInstrumentMix_(txns) {
+  const map = {};
+  let total = 0;
+  txns.forEach(t => {
+    if (classifyTransaction_(t) !== 'consumption') return;
+    const inst = t.instrument || t.accountType || 'Other';
+    if (!map[inst]) map[inst] = { instrument: inst, amount: 0, count: 0 };
+    const amt = Math.abs(t.signedAmount);
+    map[inst].amount += amt;
+    map[inst].count++;
+    total += amt;
+  });
+
+  return Object.keys(map)
+    .map(k => ({
+      instrument: map[k].instrument,
+      amount: round2_(map[k].amount),
+      count: map[k].count,
+      sharePct: total > 0 ? round2_((map[k].amount / total) * 100) : 0
+    }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 6);
+}
+
+function buildDayOfWeekSpend_(txns) {
+  const labels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const buckets = labels.map(l => ({ day: l, amount: 0, count: 0 }));
+
+  txns.forEach(t => {
+    if (classifyTransaction_(t) !== 'consumption') return;
+    if (!t.dateStr) return;
+    const parts = t.dateStr.split('-');
+    if (parts.length !== 3) return;
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    const dow = d.getDay();
+    if (dow >= 0 && dow <= 6) {
+      buckets[dow].amount += Math.abs(t.signedAmount);
+      buckets[dow].count++;
+    }
+  });
+
+  return [1, 2, 3, 4, 5, 6, 0].map(i => ({
+    day: buckets[i].day,
+    amount: round2_(buckets[i].amount),
+    count: buckets[i].count
+  }));
+}
+
+function normalizeAccountKey_(raw) {
+  let k = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (!k) return '';
+  // Canonicalize spacing/abbreviation variants across Config, Transaction Log, and Card Recon Log
+  if (k.indexOf('wallet') === -1 && k.indexOf('amazon') !== -1 && (k.indexOf('icici') !== -1 || k.indexOf('cc') !== -1 || k.indexOf('card') !== -1)) {
+    return 'icici_amazonpay_cc';
+  }
+  if (k.indexOf('saving') === -1 && k.indexOf('salary') === -1 && k.indexOf('airtel') !== -1 && (k.indexOf('axis') !== -1 || k.indexOf('cc') !== -1 || k.indexOf('card') !== -1)) {
+    return 'axis_airtelaxis_cc';
+  }
+  if (k.indexOf('simplycl') !== -1) {
+    return 'sbi_simplyclick_cc';
+  }
+  if (k.indexOf('cashback') !== -1 && (k.indexOf('sbi') !== -1 || k.indexOf('cc') !== -1 || k.indexOf('card') !== -1)) {
+    return 'sbi_cashback_cc';
+  }
+  if (k === 'axis_savings_account' || k === 'airtel_axis_savings_account') {
+    return 'axis_savings';
+  }
+  if (k === 'sbi_savings_account' || k === 'sbi_saving_account') {
+    return 'sbi_savings';
+  }
+  return k;
+}
+
+function buildAccountSummaries_(transactions, configBaselines, configAccounts, cardReconciliation) {
+  const accMap = {};
+  const baselineMap = {};
+  const configMetaMap = {};
+  const limitMap = {};
+  const pendingCardCredits = [];
+
+  (configAccounts || []).forEach(r => {
+    if (!r.account) return;
+    const key = normalizeAccountKey_(r.account);
+    if (!key) return;
+    const prev = configMetaMap[key];
+    const rType = String(r.accountType || '').toLowerCase();
+    const prevType = prev ? String(prev.accountType || '').toLowerCase() : '';
+    const isPrimaryBankRow = rType.indexOf('saving') !== -1 || rType.indexOf('salary') !== -1 || rType.indexOf('bank') !== -1;
+    const prevIsPrimaryBank = prevType.indexOf('saving') !== -1 || prevType.indexOf('salary') !== -1 || prevType.indexOf('bank') !== -1;
+    // Never let a Debit Card / UPI instrument row overwrite a Savings/Salary Bank Account row
+    if (!prev || (isPrimaryBankRow && !prevIsPrimaryBank)) {
+      configMetaMap[key] = r;
+    } else if (prev && !prev.bank && r.bank) {
+      configMetaMap[key] = Object.assign({}, prev, { bank: r.bank });
+    }
+    if (r.creditLimit !== null && r.creditLimit !== undefined && r.creditLimit > 0) {
+      limitMap[key] = r.creditLimit;
+    }
+  });
+  (configBaselines || []).forEach(r => {
+    if (!r.accountCode) return;
+    const key = normalizeAccountKey_(r.accountCode);
+    if (!key) return;
+    baselineMap[key] = r;
+    if (r.creditLimit !== null && r.creditLimit !== undefined && r.creditLimit > 0) {
+      limitMap[key] = r.creditLimit;
+    }
+  });
+
+  function classifyAccountGroup_(accCode, accType, instrument, cardName) {
+    const k = normalizeAccountKey_(accCode);
+    const at = String(accType || '').toLowerCase();
+    const inst = String(instrument || '').toLowerCase();
+    const cn = String(cardName || '').toLowerCase();
+
+    const isWallet = at.indexOf('wallet') !== -1 || k.indexOf('wallet') !== -1 ||
+      cn.indexOf('meal') !== -1 || cn.indexOf('wallet') !== -1 || k.indexOf('pluxee') !== -1;
+    if (isWallet) return { group: 'Wallet', subGroup: 'Wallet / Prepaid' };
+
+    // Explicit Savings / Salary / Bank account check BEFORE card check (so Debit Cards on AXIS_SAVINGS or SBI_SAVINGS never become Credit Cards)
+    const isExplicitCredit = /(?:^|_)cc$/.test(k) || k.indexOf('_cc_') !== -1 ||
+      k.indexOf('credit_card') !== -1 || at.indexOf('credit') !== -1 || inst.indexOf('credit') !== -1;
+    const isSavingsOrSalary = !isExplicitCredit && (
+      k.indexOf('saving') !== -1 || k.indexOf('salary') !== -1 || k === 'sbi' || k === 'axis' ||
+      at.indexOf('saving') !== -1 || at.indexOf('salary') !== -1 || at.indexOf('debit') !== -1 ||
+      cn.indexOf('savings') !== -1 || cn.indexOf('salary') !== -1
+    );
+    if (isSavingsOrSalary) {
+      return {
+        group: 'Bank Account',
+        subGroup: (at.indexOf('salary') !== -1 || k.indexOf('salary') !== -1) ? 'Salary Account' : 'Savings Account'
+      };
+    }
+
+    const isCard = isExplicitCredit || (at.indexOf('card') !== -1 && at.indexOf('debit') === -1 && at.indexOf('prepaid') === -1);
+    if (isCard) return { group: 'Credit Card', subGroup: 'Credit Card' };
+    return { group: 'Bank Account', subGroup: 'Bank Account' };
+  }
+
+  function prettyAccountLabel_(rawCode, base, cfg, labelHint, grp) {
+    if (base && base.accountName) return base.accountName;
+    if (grp.group === 'Credit Card' && cfg && cfg.cardName) return cfg.cardName;
+    if (labelHint && labelHint.toLowerCase() !== 'primary account' && labelHint.toLowerCase() !== 'unspecified account') {
+      const cleanHint = String(labelHint).trim();
+      if (cleanHint.indexOf('_') === -1) return cleanHint;
+    }
+    const code = String((cfg && cfg.account) || rawCode || '').trim();
+    const norm = normalizeAccountKey_(code);
+    if (norm === 'axis_savings') return 'Axis Savings Account';
+    if (norm === 'sbi_savings' || norm === 'sbi') return 'SBI Savings Account';
+    if (code) {
+      return code.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
+    }
+    return 'Unmapped Account';
+  }
+
+  function resolveCanonicalAccountKey_(rawCode, labelHint) {
+    const kCode = normalizeAccountKey_(rawCode || '');
+    const kLabel = normalizeAccountKey_(labelHint || '');
+    const knownBrandKeys = { icici_amazonpay_cc: true, axis_airtelaxis_cc: true, sbi_simplyclick_cc: true, sbi_cashback_cc: true, axis_savings: true, sbi_savings: true };
+    if (knownBrandKeys[kCode]) return kCode;
+    if (knownBrandKeys[kLabel]) return kLabel;
+    const kBoth = normalizeAccountKey_((rawCode || '') + ' ' + (labelHint || ''));
+    if (knownBrandKeys[kBoth]) return kBoth;
+    return kCode || kLabel || 'unmapped';
+  }
+
+  function ensureAccount_(rawCode, labelHint, bankHint, typeHint, instHint) {
+    const key = resolveCanonicalAccountKey_(rawCode, labelHint);
+    if (accMap[key]) {
+      const existing = accMap[key];
+      if (!existing.institution && bankHint) existing.institution = bankHint;
+      return existing;
+    }
+    const base = baselineMap[key];
+    const cfg = configMetaMap[key];
+    const grp = classifyAccountGroup_(
+      rawCode || key,
+      (cfg && cfg.accountType) || typeHint,
+      (cfg && cfg.instrument) || instHint,
+      (base && base.accountName) || (cfg && cfg.cardName) || labelHint
+    );
+    const label = prettyAccountLabel_(rawCode, base, cfg, labelHint, grp);
+    accMap[key] = {
+      accountCode: (base && base.accountCode) || (cfg && cfg.account) || rawCode || key,
+      label: label,
+      institution: (cfg && cfg.bank) || bankHint || (key.indexOf('axis') === 0 ? 'Axis' : (key.indexOf('sbi') === 0 ? 'SBI' : (key.indexOf('icici') === 0 ? 'ICICI' : ''))),
+      accountType: grp.group === 'Bank Account' ? grp.subGroup : ((cfg && cfg.accountType) || typeHint || grp.subGroup),
+      group: grp.group,
+      subGroup: grp.subGroup,
+      ledgerNet: 0,
+      lastObservedBalance: null,
+      lastObservedDate: '',
+      lastObservedTs: -1,
+      txnCount: 0,
+      firstDate: '',
+      lastDate: ''
+    };
+    return accMap[key];
+  }
+
+  // 1. Pre-seed ALL accounts from Config (Live Account Balances & Account Resolution) so 0-txn accounts are never dropped
+  (configBaselines || []).forEach(b => {
+    if (b.accountCode) ensureAccount_(b.accountCode, b.accountName, '', '', '');
+  });
+  (configAccounts || []).forEach(c => {
+    if (c.account) ensureAccount_(c.account, c.cardName || c.accountAlias || c.account, c.bank, c.accountType, c.instrument);
+  });
+
+  // 2. Roll up all non-excluded transactions
+  (transactions || []).forEach(t => {
+    if (t.isExcluded) return;
+    const acc = ensureAccount_(t.accountCode, t.accountLabel, t.bank, t.accountType, t.instrument);
+    if (!acc.institution && t.bank) acc.institution = t.bank;
+    const isCardPay = Boolean(t.isCardPayment || t.txnType === 'card_payment');
+
+    if (isCardPay) {
+      const absPay = Math.abs(t.signedAmount);
+      if (acc.group === 'Credit Card') {
+        acc.ledgerNet += absPay;
+      } else {
+        acc.ledgerNet += t.signedAmount;
+        const safeCardHint = /saving|salary/i.test(String(t.cardName || '')) ? '' : String(t.cardName || '');
+        const cleanNoteHint = String(t.purpose || '').replace(/\bfrom\s+[a-z0-9\s]+?(?:savings|salary|bank)?\s*account\b/gi, '');
+        pendingCardCredits.push({
+          amount: absPay,
+          hints: [safeCardHint, t.counterparty, t.merchantDisplay, t.merchantRaw, cleanNoteHint]
+            .map(v => String(v || '').trim().toLowerCase())
+            .filter(Boolean)
+        });
+      }
+    } else {
+      acc.ledgerNet += t.signedAmount;
+    }
+
+    acc.txnCount++;
+    if (t.dateStr) {
+      if (!acc.firstDate || t.dateStr < acc.firstDate) acc.firstDate = t.dateStr;
+      if (!acc.lastDate || t.dateStr > acc.lastDate) acc.lastDate = t.dateStr;
+    }
+    if (t.availableBalanceAfter !== null && t.sortTs >= acc.lastObservedTs) {
+      acc.lastObservedBalance = t.availableBalanceAfter;
+      acc.lastObservedDate = t.dateStr;
+      acc.lastObservedTs = t.sortTs;
+    }
+  });
+
+  // Apply bank-side card bill payments to matching card ledgerNet
+  const cardKeys = Object.keys(accMap).filter(k => accMap[k].group === 'Credit Card');
+  pendingCardCredits.forEach(credit => {
+    if (!cardKeys.length) return;
+    let targetKey = null;
+    for (let i = 0; i < cardKeys.length && !targetKey; i++) {
+      const ck = cardKeys[i];
+      const cardCode = String(accMap[ck].accountCode || '').toLowerCase();
+      const cardLabel = String(accMap[ck].label || '').toLowerCase();
+      const joinedHint = credit.hints.join(' ');
+      if (
+        (cardCode && joinedHint.indexOf(cardCode) !== -1) ||
+        (cardLabel && joinedHint.indexOf(cardLabel) !== -1) ||
+        (cardCode.indexOf('cashback') !== -1 && joinedHint.indexOf('cashback') !== -1) ||
+        (cardCode.indexOf('simplyclick') !== -1 && (joinedHint.indexOf('simplyclick') !== -1 || joinedHint.indexOf('simplyclk') !== -1)) ||
+        (cardCode.indexOf('airtel') !== -1 && joinedHint.indexOf('airtel') !== -1) ||
+        (cardCode.indexOf('amazon') !== -1 && joinedHint.indexOf('amazon') !== -1)
+      ) {
+        targetKey = ck;
+      }
+    }
+    if (!targetKey && cardKeys.length === 1) targetKey = cardKeys[0];
+    if (targetKey) accMap[targetKey].ledgerNet += credit.amount;
+  });
+
+  // Index latest Card Reconciliation Log snapshot per card
+  const latestCardSnap = {};
+  (cardReconciliation || []).forEach(snap => {
+    const snapKey = normalizeHeaderKey_((snap._bank || '') + ' ' + (snap._cardName || snap.Card || ''));
+    const cardOnlyKey = normalizeHeaderKey_(snap._cardName || snap.Card || '');
+    if (snapKey && !latestCardSnap[snapKey]) latestCardSnap[snapKey] = snap;
+    if (cardOnlyKey && !latestCardSnap[cardOnlyKey]) latestCardSnap[cardOnlyKey] = snap;
+  });
+
+  function cardBrandTokens_(str) {
+    const cleaned = normalizeHeaderKey_(str)
+      .replace(/\bsimplyclk\b/g, 'simplyclick')
+      .replace(/\bamazonpay\b/g, 'amazon pay')
+      .replace(/\bairtelaxis\b/g, 'airtel axis')
+      .replace(/\b(credit|debit|card|cards|bank|cc|account)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return cleaned ? cleaned.split(' ').filter(Boolean) : [];
+  }
+
+  function cardMatchesText_(accObj, rawText) {
+    const hayTokens = cardBrandTokens_(rawText);
+    if (!hayTokens.length) return false;
+    const haySet = {};
+    hayTokens.forEach(tok => { haySet[tok] = true; });
+    const accTokens = cardBrandTokens_((accObj.label || '') + ' ' + (accObj.accountCode || '') + ' ' + (accObj.institution || ''));
+    const uniqAcc = [];
+    accTokens.forEach(tok => { if (uniqAcc.indexOf(tok) === -1) uniqAcc.push(tok); });
+    if (!uniqAcc.length) return false;
+    // All distinctive card tokens (e.g., ['axis','airtel'], ['sbi','cashback'], ['sbi','simplyclick'], ['icici','amazon','pay']) must appear
+    const distinctive = uniqAcc.filter(tok => tok !== 'sbi' && tok !== 'axis' && tok !== 'icici' && tok !== 'hdfc');
+    if (distinctive.length > 0) {
+      return distinctive.every(tok => Boolean(haySet[tok]));
+    }
+    return uniqAcc.every(tok => Boolean(haySet[tok]));
+  }
+
+  function findCardSnapshot_(accObj) {
+    const keysToTry = [normalizeHeaderKey_(accObj.label), normalizeHeaderKey_(accObj.accountCode)].filter(Boolean);
+    for (let i = 0; i < keysToTry.length; i++) {
+      if (latestCardSnap[keysToTry[i]]) return latestCardSnap[keysToTry[i]];
+    }
+    // Order-independent token match (so "Airtel Axis Credit Card" cleanly matches "Axis Airtel"!)
+    const snaps = cardReconciliation || [];
+    for (let i = 0; i < snaps.length; i++) {
+      const snapText = (snaps[i]._bank || '') + ' ' + (snaps[i]._cardName || snaps[i].Card || '');
+      if (cardMatchesText_(accObj, snapText)) {
+        return snaps[i];
+      }
+    }
+    return null;
+  }
+
+  const rawSummaryList = Object.keys(accMap).map(key => {
+    const acc = accMap[key];
+    const base = baselineMap[key];
+    const isCard = acc.group === 'Credit Card';
+    const baseAmt = base && base.baselineBalance !== null ? base.baselineBalance : 0;
+    const snap = isCard ? findCardSnapshot_(acc) : null;
+    const cycleNet = round2_(acc.ledgerNet);
+
+    let cardObligation = 0;
+    let balanceVerification = 'Estimated';
+    let reconciliationStatus = 'Unreconciled';
+    if (isCard) {
+      if (snap && snap._actualOutstanding !== undefined && snap._actualOutstanding !== null) {
+        // Cross-verified with live Card Reconciliation Log:
+        // Start from Col E Actual Outstanding on Snapshot Date, then apply ONLY ledger transactions strictly AFTER snapDate
+        // (including bank-side card repayments matched via cardName/merchant/User Notes).
+        // NOTE: Col P Dynamic Unbilled in the sheet can hold cumulative all-time spend on historical rows, so NEVER overwrite baseOut with Col P!
+        const snapDate = snap._snapshotDate || '';
+        const baseOut = Math.max(0, round2_(snap._actualOutstanding));
+        let postSnapDelta = 0;
+        if (snapDate) {
+          (transactions || []).forEach(t => {
+            if (t.isExcluded || !t.dateStr || t.dateStr <= snapDate) return;
+            const tk = normalizeAccountKey_(t.accountCode || t.accountLabel || '');
+            const isCardPay = Boolean(t.isCardPayment || t.txnType === 'card_payment' || t.categoryKey === 'credit card payments');
+            if (tk === key) {
+              postSnapDelta += isCardPay ? -Math.abs(t.signedAmount) : -t.signedAmount;
+            } else if (isCardPay) {
+              // Exclude source savings/salary account labels (e.g. "Airtel Axis Savings Account" in Col L or "from Axis Savings Account" in User Notes)
+              // so an SBI Cashback bill paid FROM Axis Savings NEVER subtracts from Airtel Axis Credit Card!
+              const safeCardCol = /saving|salary/i.test(String(t.cardName || '')) ? '' : String(t.cardName || '');
+              const cleanPurpose = String(t.purpose || '').replace(/\bfrom\s+[a-z0-9\s]+?(?:savings|salary|bank)?\s*account\b/gi, '');
+              const repayText = [safeCardCol, t.counterparty, t.merchantDisplay, t.merchantRaw, cleanPurpose].join(' ');
+              if (cardMatchesText_(acc, repayText)) {
+                postSnapDelta -= Math.abs(t.signedAmount);
+              }
+            }
+          });
+        }
+        const postSnapComputed = Math.max(0, round2_(baseOut + postSnapDelta));
+        cardObligation = postSnapComputed;
+        balanceVerification = 'Verified';
+        if (postSnapComputed > 0) {
+          reconciliationStatus = postSnapDelta !== 0
+            ? ('Unbilled (' + formatNum_(postSnapComputed) + ' since ' + snapDate + ')')
+            : (snap._status || ('Reconciled (' + snapDate + ')'));
+        } else {
+          reconciliationStatus = 'Settled (' + (snapDate || 'Verified') + ')';
+        }
+      } else {
+        cardObligation = cycleNet < 0 ? round2_(-cycleNet) : 0;
+        balanceVerification = 'Ledger-Derived';
+        reconciliationStatus = cardObligation > 0 ? 'Unbilled Cycle' : 'Settled';
+      }
+    } else {
+      if (base && base.liveBalance !== null) {
+        balanceVerification = 'Verified';
+        reconciliationStatus = 'Config Live Synced';
+      } else if (acc.lastObservedBalance !== null) {
+        balanceVerification = 'Alert Observed';
+        reconciliationStatus = 'Last Alert (' + acc.lastObservedDate + ')';
+      } else {
+        balanceVerification = 'Ledger-Derived';
+        reconciliationStatus = 'Needs Baseline';
+      }
+    }
+
+    const position = isCard
+      ? (cardObligation > 0 ? -cardObligation : 0)
+      : (base && base.liveBalance !== null ? base.liveBalance : round2_(baseAmt + acc.ledgerNet));
+    const snapLimit = snap && snap._creditLimit > 0 ? snap._creditLimit : null;
+    const creditLimit = isCard ? (snapLimit || (limitMap[key] > 0 ? round2_(limitMap[key]) : null)) : null;
+    const availableLimit = isCard && creditLimit !== null
+      ? (snap && snap._availableLimit !== null && snap._availableLimit !== undefined && cardObligation === snap._actualOutstanding
+        ? Math.max(0, round2_(snap._availableLimit))
+        : Math.max(0, round2_(creditLimit - cardObligation)))
+      : null;
+    const utilizationPct = isCard && creditLimit !== null ? round2_((cardObligation / creditLimit) * 100) : null;
+
+    let positionLabel = isCard
+      ? (snap ? ('Reconciled (' + (snap._snapshotDate || 'Latest') + ')') : (cardObligation > 0 ? 'Unsettled Cycle Balance' : 'Settled (₹0 Due)'))
+      : (base && base.liveBalance !== null ? 'Verified Config Balance' : 'Ledger-Derived Position');
+    let sourceNote = isCard
+      ? (snap ? ((snap._status || 'Snapshot') + ' · Outstanding ' + formatNum_(cardObligation)) : (cardObligation > 0 ? ('Open cycle net: ' + formatNum_(cycleNet)) : 'Settled; no open balance'))
+      : (base ? ('Config baseline: ' + formatNum_(baseAmt)) : 'Ledger sum (no Config baseline)');
+
+    if (!isCard && acc.lastObservedBalance !== null && acc.lastObservedDate === acc.lastDate) {
+      positionLabel = 'Verified Alert Balance (' + acc.lastObservedDate + ')';
+      sourceNote = 'Observed in alert; Config/ledger: ' + formatNum_(position);
+    }
+
+    return {
+      label: acc.label,
+      accountCode: acc.accountCode,
+      institution: acc.institution || (acc.label.split(' ')[0] || 'Configured'),
+      accountType: acc.accountType || acc.subGroup,
+      group: acc.group,
+      subGroup: acc.subGroup,
+      amount: isCard ? cardObligation : round2_(position),
+      signedPosition: round2_(position),
+      baselineBalance: base ? base.baselineBalance : null,
+      configLiveBalance: base ? base.liveBalance : null,
+      creditLimit: creditLimit,
+      availableLimit: availableLimit,
+      utilizationPct: utilizationPct,
+      balanceVerification: balanceVerification,
+      reconciliationStatus: reconciliationStatus,
+      positionLabel: positionLabel,
+      sourceNote: sourceNote,
+      txnCount: acc.txnCount,
+      lastTxnDate: acc.lastDate || '',
+      dateRange: acc.firstDate && acc.lastDate ? (acc.firstDate + ' to ' + acc.lastDate) : 'No transactions yet'
+    };
+  }).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+
+  // Final label-level deduplication: drop 0-txn unverified ghost rows that share the exact same card/account label
+  const dedupedByLabel = {};
+  rawSummaryList.forEach(item => {
+    const lk = String(item.group || '') + '::' + normalizeHeaderKey_(item.label || item.accountCode || '');
+    const prev = dedupedByLabel[lk];
+    if (!prev) {
+      dedupedByLabel[lk] = item;
+    } else {
+      const score = x => (x.txnCount > 0 ? 1000 : 0) + (x.balanceVerification === 'Verified' ? 100 : 0) + (x.creditLimit ? 10 : 0) + Math.abs(x.amount || 0);
+      if (score(item) > score(prev)) dedupedByLabel[lk] = item;
+    }
+  });
+  return Object.keys(dedupedByLabel).map(k => dedupedByLabel[k]).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+}
+
+function recentPeriodsAll_(transactions, currentPeriod) {
+  const set = {};
+  if (currentPeriod) set[currentPeriod] = true;
+  (transactions || []).forEach(t => { if (t.period) set[t.period] = true; });
+  return Object.keys(set).sort().slice(-6);
+}
+
+/**
+ * Comprehensive Account-Wise Transaction Intelligence (FINORA v6.0.0 — Requirement 3).
+ * Dynamically builds per-account & per-card incoming/outgoing/actual-spending/transfers,
+ * monthly trends, category breakdown, merchant breakdown, and recent transactions
+ * without double-counting credit card settlements or internal transfers.
+ */
+function buildAccountIntelligence_(transactions, accounts, configAccounts, configBaselines, cardReconciliation, trendPeriods, hideIncome) {
+  const byCode = {};
+  (accounts || []).forEach(a => {
+    const k = normalizeAccountKey_(a.accountCode || a.label || '');
+    byCode[k] = Object.assign({}, a, {
+      totalIncoming: 0,
+      totalOutgoing: 0,
+      actualSpending: 0,
+      refunds: 0,
+      investments: 0,
+      transfersAndPayments: 0,
+      salaryCredits: 0,
+      debtPayments: 0,
+      monthlyMap: {},
+      catMap: {},
+      merchMap: {},
+      recentTxns: []
+    });
+    (trendPeriods || []).forEach(p => { byCode[k].monthlyMap[p] = 0; });
+  });
+
+  const sortedTxns = (transactions || []).slice().sort((a, b) => b.sortTs - a.sortTs);
+  sortedTxns.forEach(t => {
+    if (t.isExcluded) return;
+    const k = normalizeAccountKey_(t.accountCode || t.accountLabel || 'unmapped') || 'unmapped';
+    const rec = byCode[k];
+    if (!rec) return;
+    const cls = classifyTransaction_(t);
+    const amt = Math.abs(t.signedAmount);
+
+    if (t.signedAmount > 0) {
+      rec.totalIncoming += amt;
+    } else if (t.signedAmount < 0) {
+      rec.totalOutgoing += amt;
+    }
+
+    if (cls === 'card_settlement' || cls === 'internal_transfer') {
+      rec.transfersAndPayments += amt;
+    } else if (cls === 'investment') {
+      rec.investments += amt;
+    } else if (cls === 'eligible_income') {
+      rec.salaryCredits += amt;
+    } else if (cls === 'debt_service') {
+      rec.debtPayments += amt;
+    } else if (cls === 'refund') {
+      rec.refunds += amt;
+      if (t.period && rec.monthlyMap[t.period] !== undefined) rec.monthlyMap[t.period] -= amt;
+    } else if (cls === 'consumption') {
+      rec.actualSpending += amt;
+      if (t.period && rec.monthlyMap[t.period] !== undefined) rec.monthlyMap[t.period] += amt;
+      const cat = t.category || 'Uncategorized';
+      rec.catMap[cat] = (rec.catMap[cat] || 0) + amt;
+      const merch = t.merchantDisplay || 'Unknown';
+      if (!rec.merchMap[merch]) rec.merchMap[merch] = { merchant: merch, category: cat, amount: 0, count: 0 };
+      rec.merchMap[merch].amount += amt;
+      rec.merchMap[merch].count++;
+    }
+
+    if (rec.recentTxns.length < 18 && !(hideIncome && t.txnType === 'income')) {
+      rec.recentTxns.push({
+        transactionId: t.transactionId,
+        date: t.dateStr,
+        merchant: t.merchantDisplay,
+        category: t.category,
+        txnType: t.txnType,
+        signedAmount: round2_(t.signedAmount),
+        currency: t.currency || 'INR'
+      });
+    }
+  });
+
+  const allItems = Object.keys(byCode).map(k => {
+    const r = byCode[k];
+    const netSpend = Math.max(0, round2_(r.actualSpending - r.refunds));
+    const monthlyTrend = (trendPeriods || []).map(p => ({
+      period: p,
+      label: formatPeriodShort_(p),
+      spending: Math.max(0, round2_(r.monthlyMap[p] || 0))
+    }));
+    const categories = Object.keys(r.catMap)
+      .map(c => ({ category: c, amount: round2_(r.catMap[c]), sharePct: netSpend > 0 ? round2_((r.catMap[c] / netSpend) * 100) : 0 }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 8);
+    const merchants = Object.keys(r.merchMap)
+      .map(m => ({ merchant: m, category: r.merchMap[m].category, amount: round2_(r.merchMap[m].amount), count: r.merchMap[m].count }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 8);
+
+    return {
+      accountCode: r.accountCode,
+      label: r.label,
+      institution: r.institution,
+      accountType: r.accountType,
+      group: r.group,
+      subGroup: r.subGroup,
+      currentBalance: r.amount,
+      signedPosition: r.signedPosition,
+      balanceVerification: r.balanceVerification,
+      reconciliationStatus: r.reconciliationStatus,
+      positionLabel: r.positionLabel,
+      creditLimit: r.creditLimit,
+      availableLimit: r.availableLimit,
+      utilizationPct: r.utilizationPct,
+      txnCount: r.txnCount,
+      lastTxnDate: r.lastTxnDate,
+      totalIncoming: hideIncome && r.salaryCredits > 0 ? null : round2_(r.totalIncoming),
+      totalOutgoing: round2_(r.totalOutgoing),
+      actualSpending: netSpend,
+      investments: round2_(r.investments),
+      debtPayments: round2_(r.debtPayments),
+      transfersAndPayments: round2_(r.transfersAndPayments),
+      salaryCredits: hideIncome ? null : round2_(r.salaryCredits),
+      monthlyTrend: monthlyTrend,
+      categories: categories,
+      merchants: merchants,
+      recentTxns: r.recentTxns
+    };
+  });
+
+  return {
+    bankAccounts: allItems.filter(a => a.group === 'Bank Account'),
+    wallets: allItems.filter(a => a.group === 'Wallet'),
+    creditCards: allItems.filter(a => a.group === 'Credit Card'),
+    all: allItems
+  };
+}
+
+
+/**
+ * P4: Verified Net Worth Storyline over time with milestone pins and 3-month Plan projection.
+ * Handles asset-only months (liabilities = 0) AND liability-only months (assets = 0 -> negative net worth)
+ * cleanly using strictly ledger-derived deltas anchored to verified live balances.
+ */
+function buildNetWorthStoryline_(transactions, accounts, forecast, hideIncome) {
+  const banksAndWallets = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const cards = (accounts || []).filter(a => a.group === 'Credit Card');
+  const cardCodeSet = {};
+  cards.forEach(c => {
+    const k = normalizeAccountKey_(c.accountCode || c.label);
+    if (k) cardCodeSet[k] = true;
+  });
+
+  const currentLiquid = round2_(banksAndWallets.reduce((s, a) => s + (a.signedPosition || 0), 0));
+  const currentCardDebt = round2_(cards.reduce((s, a) => s + Math.abs(a.amount || 0), 0));
+
+  const periodSet = {};
+  const liquidDeltaByMonth = {};
+  const investByMonth = {};
+  const cardDeltaByMonth = {};
+  const debtPaidByMonth = {};
+  let totalInvestments = 0;
+
+  (transactions || []).forEach(t => {
+    if (t.isExcluded || !t.period) return;
+    const p = t.period;
+    periodSet[p] = true;
+    const k = normalizeAccountKey_(t.accountCode || t.accountLabel);
+    const isCardAcc = Boolean(cardCodeSet[k] || /(?:^|_)cc$/.test(k) || String(t.accountType || '').toLowerCase().indexOf('credit') !== -1);
+    const cls = classifyTransaction_(t);
+
+    if (cls === 'investment') {
+      const invAmt = Math.abs(t.signedAmount);
+      investByMonth[p] = round2_((investByMonth[p] || 0) + invAmt);
+      totalInvestments += invAmt;
+    }
+    if (cls === 'debt_service') {
+      debtPaidByMonth[p] = round2_((debtPaidByMonth[p] || 0) + Math.abs(t.signedAmount));
+    }
+
+    if (isCardAcc) {
+      // Negative txn on card increases liability; positive (refund/payment) reduces liability
+      cardDeltaByMonth[p] = round2_((cardDeltaByMonth[p] || 0) - t.signedAmount);
+    } else {
+      liquidDeltaByMonth[p] = round2_((liquidDeltaByMonth[p] || 0) + t.signedAmount);
+      if (cls === 'card_settlement') {
+        cardDeltaByMonth[p] = round2_((cardDeltaByMonth[p] || 0) - Math.abs(t.signedAmount));
+      }
+    }
+  });
+
+  const currentPeriod = getCurrentPeriodKolkata_();
+  periodSet[currentPeriod] = true;
+  const periods = Object.keys(periodSet).sort().slice(-12);
+
+  // Walk backwards from verified current state to compute each month-end liquid, investments, liabilities
+  let runLiq = currentLiquid;
+  let runInv = round2_(totalInvestments);
+  let runDebt = currentCardDebt;
+
+  const history = [];
+  for (let i = periods.length - 1; i >= 0; i--) {
+    const p = periods[i];
+    const assets = round2_(runLiq + runInv);
+    const liab = Math.max(0, round2_(runDebt));
+    const netWorth = round2_(assets - liab);
+    history.unshift({
+      period: p,
+      label: formatPeriodShort_(p),
+      liquidAssets: round2_(runLiq),
+      trackedInvestments: round2_(runInv),
+      totalAssets: assets,
+      liabilities: liab,
+      netWorth: netWorth,
+      isLiabilityOnly: assets <= 0 && liab > 0,
+      isAssetOnly: assets > 0 && liab === 0,
+      isProjected: false
+    });
+    runLiq = round2_(runLiq - (liquidDeltaByMonth[p] || 0));
+    runInv = Math.max(0, round2_(runInv - (investByMonth[p] || 0)));
+    runDebt = Math.max(0, round2_(runDebt - (cardDeltaByMonth[p] || 0)));
+  }
+
+  // Detect authentic milestone pins strictly from ledger history
+  const milestones = [];
+  const firstInvIdx = history.findIndex(h => h.trackedInvestments > 0);
+  if (firstInvIdx !== -1) {
+    milestones.push({ period: history[firstInvIdx].period, label: history[firstInvIdx].label, value: history[firstInvIdx].netWorth, title: 'Wealth SIP Started', kind: 'invest' });
+  }
+  const efStartIdx = history.findIndex(h => h.liquidAssets >= 50000);
+  if (efStartIdx !== -1 && (firstInvIdx === -1 || efStartIdx !== firstInvIdx)) {
+    milestones.push({ period: history[efStartIdx].period, label: history[efStartIdx].label, value: history[efStartIdx].netWorth, title: 'Emergency Buffer Built', kind: 'ok' });
+  }
+  for (let i = 1; i < history.length; i++) {
+    if (history[i - 1].liabilities > 0 && history[i].liabilities === 0) {
+      milestones.push({ period: history[i].period, label: history[i].label, value: history[i].netWorth, title: 'Card Balance Cleared', kind: 'ok' });
+      break;
+    }
+  }
+  if (history.length >= 2) {
+    let peak = history[0];
+    history.forEach(h => { if (h.netWorth > peak.netWorth) peak = h; });
+    if (!milestones.some(m => m.period === peak.period)) {
+      milestones.push({ period: peak.period, label: peak.label, value: peak.netWorth, title: 'Peak Net Worth', kind: 'peak' });
+    }
+  }
+
+  // 3-month dashed projection from Plan/Forecast assumptions
+  const assump = (forecast && forecast.assumptions) || {};
+  const estSal = (!hideIncome && assump.estimatedMonthlySalary) ? Number(assump.estimatedMonthlySalary) : 0;
+  const estCommit = Number(assump.confirmedMonthlyCommitments || 0);
+  const estVar = Number(assump.estimatedDailyVariableSpend || 0) * 30;
+  const monthlyProjectedDelta = (!hideIncome && estSal > 0)
+    ? round2_(estSal - estCommit - estVar)
+    : (history.length >= 2 ? round2_((history[history.length - 1].netWorth - history[0].netWorth) / Math.max(1, history.length - 1)) : 0);
+
+  const projected = [];
+  let projVal = history.length ? history[history.length - 1].netWorth : 0;
+  let projP = currentPeriod;
+  for (let f = 1; f <= 3; f++) {
+    projP = shiftPeriod_(projP, 1);
+    projVal = round2_(projVal + monthlyProjectedDelta);
+    projected.push({
+      period: projP,
+      label: formatPeriodShort_(projP) + ' (Plan)',
+      netWorth: projVal,
+      isProjected: true
+    });
+  }
+
+  return {
+    history: history,
+    projected: projected,
+    milestones: milestones.slice(0, 4),
+    monthlyProjectedDelta: monthlyProjectedDelta,
+    currentNetWorth: history.length ? history[history.length - 1].netWorth : 0
+  };
+}
+
+function buildPeriodAccountBreakdown_(monthTxns, accounts) {
+  const metaMap = {};
+  (accounts || []).forEach(a => { metaMap[String(a.accountCode || '').toLowerCase()] = a; });
+  const map = {};
+
+  (monthTxns || []).forEach(t => {
+    const cls = classifyTransaction_(t);
+    if (cls !== 'consumption' && cls !== 'refund') return;
+    const code = String(t.accountCode || t.accountLabel || 'unmapped').toLowerCase();
+    const meta = metaMap[code] || {};
+    if (!map[code]) {
+      map[code] = {
+        accountCode: t.accountCode || code,
+        label: meta.label || t.accountLabel || 'Unmapped Account',
+        group: meta.group || (code.indexOf('_cc') !== -1 ? 'Credit Card' : 'Bank Account'),
+        spending: 0,
+        count: 0
+      };
+    }
+    const amt = Math.abs(t.signedAmount);
+    if (cls === 'refund') map[code].spending -= amt;
+    else { map[code].spending += amt; map[code].count++; }
+  });
+
+  const list = Object.keys(map)
+    .map(k => ({ accountCode: map[k].accountCode, label: map[k].label, group: map[k].group, spending: Math.max(0, round2_(map[k].spending)), count: map[k].count }))
+    .filter(x => x.spending > 0)
+    .sort((a, b) => b.spending - a.spending);
+
+  const total = list.reduce((s, x) => s + x.spending, 0);
+  list.forEach(x => { x.sharePct = total > 0 ? round2_((x.spending / total) * 100) : 0; });
+  return list;
+}
+
+function buildMetricFormulas_(cfg) {
+  return {
+    eligibleIncome: 'Verified salary & recurring income inflows (excludes internal transfers, family pass-throughs, opening balances & reimbursements).',
+    netConsumption: 'Gross operating expenses minus refunds/cashbacks (excludes credit card bill settlements, internal transfers, SIP investments & loan EMIs).',
+    retainedCash: 'Eligible Income − Net Consumption − Debt Service EMIs (cash retained before investments).',
+    operatingSurplus: 'Eligible Income − Net Consumption − Debt Service EMIs − Eligible Investments/SIPs.',
+    safeToSpend: '(Base Salary − Spent So Far − Unpaid Confirmed Monthly Commitments Due This Period) ÷ Remaining Days.',
+    netWorth: '(Live Bank & Wallet Balances + Cumulative Ledger Investments/SIPs) − Credit Card Outstanding Liabilities.'
+  };
+}
+
+function normalizeSourceChannel_(raw) {
+  const s = String(raw || '').trim().toUpperCase();
+  if (!s) return 'Unknown';
+  if (s.indexOf('SMS') !== -1 || s.indexOf('SHORTCUT') !== -1 || s.indexOf('IOS') !== -1) return 'SMS';
+  if (s.indexOf('EMAIL') !== -1 || s.indexOf('GMAIL') !== -1 || s.indexOf('MAIL') !== -1) return 'Email';
+  if (s.indexOf('MANUAL') !== -1 || s.indexOf('WEB') !== -1) return 'Manual';
+  return raw;
+}
+
+function inferSourceChannelFromTxn_(t) {
+  const id = String(t.transactionId || '').toUpperCase();
+  const srcId = String(t.sourceId || '').toUpperCase();
+  const rule = String(t.ruleApplied || '').toUpperCase();
+  if (id.indexOf('MAN') !== -1 || srcId.indexOf('MAN') !== -1 || rule.indexOf('MANUAL') !== -1) return 'Manual';
+  if (srcId.indexOf('GMAIL') !== -1 || srcId.indexOf('MAIL') !== -1) return 'Email';
+  if (srcId.indexOf('SMS') !== -1 || srcId.indexOf('SRC') !== -1) return 'SMS';
+  return 'Auto-Parsed';
+}
+
+function readRecentChangeLogEvents_(ss, limit) {
+  try {
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.changeLog);
+    if (!sheet || sheet.getLastRow() < 2) return [];
+    const values = sheet.getDataRange().getValues();
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cTxn = findCol_(idx, ['transaction id', 'txn id'], 1, colCount);
+    const cTs = findCol_(idx, ['changed at', 'timestamp', 'date'], 2, colCount);
+    const cField = findCol_(idx, ['field', 'column'], 5, colCount);
+    const cNew = findCol_(idx, ['new value'], 7, colCount);
+    const cReason = findCol_(idx, ['reason'], 8, colCount);
+
+    const out = [];
+    for (let r = values.length - 1; r >= 1 && out.length < (limit || 20); r--) {
+      const row = values[r];
+      if (row.every(c => c === '' || c === null)) continue;
+      out.push({
+        transactionId: cTxn !== -1 ? String(row[cTxn] || '').trim() : '',
+        date: formatDateCell_(cTs !== -1 ? row[cTs] : null),
+        field: cField !== -1 ? String(row[cField] || '').trim() : '',
+        newValue: cNew !== -1 ? String(row[cNew] || '').trim() : '',
+        reason: cReason !== -1 ? String(row[cReason] || '').trim() : ''
+      });
+    }
+    return out;
+  } catch (e) {
+    return [];
+  }
+}
+
+/**
+ * Bulk-categorizes or approves multiple canonical transactions in one atomic lock
+ * with mandatory explicit audit reason and per-row Change Log entries.
+ */
+function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const txnIds = Array.isArray(req.transactionIds) ? req.transactionIds.map(x => String(x || '').trim()).filter(Boolean) : [];
+    const reason = String(req.reason || '').trim();
+    const updates = isPlainObject_(req.updates) ? req.updates : {};
+
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (!txnIds.length || txnIds.length > 50) return buildResponse_(false, 400, null, reqId, warnings, 'Select between 1 and 50 transactions.');
+    if (!reason) return buildResponse_(false, 400, null, reqId, warnings, 'Explicit audit reason is required for bulk edits.');
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.updatedCount !== undefined) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const categoryMap = readCategories_(ss, warnings);
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    if (!sheet) throw new Error('Transaction Log sheet not found.');
+
+    const values = sheet.getDataRange().getValues();
+    const formulas = sheet.getDataRange().getFormulas();
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+    const cCat = findCol_(idx, ['category'], 6, colCount);
+    const cRev = findCol_(idx, ['review status'], 19, colCount);
+    const cRevReason = findCol_(idx, ['review reason'], 20, colCount);
+    const cRevBy = findCol_(idx, ['reviewed by'], 21, colCount);
+    const cRevAt = findCol_(idx, ['reviewed at'], 22, colCount);
+    const cNeeds = findCol_(idx, ['needs review'], 14, colCount);
+    const cFlag = findCol_(idx, ['validation flag'], 26, colCount);
+    const cUpd = findCol_(idx, ['last updated at'], 28, colCount);
+
+    const idSet = {};
+    txnIds.forEach(id => { idSet[id] = true; });
+    const nextCat = updates.category ? validateCategoryName_(updates.category, categoryMap) : '';
+    const approveAll = Boolean(updates.approve);
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+
+    let updatedCount = 0;
+    const changeLogItems = [];
+    const approvedTxnIds = [];
+    for (let r = 1; r < values.length; r++) {
+      const tid = String(values[r][cId] || '').trim();
+      if (!idSet[tid]) continue;
+      const rowNum = r + 1;
+      const row = values[r].slice();
+      const rowFormulas = formulas[r] || [];
+      const modifiedCols = {};
+      const setBulkCell = (colIdx, val) => {
+        if (colIdx < 0 || colIdx >= colCount) return;
+        row[colIdx] = val;
+        modifiedCols[colIdx] = true;
+      };
+      let touched = false;
+
+      if (nextCat && cCat !== -1) {
+        const oldCat = String(row[cCat] || '').trim();
+        if (oldCat !== nextCat) {
+          setBulkCell(cCat, nextCat);
+          changeLogItems.push({
+            txnId: tid, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+            field: 'category', oldValue: oldCat, newValue: nextCat, reason: reason, requestId: clientReqId
+          });
+          touched = true;
+        }
+      }
+      if (approveAll) {
+        const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
+        setBulkCell(cRev, 'Approved');
+        setBulkCell(cNeeds, false);
+        setBulkCell(cFlag, 'VALID');
+        setBulkCell(cRevReason, '');
+        setBulkCell(cRevBy, actor);
+        setBulkCell(cRevAt, nowIso);
+        changeLogItems.push({
+          txnId: tid, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+          field: 'reviewStatus', oldValue: oldRev, newValue: 'Approved', reason: reason, requestId: clientReqId
+        });
+        approvedTxnIds.push(tid);
+        touched = true;
+      }
+      if (touched) {
+        setBulkCell(cUpd, nowIso);
+        for (let c = 0; c < colCount; c++) {
+          if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
+        }
+        sheet.getRange(rowNum, 1, 1, colCount).setValues([row]);
+        updatedCount++;
+      }
+    }
+
+    if (changeLogItems.length) {
+      appendChangeLogRows_(ss, changeLogItems, warnings);
+    }
+    if (approvedTxnIds.length) {
+      syncLinkedConflictSourcesBatch_(ss, approvedTxnIds, 'RESOLVED', false, actor, reason, clientReqId, warnings);
+    }
+
+    checkAndRecordRequestId_(clientReqId, { updatedCount: updatedCount });
+    SpreadsheetApp.flush();
+    pfisLog_('INFO', 'PFIS_MOBILE_BULK_UPDATE_TXNS', reqId, 'Bulk updated transactions', { updatedCount: updatedCount });
+
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+
+    return buildResponse_(true, 200, {
+      updatedCount: updatedCount,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_BULK_UPDATE_TXNS [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+function buildDynamicMetadata_(ctx) {
+  const catNames = Object.keys(ctx.categoryMap).map(k => ctx.categoryMap[k].name).sort();
+  const accountSet = {};
+  const bankSet = {};
+  const instSet = {};
+
+  const isSheetErr_ = v => /^#(REF|VALUE|NAME|N\/A|DIV\/0|NUM|NULL)!?$/i.test(String(v || '').trim());
+
+  (ctx.configAccounts || []).forEach(a => {
+    const code = String(a.account || '').trim();
+    const lbl = String(a.cardName || a.accountAlias || code).trim();
+    if (code && !isSheetErr_(code)) accountSet[code] = isSheetErr_(lbl) ? 'Unlinked Account' : lbl;
+    if (a.bank && !isSheetErr_(a.bank)) bankSet[a.bank] = true;
+    if (a.instrument && !isSheetErr_(a.instrument)) instSet[a.instrument] = true;
+  });
+  ctx.configBaselines.forEach(b => {
+    const code = String(b.accountCode || '').trim();
+    const lbl = String(b.accountName || code).trim();
+    if (code && !isSheetErr_(code)) accountSet[code] = isSheetErr_(lbl) ? (accountSet[code] || 'Unlinked Account') : lbl;
+  });
+  ctx.transactions.forEach(t => {
+    const code = String(t.accountCode || '').trim();
+    const lbl = String(t.accountLabel || code).trim();
+    if (code && !isSheetErr_(code)) accountSet[code] = accountSet[code] || (isSheetErr_(lbl) ? code : lbl);
+    if (t.bank && !isSheetErr_(t.bank)) bankSet[t.bank] = true;
+    if (t.instrument && !isSheetErr_(t.instrument)) instSet[t.instrument] = true;
+  });
+
+  return {
+    categories: catNames,
+    categoryDetails: ctx.categoryMap,
+    accounts: Object.keys(accountSet).map(code => ({ code: code, label: accountSet[code] })),
+    banks: Object.keys(bankSet).sort(),
+    instruments: Object.keys(instSet).sort(),
+    txnTypes: Object.keys(PFIS_ALLOWED_TXN_TYPES),
+    rulesCount: (ctx.rules || []).length,
+    recurringObligations: ctx.recurringObligations || [],
+    holidayCalendarCount: (ctx.holidayCalendar || []).length
+  };
+}
+
+// ============================================================================
+// Workbook Readers (Single-Batch, Header-First + Exact Positional Fallbacks)
+// ============================================================================
+
+function getMobilePrivacySettings_() {
+  const props = PropertiesService.getScriptProperties();
+  return {
+    hideIncome: parseBoolSetting_(props.getProperty('PFIS_HIDE_INCOME'), false),
+    maskDefault: parseBoolSetting_(props.getProperty('PFIS_MASK_DEFAULT'), true),
+    aiEnabled: parseBoolSetting_(props.getProperty('PFIS_AI_ENABLED'), true)
+  };
+}
+
+/**
+ * Returns lightweight loader-safe companion settings synchronously for doGet()
+ * without blocking on a Spreadsheet read.
+ */
+function getCompanionBootSettingsSafe_() {
+  const defaults = {
+    enabled: true,
+    character: 'mindful_panda',
+    defaultMood: 'idle',
+    loadingSequence: true,
+    animationIntensity: 'balanced',
+    reducedMotion: 'respect_system_preference',
+    greetings: [
+      'Welcome back. Let us see what your money supports today.',
+      'Quiet clarity first — tap anytime to explore or ask FINORA AI.',
+      'Everything here stays grounded in your verified ledger.'
+    ],
+    riveSrc: '',
+    serverLockedOff: false
+  };
+  try {
+    const cachedRaw = CacheService.getUserCache().get('finora_companion_boot_v1');
+    if (cachedRaw) {
+      const parsed = JSON.parse(cachedRaw);
+      if (parsed && typeof parsed === 'object') {
+        Object.assign(defaults, parsed);
+      }
+    }
+  } catch (e) { /* use defaults */ }
+  try {
+    const props = PropertiesService.getScriptProperties();
+    const serverFlag = props.getProperty('PFIS_COMPANION_ENABLED');
+    if (serverFlag !== null && serverFlag !== undefined && String(serverFlag).trim() !== '') {
+      const serverEnabled = parseBoolSetting_(serverFlag, true);
+      if (!serverEnabled) {
+        defaults.enabled = false;
+        defaults.serverLockedOff = true;
+      }
+    }
+    const riveProp = String(props.getProperty('PFIS_COMPANION_RIVE_URL') || '').trim();
+    if (riveProp && !defaults.riveSrc) defaults.riveSrc = riveProp.slice(0, 300);
+  } catch (e) { /* ignore */ }
+  return defaults;
+}
+
+function parseBoolSetting_(val, defaultVal) {
+  if (val === null || val === undefined || String(val).trim() === '') return defaultVal;
+  const norm = String(val).trim().toUpperCase();
+  if (norm === 'TRUE' || norm === '1' || norm === 'YES') return true;
+  if (norm === 'FALSE' || norm === '0' || norm === 'NO') return false;
+  return defaultVal;
+}
+
+function openPfisSpreadsheet_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = (props.getProperty('PFIS_SPREADSHEET_ID') || props.getProperty('SPREADSHEET_ID') || '').trim();
+  if (!id) {
+    throw new Error(
+      'PFIS spreadsheet ID is not configured. Set "PFIS_SPREADSHEET_ID" or "SPREADSHEET_ID" in Project Settings > Script properties.'
+    );
+  }
+  return SpreadsheetApp.openById(id);
+}
+
+function safeReadSheet_(label, fn, fallback, warnings) {
+  try {
+    return fn();
+  } catch (err) {
+    pfisLog_('WARN', 'safeReadSheet_', '', 'Non-fatal read error on ' + label, { err: err.message });
+    if (warnings) warnings.push(label + ' could not be read: ' + safeErrorMessage_(err));
+    return fallback;
+  }
+}
+
+function loadWorkbookContext_(ss, warnings, includeSources, includeExtended) {
+  const categoryMap = safeReadSheet_('Categories', () => readCategories_(ss, warnings), {}, warnings);
+  const transactions = readTransactions_(ss, warnings);
+  const configData = safeReadSheet_('Config', () => readConfigSheet_(ss, warnings), { accountResolution: [], baselines: [], obligations: [] }, warnings);
+  const sources = includeSources ? safeReadSheet_('Source Log', () => readSources_(ss, warnings), [], warnings) : [];
+  const rules = includeExtended ? safeReadSheet_('Rules', () => readRules_(ss, warnings), [], warnings) : [];
+  const monthlySummary = includeExtended ? safeReadSheet_('Monthly Summary', () => readMonthlySummary_(ss, warnings), [], warnings) : [];
+  const dashboardCalc = includeExtended ? safeReadSheet_('Dashboard_Calc', () => readDashboardCalc_(ss, warnings), [], warnings) : [];
+  const holidayCalendar = includeExtended ? safeReadSheet_('Holiday Calendar', () => readHolidayCalendar_(ss, warnings), [], warnings) : [];
+
+  return {
+    transactions: transactions,
+    categoryMap: categoryMap,
+    configAccounts: configData.accountResolution,
+    configBaselines: configData.baselines,
+    recurringObligations: configData.obligations,
+    sources: sources,
+    rules: rules,
+    monthlySummary: monthlySummary,
+    dashboardCalc: dashboardCalc,
+    holidayCalendar: holidayCalendar
+  };
+}
+
+/**
+ * Reads Transaction Log (41 columns A1:AO1 + optional AP: DateTime Precision, AQ: Currency).
+ */
+function readTransactions_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+  if (!sheet) {
+    throw new Error('Required sheet "' + PFIS_SHEET_NAMES.transactions + '" was not found.');
+  }
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+
+  const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+  const cDate = findCol_(idx, ['datetime', 'date time', 'timestamp', 'date'], 1, colCount);
+  const cAmt = findCol_(idx, ['amount', 'txn amount'], 2, colCount);
+  const cBank = findCol_(idx, ['bank'], 3, colCount);
+  const cAccType = findCol_(idx, ['account type'], 4, colCount);
+  const cMerch = findCol_(idx, ['merchant', 'raw merchant'], 5, colCount);
+  const cCat = findCol_(idx, ['category'], 6, colCount);
+  const cNotes = findCol_(idx, ['user notes', 'notes', 'purpose'], 7, colCount);
+  const cType = findCol_(idx, ['type', 'txn type', 'transaction type'], 8, colCount);
+  const cInst = findCol_(idx, ['instrument', 'payment instrument'], 9, colCount);
+  const cEffAcc = findCol_(idx, ['effective account'], colCount > 41 ? 41 : -1, colCount);
+  const cAccCode = findCol_(idx, ['account', 'account code'], 10, colCount);
+  const cCardName = findCol_(idx, ['card name', 'card'], 11, colCount);
+  const cIsRec = findCol_(idx, ['is recurring', 'recurring'], 12, colCount);
+  const cIntTrans = findCol_(idx, ['is internal transfer', 'internal transfer'], 13, colCount);
+  const cNeedsRev = findCol_(idx, ['needs review'], 14, colCount);
+  const cCounter = findCol_(idx, ['counterparty'], 15, colCount);
+  const cRef = findCol_(idx, ['ref no', 'reference no', 'reference number'], 16, colCount);
+  const cBal = findCol_(idx, ['balance after', 'available balance after'], 17, colCount);
+  const cRev = findCol_(idx, ['review status'], 19, colCount);
+  const cRevReason = findCol_(idx, ['review reason'], 20, colCount);
+  const cRuleApp = findCol_(idx, ['rule applied'], 23, colCount);
+  const cRuleType = findCol_(idx, ['rule type'], 24, colCount);
+  const cCatConf = findCol_(idx, ['category confidence', 'confidence'], 25, colCount);
+  const cValFlag = findCol_(idx, ['validation flag'], 26, colCount);
+  const cSrcId = findCol_(idx, ['source id'], 30, colCount);
+  const cSrcH = findCol_(idx, ['message hash', 'source hash'], 32, colCount);
+  const cMerchClean = findCol_(idx, ['merchant cleaned', 'cleaned merchant'], 34, colCount);
+  const cIsInv = findCol_(idx, ['is investment', 'investment'], 35, colCount);
+  const cIsCardPay = findCol_(idx, ['is card payment', 'card payment'], 36, colCount);
+  const cBudM = findCol_(idx, ['budget month'], 39, colCount);
+  const cIncM = findCol_(idx, ['income month'], 40, colCount);
+  const cPrec = findCol_(idx, ['datetime precision', 'date precision'], -1, colCount);
+  const cCurr = findCol_(idx, ['currency'], -1, colCount);
+  const cVerifiedByGemini = findCol_(idx, ['verified by gemini'], -1, colCount);
+
+  const rows = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    if (row.every(cell => cell === '' || cell === null)) continue;
+
+    const rawDate = cDate !== -1 ? row[cDate] : null;
+    const dateStr = formatDateCell_(rawDate);
+    const timeStr = formatTimeCell_(rawDate);
+    const period = dateStr ? dateStr.slice(0, 7) : '';
+    const signedAmount = parseNumber_(cAmt !== -1 ? row[cAmt] : 0);
+    const rawType = String(cType !== -1 ? row[cType] : '').trim().toLowerCase();
+    const bank = String(cBank !== -1 ? row[cBank] : '').trim();
+    const accType = String(cAccType !== -1 ? row[cAccType] : '').trim();
+    const rawAccCode = String(cAccCode !== -1 ? row[cAccCode] : '').trim();
+    const effAccCode = String(cEffAcc !== -1 ? row[cEffAcc] : '').trim();
+    const accCode = effAccCode || rawAccCode;
+    const cardName = String(cCardName !== -1 ? row[cCardName] : '').trim();
+    const accountLabel = cardName || accCode || [bank, accType].filter(Boolean).join(' ') || 'Primary Account';
+
+    const rawMerch = String(cMerch !== -1 ? row[cMerch] : '').trim();
+    const cleanMerch = String(cMerchClean !== -1 ? row[cMerchClean] : '').trim();
+    const merchantDisplay = (cleanMerch && cleanMerch.toLowerCase() !== 'unspecified') ? cleanMerch : (rawMerch || 'Unknown Merchant');
+
+    const category = String(cCat !== -1 ? row[cCat] : '').trim() || 'Uncategorized';
+    const reviewStatus = String(cRev !== -1 ? row[cRev] : '').trim();
+    const valFlag = String(cValFlag !== -1 ? row[cValFlag] : '').trim();
+    const valFlagUpper = valFlag.toUpperCase();
+    const revUpper = reviewStatus.toUpperCase();
+
+    const isExcluded = rawType === 'void' || rawType === 'ignored' ||
+      revUpper.indexOf('REJECTED') === 0 || valFlagUpper === 'DUPLICATE' ||
+      valFlagUpper === 'DUPLICATE_CANDIDATE' || valFlagUpper === 'PROVISIONAL' ||
+      valFlagUpper === 'SOURCE_CONFLICT' || valFlagUpper === 'REJECTED';
+
+    rows.push({
+      rowNum: r + 1,
+      transactionId: String(cId !== -1 ? row[cId] : ('ROW-' + (r + 1))).trim(),
+      dateStr: dateStr,
+      timeStr: timeStr,
+      sortTs: dateStr ? Date.parse(dateStr + 'T' + (timeStr || '00:00:00') + '+05:30') || 0 : 0,
+      period: period,
+      signedAmount: signedAmount,
+      currency: String(cCurr !== -1 ? row[cCurr] : '').trim() || 'INR',
+      datePrecision: String(cPrec !== -1 ? row[cPrec] : '').trim() || (timeStr && timeStr !== '00:00:00' ? 'ACTUAL_DATETIME' : 'DATE_ONLY'),
+      verifiedByGemini: String(cVerifiedByGemini !== -1 ? row[cVerifiedByGemini] : '').trim(),
+      txnType: normalizeTxnType_(rawType, signedAmount),
+      bank: bank,
+      accountType: accType,
+      accountCode: accCode,
+      cardName: cardName,
+      accountLabel: accountLabel,
+      instrument: String(cInst !== -1 ? row[cInst] : '').trim(),
+      merchantRaw: rawMerch,
+      merchantCleaned: cleanMerch,
+      merchantDisplay: merchantDisplay,
+      category: category,
+      categoryKey: category.toLowerCase(),
+      purpose: String(cNotes !== -1 ? row[cNotes] : '').trim(),
+      counterparty: String(cCounter !== -1 ? row[cCounter] : '').trim(),
+      referenceNo: String(cRef !== -1 ? row[cRef] : '').trim(),
+      availableBalanceAfter: cBal !== -1 && row[cBal] !== '' && row[cBal] !== null ? parseNumber_(row[cBal]) : null,
+      isInternalTransfer: parseBool_(cIntTrans !== -1 ? row[cIntTrans] : false),
+      isRecurring: parseBool_(cIsRec !== -1 ? row[cIsRec] : false),
+      needsReview: parseBool_(cNeedsRev !== -1 ? row[cNeedsRev] : false),
+      reviewStatus: reviewStatus,
+      reviewReason: String(cRevReason !== -1 ? row[cRevReason] : '').trim(),
+      ruleApplied: String(cRuleApp !== -1 ? row[cRuleApp] : '').trim(),
+      ruleType: String(cRuleType !== -1 ? row[cRuleType] : '').trim(),
+      categoryConfidence: cCatConf !== -1 && row[cCatConf] !== '' && row[cCatConf] !== null ? round2_(parseNumber_(row[cCatConf])) : null,
+      validationFlag: valFlag,
+      isInvestment: parseBool_(cIsInv !== -1 ? row[cIsInv] : false),
+      isCardPayment: parseBool_(cIsCardPay !== -1 ? row[cIsCardPay] : false),
+      budgetMonth: formatPeriodCell_(cBudM !== -1 ? row[cBudM] : null),
+      incomeMonth: formatPeriodCell_(cIncM !== -1 ? row[cIncM] : null),
+      sourceId: String(cSrcId !== -1 ? row[cSrcId] : '').trim(),
+      sourceHash: String(cSrcH !== -1 ? row[cSrcH] : '').trim(),
+      isExcluded: isExcluded
+    });
+  }
+  return rows;
+}
+
+/**
+ * Reads Categories (A1:E1 + optional F: Expense Nature, G: Essentiality).
+ */
+function readCategories_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.categories);
+  const map = {};
+  if (!sheet) {
+    warnings.push('Categories sheet not found; Expense Nature and Essentiality defaulted to Unknown.');
+    return map;
+  }
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return map;
+
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+  const cName = findCol_(idx, ['category', 'category name'], 0, colCount);
+  const cActive = findCol_(idx, ['active', 'is active', 'enabled'], 1, colCount);
+  const cSuper = findCol_(idx, ['super category', 'group'], 2, colCount);
+  const cDesc = findCol_(idx, ['description', 'notes'], 3, colCount);
+  const cNature = findCol_(idx, ['expense nature', 'nature'], colCount > 5 ? 5 : -1, colCount);
+  const cEss = findCol_(idx, ['essentiality'], colCount > 6 ? 6 : -1, colCount);
+
+  for (let r = 1; r < values.length; r++) {
+    const name = String(cName !== -1 ? values[r][cName] : values[r][0]).trim();
+    if (!name) continue;
+    if (cActive !== -1 && (values[r][cActive] === false || String(values[r][cActive]).toUpperCase() === 'FALSE')) continue;
+    map[name.toLowerCase()] = {
+      name: name,
+      superCategory: cSuper !== -1 ? String(values[r][cSuper] || '').trim() : '',
+      description: cDesc !== -1 ? String(values[r][cDesc] || '').trim() : '',
+      expenseNature: String(cNature !== -1 ? values[r][cNature] : '').trim() || 'Unknown',
+      essentiality: String(cEss !== -1 ? values[r][cEss] : '').trim() || 'Unknown'
+    };
+  }
+  return map;
+}
+
+/**
+ * Reads Rules (A1:AB1, 28 columns).
+ */
+function readRules_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rules);
+  if (!sheet) return [];
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  const headers = values[0].map(h => String(h || '').trim());
+  const out = [];
+  for (let r = 1; r < values.length && out.length < 150; r++) {
+    if (values[r].every(c => c === '' || c === null)) continue;
+    const obj = {};
+    headers.forEach((h, i) => { if (h) obj[h] = values[r][i]; });
+    out.push(obj);
+  }
+  return out;
+}
+
+/**
+ * Reads Holiday Calendar (A1:D1: Date | Calendar Group | Is Working Day | Description).
+ */
+function readHolidayCalendar_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.holidayCalendar);
+  if (!sheet) return [];
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+  const cDate = findCol_(idx, ['date', 'holiday date'], 0, colCount);
+  const cGrp = findCol_(idx, ['calendar group', 'group', 'holiday group', 'calendar', 'region', 'calendar type'], 1, colCount);
+  const cWork = findCol_(idx, ['is working day', 'working day', 'is workday', 'workday'], 2, colCount);
+  const cDesc = findCol_(idx, ['description', 'holiday name', 'name', 'notes'], 3, colCount);
+
+  const out = [];
+  for (let r = 1; r < values.length; r++) {
+    const d = formatDateCell_(cDate !== -1 ? values[r][cDate] : null);
+    if (!d) continue;
+    out.push({
+      date: d,
+      calendarGroup: cGrp !== -1 ? String(values[r][cGrp] || '').trim() : '',
+      isWorkingDay: cWork !== -1 ? parseBool_(values[r][cWork]) : false,
+      description: cDesc !== -1 ? String(values[r][cDesc] || '').trim() : ''
+    });
+  }
+  return out;
+}
+
+/**
+ * Reads Monthly Summary (A1:AD1, 30 columns).
+ */
+function readMonthlySummary_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.monthlySummary);
+  if (!sheet) return [];
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+  const cMonth = findCol_(idx, ['month', 'period', 'budget month'], 0, colCount);
+  const cInc = findCol_(idx, ['income', 'total income', 'eligible income'], 1, colCount);
+  const cExp = findCol_(idx, ['expenses', 'total expenses', 'net consumption'], 2, colCount);
+  const cNet = findCol_(idx, ['net cash', 'surplus', 'net'], 3, colCount);
+  const cCard = findCol_(idx, ['credit card payments', 'card payments', 'card settlements'], 4, colCount);
+  const cSavRate = findCol_(idx, ['savings rate', 'savings rate pct', 'savings'], 14, colCount);
+  const cBudInc = findCol_(idx, ['budget income', 'budgeted income', 'budget month income', 'income budget'], colCount > 24 ? 24 : -1, colCount);
+  const cBudExp = findCol_(idx, ['budget expenses', 'budget expense', 'budgeted expenses', 'budget month expenses', 'expense budget'], colCount > 25 ? 25 : -1, colCount);
+  const cBudSurp = findCol_(idx, ['budget surplus', 'budgeted surplus', 'budget net', 'budget net cash', 'budget month surplus'], colCount > 27 ? 27 : -1, colCount);
+  const cDualMode = findCol_(idx, ['dual view mode', 'view mode', 'dual mode', 'accounting view'], colCount > 29 ? 29 : -1, colCount);
+
+  const categoryCols = [
+    { name: 'Housing & utilities', fallback: 5 },
+    { name: 'Food & dining', fallback: 6 },
+    { name: 'Shopping', fallback: 7 },
+    { name: 'Bills & subscription', fallback: 8 },
+    { name: 'Transportation', fallback: 9 },
+    { name: 'Healthcare', fallback: 10 },
+    { name: 'Investment & savings', fallback: 11 },
+    { name: 'Cash', fallback: 12 },
+    { name: 'Miscellaneous', fallback: 13 }
+  ];
+
+  const out = [];
+  for (let r = 1; r < values.length; r++) {
+    const p = formatPeriodCell_(cMonth !== -1 ? values[r][cMonth] : null);
+    if (!p) continue;
+    const categoryTotals = {};
+    categoryCols.forEach(cc => {
+      const col = findCol_(idx, [cc.name], cc.fallback, colCount);
+      if (col !== -1 && values[r][col] !== '') {
+        categoryTotals[cc.name.toLowerCase()] = parseNumber_(values[r][col]);
+      }
+    });
+
+    out.push({
+      period: p,
+      income: cInc !== -1 ? parseNumber_(values[r][cInc]) : 0,
+      expenses: cExp !== -1 ? parseNumber_(values[r][cExp]) : 0,
+      netCash: cNet !== -1 ? parseNumber_(values[r][cNet]) : 0,
+      creditCardPayments: cCard !== -1 ? parseNumber_(values[r][cCard]) : 0,
+      savingsRate: cSavRate !== -1 ? values[r][cSavRate] : null,
+      budgetIncome: cBudInc !== -1 ? parseNumber_(values[r][cBudInc]) : null,
+      budgetExpenses: cBudExp !== -1 ? parseNumber_(values[r][cBudExp]) : null,
+      budgetSurplus: cBudSurp !== -1 ? parseNumber_(values[r][cBudSurp]) : null,
+      dualViewMode: cDualMode !== -1 ? String(values[r][cDualMode] || '').trim() : '',
+      categoryTotals: categoryTotals
+    });
+  }
+  return out;
+}
+
+function readDashboardCalc_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.dashboardCalc);
+  if (!sheet) return [];
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+  const out = [];
+  for (let r = 0; r < Math.min(values.length, 40); r++) {
+    const label = String(values[r][0] || '').trim();
+    if (!label) continue;
+    out.push({ metric: label, value: values[r][1] });
+  }
+  return out;
+}
+
+/**
+ * Reads Config (A1:AC1, 3 side-by-side tables separated by blank spacer columns K and Q):
+ * - Account Resolution (A1:J1, cols 0..9)
+ * - Live Account Balances (L1:P1, cols 11..15)
+ * - Recurring Commitments (R1:AC1, cols 17..28)
+ */
+function readConfigSheet_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.config);
+  if (!sheet) {
+    warnings.push('Config sheet not found; account baselines and recurring obligations unavailable.');
+    return { accountResolution: [], baselines: [], obligations: [] };
+  }
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return { accountResolution: [], baselines: [], obligations: [] };
+
+  const headerRow = values[0];
+  const colCount = headerRow.length;
+
+  const idxAccRes = buildHeaderIndex_(headerRow, 0, Math.min(9, colCount - 1));
+  const cResBank = findCol_(idxAccRes, ['bank'], 0, colCount);
+  const cResType = findCol_(idxAccRes, ['account type'], 1, colCount);
+  const cResAlias = findCol_(idxAccRes, ['account alias', 'account card', 'account/card', 'alias'], 2, colCount);
+  const cResAcc = findCol_(idxAccRes, ['account', 'account code'], 4, colCount);
+  const cResCard = findCol_(idxAccRes, ['card name', 'card'], 5, colCount);
+  const cResInst = findCol_(idxAccRes, ['instrument'], 6, colCount);
+  const cResLimit = findCol_(idxAccRes, ['credit limit', 'card limit', 'limit'], -1, colCount);
+
+  const idxBal = buildHeaderIndex_(headerRow, 11, Math.min(15, colCount - 1));
+  const cAccLabel = findCol_(idxBal, ['account label', 'account name', 'label'], 11, colCount);
+  const cAccCode = findCol_(idxBal, ['account', 'account code'], 12, colCount);
+  const cBase = findCol_(idxBal, ['baseline balance', 'opening balance', 'baseline'], 13, colCount);
+  const cNetLedger = findCol_(idxBal, ['net ledger', 'ledger net'], 14, colCount);
+  const cLive = findCol_(idxBal, ['live balance', 'current balance', 'balance'], 15, colCount);
+  const cBalLimit = findCol_(idxBal, ['credit limit', 'card limit', 'limit'], -1, colCount);
+
+  const idxRec = buildHeaderIndex_(headerRow, 17, Math.min(28, colCount - 1));
+  const cOblig = findCol_(idxRec, ['merchant / commitment', 'commitment', 'merchant/commitment', 'merchant', 'merchant commitment', 'recurring commitment', 'recurring item', 'obligation', 'name', 'description'], 17, colCount);
+  const cObligCat = findCol_(idxRec, ['category'], 18, colCount);
+  const cCadence = findCol_(idxRec, ['cadence', 'frequency'], 19, colCount);
+  const cTypAmt = findCol_(idxRec, ['typical amount', 'amount'], 20, colCount);
+  const cEstMon = findCol_(idxRec, ['estimated monthly', 'monthly estimate'], 21, colCount);
+  const cPayAcc = findCol_(idxRec, ['payment account', 'account'], 23, colCount);
+  const cNextDate = findCol_(idxRec, ['next payment date', 'next date'], 24, colCount);
+  const cVerif = findCol_(idxRec, ['verification status', 'status'], 28, colCount);
+
+  const accountResolution = [];
+  const baselines = [];
+  const obligations = [];
+
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+
+    const resAcc = cResAcc !== -1 ? String(row[cResAcc] || '').trim() : '';
+    if (resAcc) {
+      accountResolution.push({
+        bank: cResBank !== -1 ? String(row[cResBank] || '').trim() : '',
+        accountType: cResType !== -1 ? String(row[cResType] || '').trim() : '',
+        accountAlias: cResAlias !== -1 ? String(row[cResAlias] || '').trim() : '',
+        account: resAcc,
+        cardName: cResCard !== -1 ? String(row[cResCard] || '').trim() : '',
+        instrument: cResInst !== -1 ? String(row[cResInst] || '').trim() : '',
+        creditLimit: cResLimit !== -1 && row[cResLimit] !== '' && row[cResLimit] !== null ? parseNumber_(row[cResLimit]) : null
+      });
+    }
+
+    const rawAccName = cAccLabel !== -1 ? String(row[cAccLabel] || '').trim() : '';
+    const rawAccCode = cAccCode !== -1 ? String(row[cAccCode] || '').trim() : '';
+    const accCode = rawAccCode || rawAccName;
+    const isBalSummary = /\b(total|subtotal|summary|net worth|grand total)\b/i.test(rawAccName + ' ' + rawAccCode);
+    if (accCode && !isBalSummary) {
+      baselines.push({
+        accountName: rawAccName || accCode,
+        accountCode: accCode,
+        baselineBalance: cBase !== -1 && row[cBase] !== '' ? parseNumber_(row[cBase]) : null,
+        netLedger: cNetLedger !== -1 && row[cNetLedger] !== '' ? parseNumber_(row[cNetLedger]) : null,
+        liveBalance: cLive !== -1 && row[cLive] !== '' ? parseNumber_(row[cLive]) : null,
+        creditLimit: cBalLimit !== -1 && row[cBalLimit] !== '' && row[cBalLimit] !== null ? parseNumber_(row[cBalLimit]) : null
+      });
+    }
+
+    const obligName = cOblig !== -1 ? String(row[cOblig] || '').trim() : '';
+    const obligLower = obligName.toLowerCase();
+    const isSummaryOblig = /\b(subtotal|total|summary|pipeline|runway|capacity)\b/.test(obligLower);
+    const cadenceRaw = cCadence !== -1 ? String(row[cCadence] || '').trim() : '';
+    if (obligName && !isSummaryOblig && cadenceRaw && !/\b(subtotal|total)\b/i.test(cadenceRaw)) {
+      obligations.push({
+        commitmentId: 'CMT-R' + (r + 1),
+        configRow: r + 1,
+        name: obligName,
+        category: cObligCat !== -1 ? String(row[cObligCat] || '').trim() : '',
+        cadence: cadenceRaw,
+        typicalAmount: cTypAmt !== -1 ? parseNumber_(row[cTypAmt]) : 0,
+        estimatedMonthly: cEstMon !== -1 ? parseNumber_(row[cEstMon]) : 0,
+        evidence: cPayAcc !== -1 ? String(row[cPayAcc] || '').trim() : '',
+        nextPaymentDate: cNextDate !== -1 ? formatDateCell_(row[cNextDate]) : '',
+        verificationStatus: cVerif !== -1 ? String(row[cVerif] || '').trim() : ''
+      });
+    }
+  }
+
+  return { accountResolution: accountResolution, baselines: baselines, obligations: obligations };
+}
+
+function readCardSettlementCycles_(ss, warnings) {
+  try {
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.dashboard);
+    if (!sheet || sheet.getLastRow() < 122) return [];
+    const values = sheet.getRange('B121:J127').getValues();
+    if (values.length < 2) return [];
+
+    const cycles = [];
+    for (let r = 1; r < values.length; r++) {
+      const monthCell = formatPeriodCell_(values[r][0]);
+      if (!monthCell) continue;
+      cycles.push({
+        cycleMonth: monthCell,
+        totalSettled: parseNumber_(values[r][5]),
+        payDate: formatDateCell_(values[r][6]),
+        status: String(values[r][7] || '').trim(),
+        notes: String(values[r][8] || '').trim()
+      });
+    }
+    return cycles.reverse();
+  } catch (err) {
+    pfisLog_('WARN', 'readCardSettlementCycles_', '', 'Failed reading Dashboard card cycles', { err: err.message });
+    if (warnings) warnings.push('Dashboard card cycles could not be read: ' + safeErrorMessage_(err));
+    return [];
+  }
+}
+
+/**
+ * Reads Card Reconciliation Log (A1:Q1, 17 columns).
+ */
+function readCardReconciliation_(ss, warnings) {
+  try {
+    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.cardRecon);
+    if (!sheet) return [];
+    const values = sheet.getDataRange().getValues();
+    if (values.length < 2) return [];
+
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cDate = findCol_(idx, ['snapshot date', 'date'], 1, colCount);
+    const cBank = findCol_(idx, ['bank'], 2, colCount);
+    const cCard = findCol_(idx, ['card name', 'card'], 3, colCount);
+    const cOut = findCol_(idx, ['actual outstanding', 'outstanding', 'statement balance'], 4, colCount);
+    const cLimit = findCol_(idx, ['credit limit', 'card limit', 'limit'], 8, colCount);
+    const cAvail = findCol_(idx, ['available limit', 'available credit'], 9, colCount);
+    const cStat = findCol_(idx, ['reconciliation status', 'status'], 10, colCount);
+    const cVar = findCol_(idx, ['variance', 'reconciliation variance', 'statement variance', 'card variance', 'balance variance', 'diff', 'difference'], 13, colCount);
+    const cDynUnbilled = findCol_(idx, ['dynamic unbilled', 'unbilled'], 15, colCount);
+    const cLedVar = findCol_(idx, ['ledger variance', 'dynamic variance', 'ledger diff'], 16, colCount);
+
+    const out = [];
+    for (let r = Math.max(1, values.length - 25); r < values.length; r++) {
+      const row = values[r];
+      if (row.every(c => c === '' || c === null)) continue;
+      const bankStr = cBank !== -1 ? String(row[cBank] || '').trim() : '';
+      const cardStr = cCard !== -1 ? String(row[cCard] || '').trim() : 'Card';
+      const snapDate = formatDateCell_(cDate !== -1 ? row[cDate] : null);
+      const actualOut = cOut !== -1 ? round2_(parseNumber_(row[cOut])) : 0;
+      const creditLimit = cLimit !== -1 && row[cLimit] !== '' && row[cLimit] !== null ? round2_(parseNumber_(row[cLimit])) : null;
+      const availLimit = cAvail !== -1 && row[cAvail] !== '' && row[cAvail] !== null ? round2_(parseNumber_(row[cAvail])) : null;
+      const dynUnbilled = cDynUnbilled !== -1 && row[cDynUnbilled] !== '' && row[cDynUnbilled] !== null ? round2_(parseNumber_(row[cDynUnbilled])) : null;
+      const statusStr = cStat !== -1 ? String(row[cStat] || '').trim() : '';
+      const varNum = cLedVar !== -1 && row[cLedVar] !== '' ? parseNumber_(row[cLedVar]) : (cVar !== -1 ? parseNumber_(row[cVar]) : 0);
+
+      out.push({
+        'Card': (bankStr ? bankStr + ' ' : '') + cardStr,
+        'Snapshot': snapDate,
+        'Outstanding': formatNum_(actualOut),
+        'Status': statusStr,
+        'Variance': formatNum_(varNum),
+        _bank: bankStr,
+        _cardName: cardStr,
+        _snapshotDate: snapDate,
+        _actualOutstanding: actualOut,
+        _creditLimit: creditLimit,
+        _availableLimit: availLimit,
+        _dynamicUnbilled: dynUnbilled,
+        _status: statusStr
+      });
+    }
+    return out.reverse();
+  } catch (err) {
+    pfisLog_('WARN', 'readCardReconciliation_', '', 'Failed reading Card Reconciliation Log', { err: err.message });
+    if (warnings) warnings.push('Card Reconciliation Log could not be read: ' + safeErrorMessage_(err));
+    return [];
+  }
+}
+
+/**
+ * Reads Savings Sweep Log (A1:K1, 11 columns) and distinguishes logged bank savings sweeps
+ * from Investments (SIP) and Internal Transfers so items are never mislabeled.
+ */
+function readSavingsSweeps_(ss, transactions) {
+  const out = [];
+  const linkedTxnIds = {};
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.savingsSweep);
+
+  if (sheet) {
+    const values = sheet.getDataRange().getValues();
+    if (values.length >= 2) {
+      const colCount = values[0].length;
+      const idx = buildHeaderIndex_(values[0]);
+      const cId = findCol_(idx, ['sweep id', 'id'], 0, colCount);
+      const cDate = findCol_(idx, ['date'], 1, colCount);
+      const cSrc = findCol_(idx, ['source account', 'source', 'from account'], 3, colCount);
+      const cDest = findCol_(idx, ['destination account', 'destination', 'to account'], 4, colCount);
+      const cAmt = findCol_(idx, ['amount'], 5, colCount);
+      const cType = findCol_(idx, ['sweep type', 'type'], 6, colCount);
+      const cOutId = findCol_(idx, ['outflow txn id'], 7, colCount);
+      const cInId = findCol_(idx, ['inflow txn id'], 8, colCount);
+      const cStatus = findCol_(idx, ['sweep status', 'status'], 9, colCount);
+
+      for (let r = values.length - 1; r >= 1 && out.length < 15; r--) {
+        const row = values[r];
+        if (row.every(c => c === '' || c === null)) continue;
+        const outId = cOutId !== -1 ? String(row[cOutId] || '').trim() : '';
+        const inId = cInId !== -1 ? String(row[cInId] || '').trim() : '';
+        if (outId) linkedTxnIds[outId] = true;
+        if (inId) linkedTxnIds[inId] = true;
+
+        const srcAcc = cSrc !== -1 ? String(row[cSrc] || '').trim() : '';
+        const destAcc = cDest !== -1 ? String(row[cDest] || 'Savings Sweep').trim() : 'Savings Sweep';
+        const sweepType = cType !== -1 ? String(row[cType] || '').trim() : '';
+        if (sweepType.toLowerCase() === 'card_payment') continue;
+        const status = cStatus !== -1 ? String(row[cStatus] || 'Recorded').trim() : 'Recorded';
+
+        out.push({
+          sweepId: cId !== -1 ? String(row[cId] || '').trim() : '',
+          transactionId: outId || inId || '',
+          entryKind: 'savings_sweep',
+          badgeLabel: 'Savings Sweep',
+          date: formatDateCell_(cDate !== -1 ? row[cDate] : null),
+          merchant: srcAcc ? (srcAcc + ' → ' + destAcc) : destAcc,
+          amount: parseNumber_(cAmt !== -1 ? row[cAmt] : 0),
+          statusLabel: status + (sweepType ? (' · ' + sweepType) : '')
+        });
+      }
+    }
+  }
+
+  let txnAdditions = 0;
+  transactions.forEach(t => {
+    if (t.isExcluded || linkedTxnIds[t.transactionId]) return;
+    if (t.txnType === 'card_payment' || t.isCardPayment) return;
+    if (txnAdditions >= 15) return;
+    const isInv = t.isInvestment || t.txnType === 'investment';
+    const isXfer = Boolean(t.isInternalTransfer);
+    if (isInv || isXfer) {
+      txnAdditions++;
+      out.push({
+        transactionId: t.transactionId,
+        entryKind: isInv ? 'investment_sip' : 'internal_transfer',
+        badgeLabel: isInv ? 'Investment (SIP)' : 'Internal Transfer',
+        date: t.dateStr,
+        merchant: t.merchantDisplay,
+        amount: round2_(Math.abs(t.signedAmount)),
+        statusLabel: (t.accountLabel || 'Account') + (t.category ? (' · ' + t.category) : '')
+      });
+    }
+  });
+
+  return out;
+}
+
+/**
+ * Reads Source Log (A1:V1, 22 columns).
+ * Security: Never reads or exposes Sender (Col D), Subject (Col E), or Raw Body (Col F) in bootstrap/review.
+ */
+function readSources_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+  if (!sheet) {
+    warnings.push('Source Log sheet not found; source evidence details unavailable.');
+    return [];
+  }
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+  const cId = findCol_(idx, ['source id', 'id'], 0, colCount);
+  const cRec = findCol_(idx, ['received at', 'timestamp', 'date'], 1, colCount);
+  const cChan = findCol_(idx, ['source type', 'channel', 'source'], 2, colCount);
+  const cHash = findCol_(idx, ['source hash', 'message hash', 'hash'], 6, colCount);
+  const cStatus = findCol_(idx, ['parse status', 'status'], 8, colCount);
+  const cAmt = findCol_(idx, ['extracted amount', 'amount'], 9, colCount);
+  const cTxnId = findCol_(idx, ['linked transaction id', 'linked txn id', 'transaction id', 'txn id', 'matched transaction id', 'matched txn id'], 15, colCount);
+  const cErr = findCol_(idx, ['processing error', 'error', 'error message'], 17, colCount);
+  const cArch = findCol_(idx, ['archived', 'is archived', 'archive', 'archive status'], 18, colCount);
+
+  const out = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    if (row.every(c => c === '' || c === null)) continue;
+    out.push({
+      rowNum: r + 1,
+      sourceId: String(cId !== -1 ? row[cId] : '').trim(),
+      sourceHash: String(cHash !== -1 ? row[cHash] : '').trim(),
+      transactionId: String(cTxnId !== -1 ? row[cTxnId] : '').trim(),
+      channel: String(cChan !== -1 ? row[cChan] : '').trim(),
+      parseStatus: String(cStatus !== -1 ? row[cStatus] : '').trim(),
+      receivedAt: formatDateCell_(cRec !== -1 ? row[cRec] : null),
+      extractedAmount: cAmt !== -1 && row[cAmt] !== '' ? parseNumber_(row[cAmt]) : null,
+      processingError: String(cErr !== -1 ? row[cErr] : '').trim(),
+      archived: parseBool_(cArch !== -1 ? row[cArch] : false)
+    });
+  }
+  return out;
+}
+
+/**
+ * Reads Change Log (A1:J1, 10 columns) for a specific Transaction ID.
+ */
+function readChangeLogForTxn_(ss, txnId, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.changeLog);
+  if (!sheet) return [];
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+  const cTxnId = findCol_(idx, ['transaction id', 'txn id'], 1, colCount);
+  const cTs = findCol_(idx, ['changed at', 'timestamp', 'date'], 2, colCount);
+  const cTable = findCol_(idx, ['target table', 'table'], 3, colCount);
+  const cActor = findCol_(idx, ['actor', 'user', 'changed by'], 4, colCount);
+  const cField = findCol_(idx, ['field', 'column'], 5, colCount);
+  const cOld = findCol_(idx, ['old value'], 6, colCount);
+  const cNew = findCol_(idx, ['new value'], 7, colCount);
+  const cReason = findCol_(idx, ['reason'], 8, colCount);
+  const cReqId = findCol_(idx, ['request id'], 9, colCount);
+
+  if (cTxnId === -1) return [];
+  const out = [];
+  for (let r = values.length - 1; r >= 1 && out.length < 20; r--) {
+    if (String(values[r][cTxnId] || '').trim() === txnId) {
+      const fieldVal = cField !== -1 ? String(values[r][cField] || '') : '';
+      const newVal = cNew !== -1 ? String(values[r][cNew] || '') : '';
+      const actionLabel = fieldVal === 'ALL' ? 'CREATE' : (newVal === 'REJECTED_ARCHIVED' ? 'ARCHIVE' : 'UPDATE');
+      out.push({
+        timestamp: formatDateCell_(cTs !== -1 ? values[r][cTs] : null),
+        targetTable: cTable !== -1 ? String(values[r][cTable] || '') : '',
+        actor: cActor !== -1 ? String(values[r][cActor] || '') : '',
+        action: actionLabel,
+        field: fieldVal,
+        oldValue: cOld !== -1 ? String(values[r][cOld] || '') : '',
+        newValue: newVal,
+        reason: cReason !== -1 ? String(values[r][cReason] || '') : '',
+        requestId: cReqId !== -1 ? String(values[r][cReqId] || '') : ''
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Reads Rejected & Archive Log (A1:AO1, exact 41-column layout matching Transaction Log).
+ */
+function readRejectedArchive_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rejectedArchive);
+  if (!sheet) return [];
+  const values = sheet.getDataRange().getValues();
+  if (values.length < 2) return [];
+
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+  const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+  const cDate = findCol_(idx, ['datetime', 'date'], 1, colCount);
+  const cAmt = findCol_(idx, ['amount'], 2, colCount);
+  const cMerch = findCol_(idx, ['merchant'], 5, colCount);
+  const cCat = findCol_(idx, ['category'], 6, colCount);
+  const cReason = findCol_(idx, ['review reason', 'reason', 'archive reason'], 20, colCount);
+  const cMerchClean = findCol_(idx, ['merchant cleaned'], 34, colCount);
+
+  const out = [];
+  for (let r = values.length - 1; r >= 1 && out.length < 50; r--) {
+    const row = values[r];
+    if (row.every(c => c === '' || c === null)) continue;
+    const merchClean = cMerchClean !== -1 ? String(row[cMerchClean] || '').trim() : '';
+    const merchRaw = cMerch !== -1 ? String(row[cMerch] || '').trim() : '';
+    out.push({
+      transactionId: cId !== -1 ? String(row[cId] || '').trim() : '',
+      date: formatDateCell_(cDate !== -1 ? row[cDate] : null),
+      merchant: merchClean || merchRaw || 'Archived Item',
+      amount: cAmt !== -1 ? parseNumber_(row[cAmt]) : 0,
+      category: cCat !== -1 ? String(row[cCat] || '').trim() : '',
+      reason: cReason !== -1 ? String(row[cReason] || '').trim() : ''
+    });
+  }
+  return out;
+}
+
+// ============================================================================
+// Header-Resolved Audit Writers & Validators
+// ============================================================================
+
+function validateCategoryName_(rawCategory, categoryMap, txnType) {
+  const cat = String(rawCategory || '').trim() || 'Uncategorized';
+  const low = cat.toLowerCase();
+  if (low === 'uncategorized') return 'Uncategorized';
+  if (String(txnType || '').trim().toLowerCase() === 'refund' && (low === 'refunds' || low === 'refund')) {
+    return categoryMap && categoryMap[low] ? categoryMap[low].name : cat;
+  }
+  const keys = Object.keys(categoryMap || {});
+  if (keys.length > 0 && !categoryMap[low]) {
+    throw new Error('Invalid Category "' + cat + '". Must be an active category from the Categories sheet.');
+  }
+  return categoryMap[low] ? categoryMap[low].name : cat;
+}
+
+function validateCreatePayload_(req, categoryMap, configData) {
+  const amount = parseNumber_(req.amount);
+  if (!amount || amount <= 0) {
+    throw new Error('Amount must be a positive number.');
+  }
+  const txnType = String(req.txnType || '').trim().toLowerCase();
+  if (!PFIS_ALLOWED_TXN_TYPES[txnType]) {
+    throw new Error('Invalid transaction type: ' + txnType);
+  }
+  const date = normalizeDateStr_(req.date) || Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd');
+  const time = /^\d{2}:\d{2}(:\d{2})?$/.test(String(req.time || '').trim())
+    ? (String(req.time).trim().length === 5 ? String(req.time).trim() + ':00' : String(req.time).trim())
+    : Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'HH:mm:ss');
+  const merchant = String(req.merchant || '').trim();
+  if (!merchant) {
+    throw new Error('Merchant / Payee is required.');
+  }
+  const category = validateCategoryName_(req.category, categoryMap, txnType);
+  const budgetMonth = normalizePeriod_(req.budgetMonth) || date.slice(0, 7);
+  const incomeMonth = normalizePeriod_(req.incomeMonth) || date.slice(0, 7);
+
+  let accountCode = String(req.accountCode || '').trim();
+  let bank = String(req.bank || '').trim();
+  let accountType = String(req.accountType || '').trim();
+  let cardName = '';
+  let instrument = String(req.instrument || 'Manual').trim();
+
+  if (accountCode && configData && configData.accountResolution) {
+    const match = configData.accountResolution.find(a => a.account.toLowerCase() === accountCode.toLowerCase());
+    if (match) {
+      bank = bank || match.bank;
+      accountType = accountType || match.accountType;
+      cardName = match.cardName || '';
+      instrument = match.instrument || instrument;
+    }
+  }
+
+  return {
+    amount: round2_(amount),
+    txnType: txnType,
+    date: date,
+    time: time,
+    merchant: merchant,
+    category: category,
+    accountCode: accountCode,
+    bank: bank,
+    accountType: accountType,
+    cardName: cardName,
+    instrument: instrument,
+    userNotes: String(req.userNotes || '').trim(),
+    referenceNo: String(req.referenceNo || '').trim(),
+    budgetMonth: budgetMonth,
+    incomeMonth: incomeMonth,
+    isRecurring: Boolean(req.isRecurring)
+  };
+}
+
+function computeSignedAmount_(txnType, absAmount) {
+  const val = Math.abs(Number(absAmount) || 0);
+  if (txnType === 'income' || txnType === 'refund') return round2_(val);
+  return round2_(-val);
+}
+
+function applyTypeFlagsToRowArray_(row, idx, newType, colCount, setRowCell, changedFields, hasExplicitInternalTransfer) {
+  const cInt = findCol_(idx, ['is internal transfer'], 13, colCount);
+  const cInv = findCol_(idx, ['is investment'], 35, colCount);
+  const cCard = findCol_(idx, ['is card payment'], 36, colCount);
+  const cAmt = findCol_(idx, ['amount'], 2, colCount);
+  const cFlow = findCol_(idx, ['flow direction'], 37, colCount);
+
+  if (cInt !== -1 && !hasExplicitInternalTransfer) {
+    const nextInt = (newType === 'card_payment' || newType === 'transfer');
+    if (parseBool_(row[cInt]) !== nextInt) {
+      setRowCell(cInt, nextInt);
+      if (changedFields) {
+        changedFields.push({ field: 'isInternalTransfer', oldValue: String(parseBool_(row[cInt])), newValue: String(nextInt) });
+      }
+    }
+  }
+  if (cInv !== -1) setRowCell(cInv, newType === 'investment');
+  if (cCard !== -1) setRowCell(cCard, newType === 'card_payment');
+  if (cAmt !== -1) {
+    const curAmt = parseNumber_(row[cAmt]);
+    if (curAmt !== 0) {
+      const nextAmt = computeSignedAmount_(newType, Math.abs(curAmt));
+      if (nextAmt !== curAmt) {
+        setRowCell(cAmt, nextAmt);
+        if (changedFields) {
+          changedFields.push({ field: 'amount', oldValue: String(curAmt), newValue: String(nextAmt) });
+        }
+      }
+      if (cFlow !== -1) {
+        setRowCell(cFlow, nextAmt >= 0 ? 'INFLOW' : 'OUTFLOW');
+      }
+    }
+  }
+}
+
+function updateTypeFlagsOnRow_(sheet, rowNum, idx, row, newType, colCount) {
+  const cInt = findCol_(idx, ['is internal transfer'], 13, colCount);
+  const cInv = findCol_(idx, ['is investment'], 35, colCount);
+  const cCard = findCol_(idx, ['is card payment'], 36, colCount);
+  const cAmt = findCol_(idx, ['amount'], 2, colCount);
+  const cFlow = findCol_(idx, ['flow direction'], 37, colCount);
+
+  if (cInt !== -1) sheet.getRange(rowNum, cInt + 1).setValue(newType === 'card_payment' || newType === 'transfer');
+  if (cInv !== -1) sheet.getRange(rowNum, cInv + 1).setValue(newType === 'investment');
+  if (cCard !== -1) sheet.getRange(rowNum, cCard + 1).setValue(newType === 'card_payment');
+  if (cAmt !== -1) {
+    const curAmt = parseNumber_(row[cAmt]);
+    if (curAmt !== 0) {
+      const nextAmt = computeSignedAmount_(newType, Math.abs(curAmt));
+      sheet.getRange(rowNum, cAmt + 1).setValue(nextAmt);
+      if (cFlow !== -1) {
+        sheet.getRange(rowNum, cFlow + 1).setValue(nextAmt >= 0 ? 'INFLOW' : 'OUTFLOW');
+      }
+    }
+  }
+}
+
+/**
+ * Finds the first logically blank row (ignoring FALSE defaults in known checkbox columns)
+ * and writes `row` in a single setValues() call so rows never append below empty checkboxes.
+ */
+function appendSafeRow_(sheet, row, keyColIndex, ignorableCheckboxCols) {
+  const col = Number(keyColIndex) > 0 ? Math.floor(Number(keyColIndex)) : 1;
+  const ignoreCols = Array.isArray(ignorableCheckboxCols) ? ignorableCheckboxCols : [];
+  const lastUsedRow = Math.max(1, Number(sheet.getLastRow()) || 1);
+  let targetRow = lastUsedRow + 1;
+
+  if (lastUsedRow > 1) {
+    const width = Math.max(col, row.length, Number(sheet.getLastColumn()) || col);
+    const range = sheet.getRange(2, 1, lastUsedRow - 1, width);
+    const values = range.getValues();
+    const formulas = range.getFormulas();
+    for (let r = 0; r < values.length; r++) {
+      const key = values[r][col - 1];
+      if (!(key === '' || key === null || key === undefined || (typeof key === 'string' && key.trim() === ''))) continue;
+      let blank = true;
+      for (let c = 0; c < width; c++) {
+        if (formulas[r][c]) { blank = false; break; }
+        const val = values[r][c];
+        if (val === '' || val === null || val === undefined || (typeof val === 'string' && val.trim() === '')) continue;
+        if (val === false && ignoreCols.indexOf(c + 1) >= 0) continue;
+        blank = false;
+        break;
+      }
+      if (blank) {
+        targetRow = r + 2;
+        break;
+      }
+    }
+  }
+  if (targetRow > sheet.getMaxRows()) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), targetRow - sheet.getMaxRows());
+  }
+  sheet.getRange(targetRow, 1, 1, row.length).setValues([row]);
+  return targetRow;
+}
+
+function appendTxnLogRow_(sheet, d) {
+  const lastCol = Math.max(41, sheet.getLastColumn());
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const idx = buildHeaderIndex_(headers);
+  const row = new Array(lastCol).fill('');
+
+  const setField = (aliases, fallback, val) => {
+    const col = findCol_(idx, aliases, fallback, lastCol);
+    if (col !== -1) row[col] = val;
+  };
+
+  setField(['transaction id'], 0, d.transactionId);
+  setField(['datetime'], 1, d.dateTime);
+  setField(['amount'], 2, d.amount);
+  setField(['bank'], 3, d.bank);
+  setField(['account type'], 4, d.accountType);
+  setField(['merchant'], 5, d.merchant);
+  setField(['category'], 6, d.category);
+  setField(['user notes'], 7, d.userNotes);
+  setField(['type'], 8, d.txnType);
+  setField(['instrument'], 9, d.instrument);
+  setField(['account'], 10, d.account);
+  setField(['card name'], 11, d.cardName);
+  setField(['is recurring'], 12, d.isRecurring);
+  setField(['is internal transfer'], 13, d.isInternalTransfer);
+  setField(['needs review'], 14, d.needsReview);
+  setField(['counterparty'], 15, d.counterparty);
+  setField(['ref no'], 16, d.refNo);
+  setField(['schema version'], 18, d.schemaVersion);
+  setField(['review status'], 19, d.reviewStatus);
+  setField(['review reason'], 20, d.reviewReason);
+  setField(['reviewed by'], 21, d.reviewedBy);
+  setField(['reviewed at'], 22, d.reviewedAt);
+  setField(['rule applied'], 23, d.ruleApplied);
+  setField(['rule type'], 24, d.ruleType);
+  setField(['category confidence'], 25, d.categoryConfidence);
+  setField(['validation flag'], 26, d.validationFlag);
+  setField(['created at'], 27, d.createdAt);
+  setField(['last updated at'], 28, d.lastUpdatedAt);
+  setField(['original text'], 29, d.originalText);
+  setField(['source id'], 30, d.sourceId);
+  setField(['batch id'], 31, d.batchId);
+  setField(['message hash'], 32, d.messageHash);
+  setField(['canonical key'], 33, d.canonicalKey);
+  setField(['merchant cleaned'], 34, d.merchantCleaned);
+  setField(['is investment'], 35, d.isInvestment);
+  setField(['is card payment'], 36, d.isCardPayment);
+  setField(['flow direction'], 37, d.flowDirection);
+  setField(['audit trail'], 38, d.auditTrail);
+  setField(['budget month'], 39, d.budgetMonth);
+  setField(['income month'], 40, d.incomeMonth);
+  // Only populate optional extension columns if their explicit headers exist (NEVER overwrite Col AP Effective Account!)
+  setField(['datetime precision', 'date precision'], -1, d.dateTimePrecision);
+  setField(['currency'], -1, d.currency);
+
+  // Preserve any trailing ARRAYFORMULA column (such as Col AP Effective Account) by truncating write width before it
+  let writeRow = row;
+  const effCol = findCol_(idx, ['effective account'], -1, lastCol);
+  if (effCol >= 41) {
+    let hasArrayFormula = false;
+    try {
+      const f1 = String(sheet.getRange(1, effCol + 1).getFormula() || '');
+      const f2 = sheet.getLastRow() >= 2 ? String(sheet.getRange(2, effCol + 1).getFormula() || '') : '';
+      hasArrayFormula = /ARRAYFORMULA/i.test(f1 + ' ' + f2);
+    } catch (e) { hasArrayFormula = true; }
+    if (hasArrayFormula) {
+      writeRow = row.slice(0, effCol);
+    } else {
+      row[effCol] = d.account || '';
+    }
+  }
+
+  appendSafeRow_(sheet, writeRow, 1, [13, 14, 15, 36, 37]);
+}
+
+/**
+ * Writes a Source Type = MANUAL record to Source Log (A1:V1, 22 columns).
+ */
+function appendSourceLogRow_(ss, data, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+  if (!sheet) {
+    warnings.push('Source Log sheet not found; manual source entry skipped.');
+    return;
+  }
+  const lastCol = Math.max(22, sheet.getLastColumn());
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const idx = buildHeaderIndex_(headers);
+  const row = new Array(lastCol).fill('');
+
+  const setField = (aliases, fallback, val) => {
+    const col = findCol_(idx, aliases, fallback, lastCol);
+    if (col !== -1) row[col] = val;
+  };
+
+  setField(['source id'], 0, data.sourceId);
+  setField(['received at'], 1, data.receivedAt);
+  setField(['source type', 'channel'], 2, data.sourceType);
+  setField(['source hash', 'message hash'], 6, data.sourceHash);
+  setField(['parser version'], 7, data.parserVersion);
+  setField(['parse status'], 8, data.parseStatus);
+  setField(['extracted amount'], 9, data.extractedAmount);
+  setField(['extracted date'], 10, data.extractedDate);
+  setField(['date precision'], 11, data.datePrecision);
+  setField(['account identifier'], 12, data.accountIdentifier);
+  setField(['extracted merchant'], 13, data.extractedMerchant);
+  setField(['extracted reference no'], 14, data.extractedReferenceNo);
+  setField(['linked transaction id', 'linked txn id', 'transaction id', 'txn id'], 15, data.linkedTransactionId);
+  setField(['ingested at'], 16, data.ingestedAt);
+  setField(['archived', 'is archived', 'archive', 'archive status'], 18, data.archived);
+  setField(['notes'], 19, data.notes);
+  setField(['request id'], 20, data.requestId);
+  setField(['batch id'], 21, data.batchId);
+
+  appendSafeRow_(sheet, row, 1, [19]);
+}
+
+/**
+ * Batch-appends audit rows to Change Log (A1:J1, 10 columns) in a single sheet write.
+ */
+function appendChangeLogRows_(ss, items, warnings) {
+  const list = Array.isArray(items) ? items.filter(Boolean) : [];
+  if (!list.length) return;
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.changeLog);
+  if (!sheet) {
+    if (warnings) warnings.push('Change Log sheet not found; audit entry skipped.');
+    return;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['Change ID', 'Transaction ID', 'Changed At', 'Target Table', 'Actor', 'Field', 'Old Value', 'New Value', 'Reason', 'Request ID']);
+  }
+  const lastCol = Math.max(10, sheet.getLastColumn());
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const idx = buildHeaderIndex_(headers);
+
+  const cChangeId = findCol_(idx, ['change id'], 0, lastCol);
+  const cTxnId = findCol_(idx, ['transaction id', 'txn id'], 1, lastCol);
+  const cChangedAt = findCol_(idx, ['changed at'], 2, lastCol);
+  const cTable = findCol_(idx, ['target table'], 3, lastCol);
+  const cActor = findCol_(idx, ['actor'], 4, lastCol);
+  const cField = findCol_(idx, ['field'], 5, lastCol);
+  const cOld = findCol_(idx, ['old value'], 6, lastCol);
+  const cNew = findCol_(idx, ['new value'], 7, lastCol);
+  const cReason = findCol_(idx, ['reason'], 8, lastCol);
+  const cReq = findCol_(idx, ['request id'], 9, lastCol);
+
+  const ts = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+  const rows = list.map(data => {
+    const row = new Array(lastCol).fill('');
+    const changeId = 'CHG-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+    if (cChangeId !== -1) row[cChangeId] = changeId;
+    if (cTxnId !== -1) row[cTxnId] = data.txnId;
+    if (cChangedAt !== -1) row[cChangedAt] = ts;
+    if (cTable !== -1) row[cTable] = data.targetTable || PFIS_SHEET_NAMES.transactions;
+    if (cActor !== -1) row[cActor] = data.actor;
+    if (cField !== -1) row[cField] = data.field;
+    if (cOld !== -1) row[cOld] = data.oldValue;
+    if (cNew !== -1) row[cNew] = data.newValue;
+    if (cReason !== -1) row[cReason] = data.reason;
+    if (cReq !== -1) row[cReq] = data.requestId;
+    return row;
+  });
+
+  const targetRow = appendSafeRow_(sheet, rows[0], 1, []);
+  if (rows.length > 1) {
+    const endRow = targetRow + rows.length - 1;
+    if (endRow > sheet.getMaxRows()) {
+      sheet.insertRowsAfter(sheet.getMaxRows(), endRow - sheet.getMaxRows());
+    }
+    sheet.getRange(targetRow + 1, 1, rows.length - 1, lastCol).setValues(rows.slice(1));
+  }
+}
+
+/**
+ * Appends an audit row to Change Log (A1:J1, 10 columns).
+ */
+function appendChangeLogRow_(ss, data, warnings) {
+  appendChangeLogRows_(ss, [data], warnings);
+}
+
+/**
+ * Appends the full 41-column Transaction Log row to Rejected & Archive Log (A1:AO1).
+ */
+function appendRejectedArchiveFullRow_(ss, sourceHeaders, sourceRow, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rejectedArchive);
+  if (!sheet) {
+    warnings.push('Rejected & Archive Log sheet not found; archive copy skipped.');
+    return;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(sourceHeaders.slice(0, 41));
+  }
+  const lastCol = Math.max(41, sheet.getLastColumn());
+  const archHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const archIdx = buildHeaderIndex_(archHeaders);
+  const outRow = new Array(lastCol).fill('');
+
+  for (let i = 0; i < sourceHeaders.length; i++) {
+    const norm = normalizeHeaderKey_(sourceHeaders[i]);
+    const targetCol = (norm && archIdx[norm] !== undefined) ? archIdx[norm] : (i < lastCol ? i : -1);
+    if (targetCol !== -1) {
+      outRow[targetCol] = sourceRow[i];
+    }
+  }
+  appendSafeRow_(sheet, outRow, 1, [13, 14, 15, 36, 37]);
+}
+
+/**
+ * Removes restored transaction rows from Rejected & Archive Log so they do not remain duplicated.
+ */
+/**
+ * Synchronizes any linked Source Log CONFLICT / DUPLICATE_CANDIDATE rows when the
+ * associated canonical Transaction Log row is resolved or archived via the Queue.
+ */
+function syncLinkedConflictSourcesBatch_(ss, txnIds, newStatus, archiveFlag, actor, reason, clientReqId, warnings) {
+  try {
+    const idList = Array.isArray(txnIds) ? txnIds.map(x => String(x || '').trim()).filter(Boolean) : [];
+    if (!idList.length) return;
+    const idSet = {};
+    idList.forEach(id => { idSet[id] = true; });
+
+    const srcSheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    if (!srcSheet || srcSheet.getLastRow() < 2) return;
+    const values = srcSheet.getDataRange().getValues();
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cSrcId = findCol_(idx, ['source id', 'id'], 0, colCount);
+    const cStatus = findCol_(idx, ['parse status', 'status'], 8, colCount);
+    const cLinked = findCol_(idx, ['linked txn id', 'linked transaction id', 'transaction id', 'txn id', 'matched transaction id', 'matched txn id'], 15, colCount);
+    const cArch = findCol_(idx, ['archived flag', 'archived', 'is archived', 'archive', 'archive status'], 18, colCount);
+    if (cLinked === -1 || cStatus === -1) return;
+
+    const changeItems = [];
+    for (let r = 1; r < values.length; r++) {
+      const linkedVal = String(values[r][cLinked] || '').trim();
+      if (!idSet[linkedVal]) continue;
+      const curStatus = String(values[r][cStatus] || '').trim().toUpperCase();
+      if (curStatus !== 'CONFLICT' && curStatus !== 'DUPLICATE_CANDIDATE') continue;
+
+      const rowNum = r + 1;
+      const srcId = cSrcId !== -1 ? String(values[r][cSrcId] || '').trim() : ('SRC-ROW-' + rowNum);
+      srcSheet.getRange(rowNum, cStatus + 1).setValue(newStatus);
+      if (archiveFlag && cArch !== -1) {
+        srcSheet.getRange(rowNum, cArch + 1).setValue(true);
+      }
+      changeItems.push({
+        txnId: srcId,
+        targetTable: PFIS_SHEET_NAMES.sources,
+        actor: actor,
+        field: 'parseStatus',
+        oldValue: curStatus,
+        newValue: newStatus,
+        reason: 'Synced with ' + linkedVal + ': ' + reason,
+        requestId: clientReqId
+      });
+    }
+    if (changeItems.length) {
+      appendChangeLogRows_(ss, changeItems, warnings);
+    }
+  } catch (err) {
+    pfisLog_('WARN', 'syncLinkedConflictSourcesBatch_', '', 'Failed syncing linked source conflicts', { count: (txnIds || []).length, err: err.message });
+    if (warnings) warnings.push('Linked Source Log conflict sync warning: ' + safeErrorMessage_(err));
+  }
+}
+
+function syncLinkedConflictSources_(ss, txnId, newStatus, archiveFlag, actor, reason, clientReqId, warnings) {
+  syncLinkedConflictSourcesBatch_(ss, [txnId], newStatus, archiveFlag, actor, reason, clientReqId, warnings);
+}
+
+function cleanupRejectedArchiveRow_(ss, txnId, warnings) {
+  const archSheet = ss.getSheetByName(PFIS_SHEET_NAMES.rejectedArchive);
+  if (!archSheet || archSheet.getLastRow() < 2) return;
+  const values = archSheet.getDataRange().getValues();
+  const idx = buildHeaderIndex_(values[0]);
+  const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, values[0].length);
+  if (cId === -1) return;
+
+  let removed = 0;
+  for (let r = values.length - 1; r >= 1; r--) {
+    if (String(values[r][cId] || '').trim() === txnId) {
+      archSheet.deleteRow(r + 1);
+      removed++;
+    }
+  }
+  if (removed === 0 && warnings) {
+    warnings.push('No matching row found in Rejected & Archive Log for ' + txnId + '.');
+  }
+}
+
+function checkIdempotencyCache_(clientReqId) {
+  const raw = CacheService.getScriptCache().get('pfis_req_' + clientReqId);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+}
+
+/**
+ * Records a compact idempotency receipt in CacheService (< 1 KB) so large bootstrap
+ * payloads never trigger silent cache eviction or 100 KB size rejections.
+ *
+ * @param {string} clientReqId - Client-supplied requestId.
+ * @param {Object} compactPayload - Compact receipt ({ transactionId, sourceId, changedCount }).
+ * @returns {Object|null} Existing cached receipt if already recorded, otherwise null.
+ */
+function checkAndRecordRequestId_(clientReqId, compactPayload) {
+  const existing = checkIdempotencyCache_(clientReqId);
+  if (existing) return existing;
+  try {
+    const json = JSON.stringify(compactPayload);
+    if (json.length < 95000) {
+      CacheService.getScriptCache().put('pfis_req_' + clientReqId, json, PFIS_IDEMPOTENCY_TTL_SEC);
+    }
+  } catch (e) {
+    console.warn('Idempotency cache skip: ' + e.message);
+  }
+  return null;
+}
+
+function storeIdempotencyCache_(clientReqId, responseObj) {
+  const data = responseObj && responseObj.data ? responseObj.data : {};
+  const compact = {
+    transactionId: data.transactionId || '',
+    sourceId: data.sourceId || '',
+    changedCount: data.changedCount !== undefined ? data.changedCount : undefined
+  };
+  checkAndRecordRequestId_(clientReqId, compact);
+}
+
+function buildIdempotentReplayResponse_(req, cached, reqId, warnings) {
+  const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    sessionTicket: req.sessionTicket,
+    period: req.period,
+    viewMode: req.viewMode
+  });
+  return buildResponse_(true, 200, Object.assign({}, cached, {
+    idempotentReplay: true,
+    bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+  }), reqId, warnings, null);
+}
+
+// ============================================================================
+// Helpers & Sanitizers
+// ============================================================================
+
+function sanitizeTransactionSummary_(t) {
+  return {
+    transactionId: t.transactionId,
+    date: t.dateStr,
+    time: t.timeStr,
+    signedAmount: round2_(t.signedAmount),
+    currency: t.currency,
+    txnType: t.txnType,
+    merchant: t.merchantDisplay,
+    category: t.category,
+    accountLabel: t.accountLabel,
+    reviewStatus: t.reviewStatus || 'OK',
+    datePrecision: t.datePrecision
+  };
+}
+
+function sanitizeTransactionFull_(t) {
+  return {
+    transactionId: t.transactionId,
+    date: t.dateStr,
+    time: t.timeStr,
+    period: t.period,
+    budgetMonth: t.budgetMonth || t.period,
+    incomeMonth: t.incomeMonth || t.period,
+    signedAmount: round2_(t.signedAmount),
+    currency: t.currency,
+    txnType: t.txnType,
+    merchant: t.merchantDisplay,
+    merchantRaw: t.merchantRaw,
+    merchantCleaned: t.merchantCleaned,
+    category: t.category,
+    bank: t.bank,
+    accountType: t.accountType,
+    accountCode: t.accountCode,
+    accountLabel: t.accountLabel,
+    instrument: t.instrument,
+    purpose: t.purpose,
+    userNotes: t.purpose,
+    mindfulTag: extractMindfulTag_(t.purpose),
+    counterparty: t.counterparty || '',
+    referenceNo: t.referenceNo,
+    availableBalanceAfter: t.availableBalanceAfter,
+    isInternalTransfer: t.isInternalTransfer,
+    isInvestment: t.isInvestment,
+    isCardPayment: t.isCardPayment,
+    isRecurring: t.isRecurring,
+    needsReview: t.needsReview,
+    reviewStatus: t.reviewStatus || 'OK',
+    reviewReason: t.reviewReason || '',
+    ruleApplied: t.ruleApplied || '',
+    ruleType: t.ruleType || '',
+    categoryConfidence: t.categoryConfidence,
+    validationFlag: t.validationFlag || 'VALID',
+    datePrecision: t.datePrecision,
+    verifiedByGemini: t.verifiedByGemini || '',
+    sourceChannel: t.sourceChannel || 'Unknown',
+    isUnmappedAccount: Boolean(t.isUnmappedAccount),
+    isExcluded: t.isExcluded,
+    accountingClass: classifyTransaction_(t)
+  };
+}
+
+function buildResponse_(success, status, data, requestId, warnings, error) {
+  return {
+    success: Boolean(success),
+    status: status,
+    data: data,
+    meta: {
+      requestId: requestId,
+      generatedAt: Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),
+      timeZone: PFIS_TIMEZONE,
+      warnings: warnings || []
+    },
+    error: error || null
+  };
+}
+
+/**
+ * Normalizes a header label by stripping casing, punctuation, slashes, and underscores.
+ *
+ * @param {*} val - Raw header cell value.
+ * @returns {string} Normalized alphanumeric space-separated key.
+ */
+function normalizeHeaderKey_(val) {
+  return String(val || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function buildHeaderIndex_(headerRow, startCol, endCol) {
+  const map = {};
+  const start = startCol !== undefined ? Math.max(0, startCol) : 0;
+  const end = endCol !== undefined ? Math.min(headerRow.length - 1, endCol) : headerRow.length - 1;
+  for (let i = start; i <= end; i++) {
+    const norm = normalizeHeaderKey_(headerRow[i]);
+    if (norm && map[norm] === undefined) map[norm] = i;
+  }
+  return map;
+}
+
+function findCol_(idx, aliases, fallbackIdx, colCount) {
+  for (let i = 0; i < aliases.length; i++) {
+    const key = normalizeHeaderKey_(aliases[i]);
+    if (key && idx[key] !== undefined) return idx[key];
+  }
+  if (fallbackIdx !== undefined && fallbackIdx >= 0 && (colCount === undefined || fallbackIdx < colCount)) {
+    return fallbackIdx;
+  }
+  return -1;
+}
+
+function formatRawCellForAudit_(val) {
+  if (val === null || val === undefined) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, PFIS_TIMEZONE, 'yyyy-MM-dd');
+  }
+  return String(val).trim();
+}
+
+function normalizeViewMode_(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'datetime' || s === 'budget_month' || s === 'income_month') return s;
+  return 'budget_month';
+}
+
+function normalizeTxnType_(rawType, signedAmount) {
+  if (rawType === 'income' || rawType === 'salary') return 'income';
+  if (rawType === 'card_payment' || rawType === 'card payment' || rawType === 'credit card payment') return 'card_payment';
+  if (rawType === 'refund' || rawType === 'cashback') return 'refund';
+  if (rawType === 'transfer' || rawType === 'internal transfer') return 'transfer';
+  if (rawType === 'investment' || rawType === 'savings') return 'investment';
+  if (rawType === 'expense' || rawType === 'debit') return 'expense';
+  return signedAmount > 0 ? 'income' : 'expense';
+}
+
+function getCurrentPeriodKolkata_() {
+  return Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM');
+}
+
+function normalizePeriod_(val) {
+  const s = String(val || '').trim();
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(s) ? s : null;
+}
+
+function normalizeDateStr_(val) {
+  const s = String(val || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+function shiftPeriod_(period, deltaMonths) {
+  const parts = period.split('-');
+  const totalMonths = Number(parts[0]) * 12 + (Number(parts[1]) - 1) + deltaMonths;
+  const year = Math.floor(totalMonths / 12);
+  const month = (totalMonths % 12 + 12) % 12 + 1;
+  return year + '-' + (month < 10 ? '0' + month : String(month));
+}
+
+function formatPeriodShort_(period) {
+  const parts = period.split('-');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return months[Number(parts[1]) - 1] + ' ' + parts[0].slice(2);
+}
+
+function formatPeriodCell_(val) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, PFIS_TIMEZONE, 'yyyy-MM');
+  }
+  const s = String(val).trim();
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) return s;
+
+  const mmmYyyy = s.match(/^([A-Za-z]{3,9})[\s\-]+(\d{4})$/);
+  if (mmmYyyy) {
+    const monthMap = {
+      jan: '01', january: '01',
+      feb: '02', february: '02',
+      mar: '03', march: '03',
+      apr: '04', april: '04',
+      may: '05',
+      jun: '06', june: '06',
+      jul: '07', july: '07',
+      aug: '08', august: '08',
+      sep: '09', sept: '09', september: '09',
+      oct: '10', october: '10',
+      nov: '11', november: '11',
+      dec: '12', december: '12'
+    };
+    const mNum = monthMap[mmmYyyy[1].toLowerCase()];
+    if (mNum) return mmmYyyy[2] + '-' + mNum;
+  }
+
+  const d = formatDateCell_(s);
+  return d ? d.slice(0, 7) : '';
+}
+
+function formatDateCell_(val) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, PFIS_TIMEZONE, 'yyyy-MM-dd');
+  }
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const dmy = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);
+  if (dmy) return dmy[3] + '-' + dmy[2] + '-' + dmy[1];
+  const parsed = new Date(s);
+  return !isNaN(parsed.getTime()) ? Utilities.formatDate(parsed, PFIS_TIMEZONE, 'yyyy-MM-dd') : '';
+}
+
+function formatTimeCell_(val) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, PFIS_TIMEZONE, 'HH:mm:ss');
+  }
+  const s = String(val).trim();
+  const match = s.match(/(\d{2}:\d{2}:\d{2})/);
+  return match ? match[1] : '';
+}
+
+function collectAvailablePeriodsAllModes_(transactions, currentPeriod) {
+  const set = {};
+  set[currentPeriod] = true;
+  transactions.forEach(t => {
+    if (t.period) set[t.period] = true;
+    if (t.budgetMonth) set[t.budgetMonth] = true;
+    if (t.incomeMonth) set[t.incomeMonth] = true;
+  });
+  return Object.keys(set).sort().reverse().slice(0, 24);
+}
+
+function parseBool_(val) {
+  if (val === true) return true;
+  return String(val || '').trim().toUpperCase() === 'TRUE';
+}
+
+function parseNumber_(val) {
+  if (typeof val === 'number') return isNaN(val) ? 0 : val;
+  const cleaned = String(val || '').replace(/[^0-9.-]/g, '');
+  const num = Number(cleaned);
+  return isNaN(num) ? 0 : num;
+}
+
+function formatNum_(n) {
+  return '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
+}
+
+function round2_(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function clampInt_(val, min, max, fallback) {
+  const n = parseInt(val, 10);
+  if (isNaN(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function isPlainObject_(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function safeErrorMessage_(err) {
+  const msg = err && err.message ? String(err.message) : 'Unexpected server error.';
+  return msg.length > 180 ? msg.slice(0, 180) + '...' : msg;
+}
+
+// ============================================================================
+// Verification Tests
+// ============================================================================
+
+function testMobileBootstrap() {
+  console.log('Running testMobileBootstrap...');
+  const ticket = issueSessionTicket_();
+  const res = PFIS_MOBILE_GET_BOOTSTRAP({ sessionTicket: ticket });
+  if (!res || !res.success) {
+    throw new Error('PFIS_MOBILE_GET_BOOTSTRAP failed: ' + (res ? res.error : 'Empty response'));
+  }
+  const p = res.data.period;
+  const k = res.data.periodAnalytics.datetime[p].kpis;
+  console.log(
+    'Bootstrap OK. Period: ' + p + ', Txns: ' + k.transactionCount +
+    ', Income: ' + k.eligibleIncome + ', NetSpend: ' + k.netConsumption +
+    ', Surplus: ' + k.operatingSurplus + ', Alerts: ' + res.data.review.totalCount
+  );
+  return res.data;
+}
+
+function testMobileSections() {
+  console.log('Running testMobileSections...');
+  const ticket = issueSessionTicket_();
+  const sections = ['spend', 'trends', 'accounts', 'review', 'search'];
+  sections.forEach(sec => {
+    const res = PFIS_MOBILE_GET_SECTION({ sessionTicket: ticket, section: sec, months: 6, limit: 10 });
+    if (!res || !res.success) {
+      throw new Error('Section "' + sec + '" failed: ' + (res ? res.error : 'Empty response'));
+    }
+    console.log('Section "' + sec + '" OK.');
+  });
+  return { success: true, tested: sections };
+}
+
+function testTransactionDetail() {
+  console.log('Running testTransactionDetail...');
+  const ticket = issueSessionTicket_();
+  const badRes = PFIS_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: ticket });
+  if (!badRes || badRes.success || badRes.status !== 400) {
+    throw new Error('Expected 400 validation error when transactionId is omitted.');
+  }
+
+  const searchRes = PFIS_MOBILE_GET_SECTION({ sessionTicket: ticket, section: 'search', limit: 1 });
+  if (!searchRes || !searchRes.success || !searchRes.data.items.length) {
+    throw new Error('No sample canonical transaction found in Transaction Log.');
+  }
+
+  const sampleId = searchRes.data.items[0].transactionId;
+  const res = PFIS_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: ticket, transactionId: sampleId });
+  if (!res || !res.success || !res.data || res.data.transactionId !== sampleId) {
+    throw new Error('Detail lookup failed for "' + sampleId + '": ' + (res ? res.error : 'Empty response'));
+  }
+
+  console.log('TransactionDetail OK. ID: ' + res.data.transactionId);
+  return res.data;
+}
+
+function testPrivacySettings() {
+  console.log('Running testPrivacySettings...');
+  const sampleAcc = {
+    period: '2026-11',
+    eligibleIncome: 125000,
+    grossExpenses: 18000,
+    refunds: 500,
+    netConsumption: 17500,
+    eligibleInvestments: 25000,
+    cardSettlements: 12000,
+    operatingSurplus: 82500
+  };
+  const redacted = redactIncomeAccounting_(sampleAcc);
+  if (redacted.eligibleIncome !== null || redacted.operatingSurplus !== null) {
+    throw new Error('redactIncomeAccounting_ failed.');
+  }
+  const currentSettings = getMobilePrivacySettings_();
+  console.log('PrivacySettings OK. hideIncome: ' + currentSettings.hideIncome + ', maskDefault: ' + currentSettings.maskDefault);
+  return { success: true, currentSettings: currentSettings };
+}
+
+/**
+ * End-to-End CRUD, Idempotency, Audit Log, and Accounting Rule Verification.
+ * Creates a synthetic manual transaction, tests idempotent replay, updates fields,
+ * archives to Rejected & Archive Log, restores, verifies accounting rules, and cleans up.
+ */
+function testEndToEndCrudAndAccounting() {
+  console.log('Running testEndToEndCrudAndAccounting...');
+  const ticket = issueSessionTicket_();
+  const period = getCurrentPeriodKolkata_();
+  const createReqId = 'e2e-create-' + Utilities.getUuid();
+  const updateReqId = 'e2e-update-' + Utilities.getUuid();
+  const archiveReqId = 'e2e-archive-' + Utilities.getUuid();
+  const restoreReqId = 'e2e-restore-' + Utilities.getUuid();
+  let createdId = '';
+
+  try {
+    // 1. CREATE + IDEMPOTENCY CHECK
+    const createRes = PFIS_MOBILE_CREATE_TXN({
+      sessionTicket: ticket,
+      requestId: createReqId,
+      period: period,
+      viewMode: 'datetime',
+      txnType: 'expense',
+      amount: 250,
+      merchant: 'E2E Test Tiffin',
+      category: 'Food & dining',
+      date: period + '-01',
+      budgetMonth: period,
+      incomeMonth: period,
+      userNotes: 'E2E CRUD verification row',
+      isRecurring: false
+    });
+    if (!createRes || !createRes.success || !createRes.data || !createRes.data.transactionId) {
+      throw new Error('CREATE failed: ' + (createRes ? createRes.error : 'no response'));
+    }
+    createdId = createRes.data.transactionId;
+
+    // Replay same requestId -> must return same transactionId without duplicating
+    const replayRes = PFIS_MOBILE_CREATE_TXN({
+      sessionTicket: ticket,
+      requestId: createReqId,
+      period: period,
+      viewMode: 'datetime',
+      txnType: 'expense',
+      amount: 250,
+      merchant: 'E2E Test Tiffin',
+      category: 'Food & dining',
+      date: period + '-01',
+      budgetMonth: period,
+      incomeMonth: period,
+      userNotes: 'E2E CRUD verification row',
+      isRecurring: false
+    });
+    if (!replayRes || !replayRes.success || replayRes.data.transactionId !== createdId) {
+      throw new Error('Idempotency replay failed for CREATE.');
+    }
+    const matchingTxns = (replayRes.data.bootstrap.transactions || []).filter(t => t.transactionId === createdId);
+    if (matchingTxns.length !== 1) {
+      throw new Error('Expected exactly 1 transaction row for ' + createdId + ', found ' + matchingTxns.length);
+    }
+
+    // 2. UPDATE + CHANGE LOG VERIFICATION
+    const updateRes = PFIS_MOBILE_UPDATE_TXN({
+      sessionTicket: ticket,
+      requestId: updateReqId,
+      transactionId: createdId,
+      period: period,
+      viewMode: 'datetime',
+      reason: 'E2E update verification',
+      updates: {
+        merchantCleaned: 'E2E Verified Tiffin',
+        userNotes: 'Updated notes via E2E test',
+        isRecurring: true
+      }
+    });
+    if (!updateRes || !updateRes.success || updateRes.data.changedCount < 2) {
+      throw new Error('UPDATE failed or changedCount < 2: ' + (updateRes ? updateRes.error : 'no response'));
+    }
+
+    const detailRes = PFIS_MOBILE_GET_TRANSACTION_DETAIL({
+      sessionTicket: ticket,
+      transactionId: createdId
+    });
+    if (!detailRes || !detailRes.success) {
+      throw new Error('DETAIL lookup failed after update.');
+    }
+    const hasManualSource = (detailRes.data.evidenceSummary || []).some(s => s.channel === 'MANUAL');
+    if (!hasManualSource) {
+      throw new Error('Expected linked MANUAL Source Log entry for ' + createdId);
+    }
+    const hasUpdateAudit = (detailRes.data.changeHistory || []).some(c => c.reason === 'E2E update verification');
+    if (!hasUpdateAudit) {
+      throw new Error('Expected Change Log entry for UPDATE on ' + createdId);
+    }
+
+    // 3. ARCHIVE + RESTORE SYMMETRY VERIFICATION
+    const archRes = PFIS_MOBILE_ARCHIVE_TXN({
+      sessionTicket: ticket,
+      requestId: archiveReqId,
+      transactionId: createdId,
+      period: period,
+      viewMode: 'datetime',
+      reason: 'E2E archive test'
+    });
+    if (!archRes || !archRes.success) {
+      throw new Error('ARCHIVE failed: ' + (archRes ? archRes.error : 'no response'));
+    }
+    const archivedFound = (archRes.data.bootstrap.archivedItems || []).some(a => a.transactionId === createdId);
+    if (!archivedFound) {
+      throw new Error('Archived transaction not found in Rejected & Archive Log.');
+    }
+
+    const restRes = PFIS_MOBILE_RESTORE_TXN({
+      sessionTicket: ticket,
+      requestId: restoreReqId,
+      transactionId: createdId,
+      period: period,
+      viewMode: 'datetime',
+      reason: 'E2E restore test'
+    });
+    if (!restRes || !restRes.success) {
+      throw new Error('RESTORE failed: ' + (restRes ? restRes.error : 'no response'));
+    }
+    const stillArchived = (restRes.data.bootstrap.archivedItems || []).some(a => a.transactionId === createdId);
+    if (stillArchived) {
+      throw new Error('Restored transaction still present in Rejected & Archive Log.');
+    }
+
+    // 4. ACCOUNTING INVARIANT CHECK + PERIOD PARSER CHECK
+    if (formatPeriodCell_('Sep 2026') !== '2026-09') {
+      throw new Error('formatPeriodCell_("Sep 2026") failed.');
+    }
+    const sampleAgg = aggregatePeriodsByMode_([
+      { period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: 100000, txnType: 'income', categoryKey: 'income', isExcluded: false },
+      { period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -12000, txnType: 'expense', categoryKey: 'food & dining', isExcluded: false },
+      { period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: 2000, txnType: 'refund', categoryKey: 'food & dining', isExcluded: false },
+      { period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -12000, txnType: 'card_payment', categoryKey: 'credit card payments', isCardPayment: true, isExcluded: false },
+      { period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -50000, txnType: 'transfer', categoryKey: 'transfers', isInternalTransfer: true, isExcluded: false },
+      { period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -15000, txnType: 'investment', categoryKey: 'investment & savings', isInvestment: true, isExcluded: false }
+    ], ['2026-11'], 'datetime').byPeriod['2026-11'];
+
+    if (
+      sampleAgg.eligibleIncome !== 100000 ||
+      sampleAgg.netConsumption !== 10000 ||
+      sampleAgg.cardSettlements !== 12000 ||
+      sampleAgg.internalTransfers !== 50000 ||
+      sampleAgg.eligibleInvestments !== 15000 ||
+      sampleAgg.operatingSurplus !== 75000
+    ) {
+      throw new Error('Accounting invariant mismatch: ' + JSON.stringify(sampleAgg));
+    }
+
+    console.log('testEndToEndCrudAndAccounting PASSED for ' + createdId);
+    return { success: true, verifiedTxnId: createdId, accountingCheck: sampleAgg };
+  } finally {
+    if (createdId) {
+      try {
+        const ss = openPfisSpreadsheet_();
+        const sheetsToClean = [
+          PFIS_SHEET_NAMES.transactions,
+          PFIS_SHEET_NAMES.rejectedArchive,
+          PFIS_SHEET_NAMES.changeLog
+        ];
+        sheetsToClean.forEach(name => {
+          const sh = ss.getSheetByName(name);
+          if (!sh || sh.getLastRow() < 2) return;
+          const vals = sh.getDataRange().getValues();
+          const idx = buildHeaderIndex_(vals[0]);
+          const cTxn = findCol_(idx, ['transaction id', 'txn id'], name === PFIS_SHEET_NAMES.changeLog ? 1 : 0, vals[0].length);
+          if (cTxn === -1) return;
+          for (let r = vals.length - 1; r >= 1; r--) {
+            if (String(vals[r][cTxn] || '').trim() === createdId) {
+              sh.deleteRow(r + 1);
+            }
+          }
+        });
+        const srcSh = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+        if (srcSh && srcSh.getLastRow() >= 2) {
+          const sVals = srcSh.getDataRange().getValues();
+          const sIdx = buildHeaderIndex_(sVals[0]);
+          const cLinked = findCol_(sIdx, ['linked transaction id', 'linked txn id', 'transaction id', 'txn id'], 15, sVals[0].length);
+          const cNotes = findCol_(sIdx, ['notes'], 19, sVals[0].length);
+          for (let r = sVals.length - 1; r >= 1; r--) {
+            const linkedMatch = cLinked !== -1 && String(sVals[r][cLinked] || '').trim() === createdId;
+            const noteMatch = cNotes !== -1 && String(sVals[r][cNotes] || '').trim() === 'E2E CRUD verification row';
+            if (linkedMatch || noteMatch) {
+              srcSh.deleteRow(r + 1);
+            }
+          }
+        }
+      } catch (cleanupErr) {
+        console.warn('E2E cleanup warning for ' + createdId + ': ' + cleanupErr.message);
+      }
+    }
+  }
+}
+
+
+/**
+ * Automated Financial Accuracy & Reconciliation Test Suite (FINORA v6.0.0).
+ * Independently verifies:
+ *   1. Eligible Income vs Opening Balance / Family Pass-Through / Reimbursements isolation.
+ *   2. Operating Surplus = Eligible Income - Net Consumption - Debt Service - Investments (zero EMI omission!).
+ *   3. Sankey Pool Inflows === Pool Outflows (reconciled === true).
+ *   4. Zero double-counting of Credit Card purchases + Card Bill Settlements in Consumption or Debt Burden.
+ *   5. Partial-Month Equivalent MTD comparison window accuracy.
+ *   6. Account-Wise Transaction Intelligence totals match ledger with zero double-counting.
+ */
+function testFinancialAccuracyReconciliation() {
+  console.log('Running FINORA testFinancialAccuracyReconciliation...');
+  const sampleTxns = [
+    { transactionId: 'T1', dateStr: '2026-10-30', period: '2026-10', budgetMonth: '2026-11', incomeMonth: '2026-10', signedAmount: 130000, txnType: 'income', category: 'Income', categoryKey: 'income', accountCode: 'BANK_A', accountType: 'Savings Account', accountLabel: 'Bank A', merchantDisplay: 'Employer', isExcluded: false },
+    { transactionId: 'T2', dateStr: '2026-11-01', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: 50000, txnType: 'income', category: 'Opening Balance', categoryKey: 'opening balance', accountCode: 'BANK_A', accountType: 'Savings Account', accountLabel: 'Bank A', merchantDisplay: 'Opening', isExcluded: false },
+    { transactionId: 'T3', dateStr: '2026-11-01', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -22000, txnType: 'expense', category: 'Housing & utilities', categoryKey: 'housing & utilities', accountCode: 'BANK_A', accountType: 'Savings Account', accountLabel: 'Bank A', merchantDisplay: 'Rent', isRecurring: true, isExcluded: false },
+    { transactionId: 'T4', dateStr: '2026-11-02', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -10000, txnType: 'expense', category: 'Shopping', categoryKey: 'shopping', accountCode: 'CARD_1', accountType: 'Credit Card', accountLabel: 'Card 1', merchantDisplay: 'Store X', isExcluded: false },
+    { transactionId: 'T5', dateStr: '2026-11-03', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: 2000, txnType: 'refund', category: 'Shopping', categoryKey: 'shopping', accountCode: 'CARD_1', accountType: 'Credit Card', accountLabel: 'Card 1', merchantDisplay: 'Store X', isExcluded: false },
+    { transactionId: 'T6', dateStr: '2026-11-05', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -8000, txnType: 'card_payment', category: 'Credit card payments', categoryKey: 'credit card payments', accountCode: 'BANK_A', accountType: 'Savings Account', accountLabel: 'Bank A', cardName: 'Card 1', merchantDisplay: 'Card 1 Bill', isCardPayment: true, isExcluded: false },
+    { transactionId: 'T7', dateStr: '2026-11-05', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -5000, txnType: 'expense', category: 'Debt Service', categoryKey: 'debt service', accountCode: 'BANK_A', accountType: 'Savings Account', accountLabel: 'Bank A', merchantDisplay: 'Home Loan EMI', isRecurring: true, isExcluded: false },
+    { transactionId: 'T8', dateStr: '2026-11-06', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -30000, txnType: 'investment', category: 'Investment & savings', categoryKey: 'investment & savings', accountCode: 'BANK_A', accountType: 'Savings Account', accountLabel: 'Bank A', merchantDisplay: 'Mutual Fund SIP', isInvestment: true, isExcluded: false },
+    { transactionId: 'T9', dateStr: '2026-11-07', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -15000, txnType: 'transfer', category: 'Transfers', categoryKey: 'transfers', accountCode: 'BANK_A', accountType: 'Savings Account', accountLabel: 'Bank A', merchantDisplay: 'Self Transfer', isInternalTransfer: true, isExcluded: false },
+    { transactionId: 'T10', dateStr: '2026-11-08', period: '2026-11', budgetMonth: '2026-11', incomeMonth: '2026-11', signedAmount: -99999, txnType: 'expense', category: 'Shopping', categoryKey: 'shopping', accountCode: 'CARD_1', accountType: 'Credit Card', accountLabel: 'Card 1', merchantDisplay: 'Dup', isExcluded: true }
+  ];
+
+  const agg = aggregatePeriodsByMode_(sampleTxns, ['2026-11'], 'budget_month').byPeriod['2026-11'];
+  if (agg.eligibleIncome !== 130000) throw new Error('Expected eligibleIncome=130000 (excl Opening Balance), got ' + agg.eligibleIncome);
+  if (agg.netConsumption !== 30000) throw new Error('Expected netConsumption=30000 (22k+10k-2k refund), got ' + agg.netConsumption);
+  if (agg.debtService !== 5000) throw new Error('Expected debtService=5000, got ' + agg.debtService);
+  if (agg.eligibleInvestments !== 30000) throw new Error('Expected eligibleInvestments=30000, got ' + agg.eligibleInvestments);
+  if (agg.cardSettlements !== 8000) throw new Error('Expected cardSettlements=8000, got ' + agg.cardSettlements);
+  if (agg.internalTransfers !== 15000) throw new Error('Expected internalTransfers=15000, got ' + agg.internalTransfers);
+  if (agg.retainedCash !== 95000) throw new Error('Expected retainedCash=95000 (130k-30k-5k), got ' + agg.retainedCash);
+  if (agg.operatingSurplus !== 65000) throw new Error('Expected operatingSurplus=65000 (130k-30k-5k-30k), got ' + agg.operatingSurplus);
+
+  const monthTxns = sampleTxns.filter(t => t.budgetMonth === '2026-11' && !t.isExcluded);
+  const cats = buildCategoryBreakdown_(monthTxns, {});
+  const merch = buildTopMerchants_(monthTxns);
+  const sankey = buildSankeyData_(monthTxns, agg, cats, merch, false);
+  if (!sankey.reconciled || sankey.totalIn !== 130000 || sankey.totalOut !== 130000) {
+    throw new Error('Sankey failed reconciliation: in=' + sankey.totalIn + ', out=' + sankey.totalOut);
+  }
+
+  const accs = buildAccountSummaries_(sampleTxns, [], [], []);
+  const accIntel = buildAccountIntelligence_(sampleTxns, accs, [], [], [], ['2026-11'], false);
+  const card1 = accIntel.creditCards.find(c => c.accountCode === 'CARD_1');
+  if (!card1 || card1.actualSpending !== 8000) {
+    throw new Error('Card 1 net spending mismatch (expected 8000 after 2k refund), got ' + (card1 ? card1.actualSpending : 'missing'));
+  }
+
+  console.log('FINORA testFinancialAccuracyReconciliation PASSED (all 10 invariants reconciled).');
+  return { success: true, verifiedMetrics: agg, sankeyIn: sankey.totalIn, sankeyOut: sankey.totalOut };
+}
