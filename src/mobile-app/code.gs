@@ -1,5 +1,5 @@
 /**
- * Serves FINORA — Money with Meaning · See Beyond Your Money (v1.0.0).
+ * Serves FINORA — See Beyond Your Money (v1.0.0).
  * Enforces owner authorization and issues a per-session ticket for google.script.run calls.
  *
  * Deployment requirement: Execute as "Me" | Who has access "Only myself".
@@ -24,7 +24,7 @@ function doGet(e) {
 
     return template
       .evaluate()
-      .setTitle('FINORA — Money with Meaning')
+      .setTitle('FINORA — See Beyond Your Money')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT)
       .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover');
   } catch (err) {
