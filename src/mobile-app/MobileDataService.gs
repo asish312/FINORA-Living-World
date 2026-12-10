@@ -64,7 +64,10 @@ const PFIS_SHEET_NAMES = {
   rejectedArchive: 'Rejected & Archive Log',
   savingsSweep: 'Savings Sweep Log',
   holidayCalendar: 'Holiday Calendar',
-  pfisContext: 'PFIS_Context'
+  pfisContext: 'PFIS_Context',
+  aiActionQueue: 'AI Action Queue',
+  aiRunLog: 'AI Run Log',
+  investmentHoldings: 'Investment Holdings'
 };
 
 // ============================================================================
@@ -166,6 +169,152 @@ function verifyRequestAuth_(req) {
 // Primary Web App Endpoints (Read & Single-Load Bootstrap)
 // ============================================================================
 
+const PFIS_FAST_CACHE_PREFIX = 'finora_fast_boot_v1_';
+const PFIS_FAST_CACHE_TTL_SEC = 300;
+const PFIS_CACHE_EPOCH_KEY = 'finora_boot_epoch_v1';
+
+function getMobileCacheEpoch_() {
+  try {
+    const val = CacheService.getUserCache().get(PFIS_CACHE_EPOCH_KEY);
+    return val ? String(val) : '0';
+  } catch (e) {
+    return '0';
+  }
+}
+
+function bumpMobileCacheEpoch_() {
+  try {
+    CacheService.getUserCache().put(PFIS_CACHE_EPOCH_KEY, String(Date.now()), 21600);
+  } catch (e) {}
+}
+
+function getSheetTailSignature_(sheet) {
+  if (!sheet) return '0';
+  try {
+    const lr = sheet.getLastRow();
+    if (lr < 1) return '0';
+    const sample = sheet.getRange(lr, 1, 1, Math.min(3, Math.max(1, sheet.getLastColumn()))).getValues()[0];
+    return lr + ':' + sample.map(v => String(v instanceof Date ? v.getTime() : (v || '')).slice(0, 18)).join('|');
+  } catch (e) {
+    return 'err';
+  }
+}
+
+function computeFastBootstrapCacheKey_(ss, period, viewMode, hideIncome) {
+  const txnSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.transactions));
+  const chgSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.changeLog));
+  const cfgLr = (ss.getSheetByName(PFIS_SHEET_NAMES.config) || { getLastRow: () => 0 }).getLastRow();
+  const aqSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue));
+  const raw = [
+    getMobileCacheEpoch_(),
+    period || 'cur',
+    viewMode || 'budget_month',
+    hideIncome ? '1' : '0',
+    txnSig,
+    chgSig,
+    cfgLr,
+    aqSig
+  ].join('~');
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, raw);
+  const hex = bytes.map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('').slice(0, 20);
+  return PFIS_FAST_CACHE_PREFIX + hex;
+}
+
+function readChunkedFastCache_(cacheKey) {
+  try {
+    const cache = CacheService.getUserCache();
+    const countRaw = cache.get(cacheKey + '_n');
+    const count = parseInt(countRaw, 10);
+    if (!count || count < 1 || count > 8) return null;
+    const keys = [];
+    for (let i = 0; i < count; i++) keys.push(cacheKey + '_' + i);
+    const parts = cache.getAll(keys);
+    let json = '';
+    for (let i = 0; i < count; i++) {
+      if (typeof parts[keys[i]] !== 'string') return null;
+      json += parts[keys[i]];
+    }
+    return JSON.parse(json);
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeChunkedFastCache_(cacheKey, dataObj) {
+  try {
+    const json = JSON.stringify(dataObj);
+    const chunkSize = 85000;
+    const count = Math.ceil(json.length / chunkSize);
+    if (!count || count > 8) return false;
+    const batch = {};
+    batch[cacheKey + '_n'] = String(count);
+    for (let i = 0; i < count; i++) {
+      batch[cacheKey + '_' + i] = json.slice(i * chunkSize, (i + 1) * chunkSize);
+    }
+    CacheService.getUserCache().putAll(batch, PFIS_FAST_CACHE_TTL_SEC);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Fast Phase-1 Overview endpoint: returns ONLY the active period & viewMode plus
+ * Overview wealth/forecast/integrity/AI-queue summaries and recent transactions,
+ * backed by sheet-signature-validated CacheService chunks so repeat opens load quickly.
+ *
+ * @param {Object} request - { sessionTicket, period, viewMode }.
+ * @returns {Object} Standard PFIS JSON-safe response envelope.
+ */
+function PFIS_MOBILE_GET_OVERVIEW_FAST(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const viewMode = normalizeViewMode_(req.viewMode);
+    const privacy = getMobilePrivacySettings_();
+    const ss = openPfisSpreadsheet_();
+    const currentPeriod = getCurrentPeriodKolkata_();
+    const requestedPeriod = normalizePeriod_(req.period) || currentPeriod;
+    const cacheKey = computeFastBootstrapCacheKey_(ss, requestedPeriod, viewMode, privacy.hideIncome);
+    const cachedData = readChunkedFastCache_(cacheKey);
+    if (cachedData) {
+      const resp = buildResponse_(true, 200, cachedData, reqId, warnings, null);
+      resp.meta.cacheHit = true;
+      resp.meta.fastOverview = true;
+      return resp;
+    }
+
+    const data = buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, { fastOverviewOnly: true });
+    writeChunkedFastCache_(cacheKey, data);
+    const resp = buildResponse_(true, 200, data, reqId, warnings, null);
+    resp.meta.cacheHit = false;
+    resp.meta.fastOverview = true;
+    return resp;
+  } catch (err) {
+    console.error('PFIS_MOBILE_GET_OVERVIEW_FAST [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
+  }
+}
+
+/**
+ * Optional Apps Script time-driven pre-warmer (e.g. every 10-15 min) so first open hits warm CacheService.
+ */
+function PFIS_MOBILE_PREWARM_CACHE() {
+  const warnings = [];
+  const ss = openPfisSpreadsheet_();
+  const viewMode = 'budget_month';
+  const privacy = getMobilePrivacySettings_();
+  const currentPeriod = getCurrentPeriodKolkata_();
+  const cacheKey = computeFastBootstrapCacheKey_(ss, currentPeriod, viewMode, privacy.hideIncome);
+  if (readChunkedFastCache_(cacheKey)) return { warmed: true, cacheHit: true };
+  const data = buildBootstrapPayload_(ss, {}, viewMode, privacy, currentPeriod, currentPeriod, warnings, { fastOverviewOnly: true });
+  const ok = writeChunkedFastCache_(cacheKey, data);
+  return { warmed: ok, cacheHit: false, period: currentPeriod };
+}
+
 /**
  * Returns the single-load BOOTSTRAP payload containing server-classified transactions,
  * dynamic spreadsheet metadata, and pre-computed analytics across DateTime,
@@ -184,25 +333,38 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
     const viewMode = normalizeViewMode_(req.viewMode);
     const privacy = getMobilePrivacySettings_();
     const ss = openPfisSpreadsheet_();
-    const ctx = loadWorkbookContext_(ss, warnings, true, true);
-
     const currentPeriod = getCurrentPeriodKolkata_();
     const requestedPeriod = normalizePeriod_(req.period) || currentPeriod;
+    const data = buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, { fastOverviewOnly: false });
+    return buildResponse_(true, 200, data, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_GET_BOOTSTRAP [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
+  }
+}
+
+function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, opts) {
+    const fastOnly = Boolean(opts && opts.fastOverviewOnly);
+    const ctx = loadWorkbookContext_(ss, warnings, true, true);
+
     const availablePeriods = collectAvailablePeriodsAllModes_(ctx.transactions, requestedPeriod);
     const period = availablePeriods.indexOf(requestedPeriod) !== -1 ? requestedPeriod : currentPeriod;
 
-    const cardCycles = readCardSettlementCycles_(ss, warnings);
+    const cardCycles = fastOnly ? [] : readCardSettlementCycles_(ss, warnings);
     const cardReconciliation = readCardReconciliation_(ss, warnings);
     const accounts = buildAccountSummaries_(ctx.transactions, ctx.configBaselines, ctx.configAccounts, cardReconciliation);
-    const accountIntelligence = buildAccountIntelligence_(ctx.transactions, accounts, ctx.configAccounts, ctx.configBaselines, cardReconciliation, recentPeriodsAll_(ctx.transactions, period), privacy.hideIncome);
+    const accountIntelligence = fastOnly
+      ? { items: [], alerts: [], summary: {} }
+      : buildAccountIntelligence_(ctx.transactions, accounts, ctx.configAccounts, ctx.configBaselines, cardReconciliation, recentPeriodsAll_(ctx.transactions, period), privacy.hideIncome);
     const reviewSummary = buildReviewCases_(ctx.transactions, ctx.sources, ctx.categoryMap, privacy.hideIncome);
     const savingsSweeps = readSavingsSweeps_(ss, ctx.transactions);
-    const archivedItems = readRejectedArchive_(ss, warnings);
-    const recentAuditEvents = readRecentChangeLogEvents_(ss, 25);
+    const archivedItems = fastOnly ? [] : readRejectedArchive_(ss, warnings);
+    const recentAuditEvents = fastOnly ? [] : readRecentChangeLogEvents_(ss, 25);
 
-    const viewModes = ['datetime', 'budget_month', 'income_month'];
+    const viewModes = fastOnly ? [viewMode] : ['datetime', 'budget_month', 'income_month'];
     const periodAnalytics = {};
     const recentPeriods = availablePeriods.slice(0, 12);
+    const targetPeriods = fastOnly ? [period] : recentPeriods;
 
     const pfisBenchCfg = getPfisBenchmarksConfig_();
     const cashForecast = buildCashFlowForecast_(accounts, ctx.recurringObligations, ctx.transactions, privacy.hideIncome, pfisBenchCfg);
@@ -239,10 +401,12 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
       });
       const allAggPeriods = Object.keys(allAggPeriodsSet);
 
-      trajectoryByMode[mode] = buildLongRunTrajectory_(modeTxns, recentPeriods.slice(0, 6), ctx.categoryMap, privacy.hideIncome);
+      trajectoryByMode[mode] = fastOnly
+        ? { months: [], categoryComparison: [], itemComparison: [] }
+        : buildLongRunTrajectory_(modeTxns, recentPeriods.slice(0, 6), ctx.categoryMap, privacy.hideIncome);
       const agg = aggregatePeriodsByMode_(modeTxns, allAggPeriods, mode);
 
-      recentPeriods.forEach(p => {
+      targetPeriods.forEach(p => {
         const prevP = shiftPeriod_(p, -1);
         const isPartial = p === currentPeriod;
         const kpis = privacy.hideIncome ? redactIncomeAccounting_(agg.byPeriod[p]) : agg.byPeriod[p];
@@ -350,8 +514,21 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
       t.isUnmappedAccount = !t.accountCode || String(t.accountLabel || '').toLowerCase() === 'primary account' || String(t.accountLabel || '').toLowerCase() === 'unspecified account';
     });
 
+    const aiActionItems = safeReadSheet_('AI Action Queue', () => readAiActionQueue_(ss, warnings), [], warnings);
+    const aiRunEntries = safeReadSheet_('AI Run Log', () => readAiRunLog_(ss, warnings), [], warnings);
+    const pendingAiActions = aiActionItems.filter(it => it.isPending);
+    const prevTargetP = shiftPeriod_(period, -1);
+    const pendingAiIdSet = {};
+    pendingAiActions.forEach(it => {
+      if (it && it.transactionId) pendingAiIdSet[it.transactionId] = true;
+    });
     const visibleTxns = ctx.transactions
       .filter(t => !(privacy.hideIncome && t.txnType === 'income'))
+      .filter(t => {
+        if (!fastOnly) return true;
+        const tp = getPeriodForMode_(t, viewMode);
+        return tp === period || tp === prevTargetP || t.needsReview || t.isUnmappedAccount || Boolean(pendingAiIdSet[t.transactionId]);
+      })
       .sort((a, b) => b.sortTs - a.sortTs)
       .map(sanitizeTransactionFull_);
 
@@ -367,9 +544,20 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
       cacheCompanionBootConfig_(companionConfig);
     }
 
-    return buildResponse_(true, 200, {
+    const geminiStats = summarizeGeminiVerification_(ctx.transactions, pendingAiActions.length);
+    const integrityPayload = applyWaterfallToIntegrity_(
+      baseIntegrity,
+      (periodAnalytics[viewMode] && periodAnalytics[viewMode][period]) ? periodAnalytics[viewMode][period].waterfall : null
+    );
+    if (integrityPayload) {
+      integrityPayload.geminiVerification = geminiStats;
+    }
+
+    return {
       period: period,
       viewMode: viewMode,
+      isPartialHistory: fastOnly,
+      totalTxnCount: ctx.transactions.length,
       availablePeriods: availablePeriods,
       recentPeriods: recentPeriods,
       isPartialMonth: period === currentPeriod,
@@ -385,10 +573,14 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
         : null,
       companionConfig: companionConfig,
       companionPreferences: companionPreferences,
-      dataIntegrity: applyWaterfallToIntegrity_(
-        baseIntegrity,
-        (periodAnalytics[viewMode] && periodAnalytics[viewMode][period]) ? periodAnalytics[viewMode][period].waterfall : null
-      ),
+      dataIntegrity: integrityPayload,
+      aiQueue: {
+        items: aiActionItems,
+        pendingCount: pendingAiActions.length,
+        executedCount: aiActionItems.filter(it => it.status === 'EXECUTED').length,
+        latestRun: aiRunEntries.length ? aiRunEntries[0] : null,
+        recentRuns: aiRunEntries
+      },
       accountIntelligence: accountIntelligence,
       accounts: {
         banksAndWallets: accounts.filter(a => a.group !== 'Credit Card'),
@@ -396,18 +588,15 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
         cardCycles: cardCycles,
         cardReconciliation: cardReconciliation,
         savingsSweeps: savingsSweeps,
-        netWorthStoryline: buildNetWorthStoryline_(ctx.transactions, accounts, cashForecast, privacy.hideIncome)
+        investmentHoldings: buildHoldingsPortfolioSummary_(ss, ctx.transactions, warnings),
+        netWorthStoryline: fastOnly ? { points: [], basisNote: '' } : buildNetWorthStoryline_(ctx.transactions, accounts, cashForecast, privacy.hideIncome)
       },
       review: reviewSummary,
       archivedItems: archivedItems,
       transactions: visibleTxns,
-      monthlySummary: ctx.monthlySummary,
-      dashboardCalc: ctx.dashboardCalc
-    }, reqId, warnings, null);
-  } catch (err) {
-    console.error('PFIS_MOBILE_GET_BOOTSTRAP [' + reqId + '] failed: ' + err.message);
-    return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
-  }
+      monthlySummary: fastOnly ? [] : ctx.monthlySummary,
+      dashboardCalc: fastOnly ? [] : ctx.dashboardCalc
+    };
 }
 
 /**
@@ -2930,7 +3119,7 @@ function finalizeWealthIntelligence_(base, kpis, hideIncome) {
     avgMonthlyLiving: base.avgMonthlyLiving,
     avgMonthlyLivingSampleCount: base.avgMonthlyLivingSampleCount,
     confirmedMonthly: base.confirmedMonthly,
-    basisNote: 'Net Worth = (Live Bank & Wallet Balances + Cumulative Ledger SIP/Investments) − Credit Card Liabilities. Excludes unrecorded external assets/loans.'
+    basisNote: 'Net Worth = (Live Bank & Wallet Balances + Cumulative Ledger SIP/Investment Contributions) − Credit Card Liabilities. Excludes unrecorded external assets/loans and market valuation gains.'
   };
 }
 
@@ -3673,7 +3862,17 @@ function buildDataIntegritySummary_(transactions, sources, reviewSummary, waterf
   const unknownMerchants = activeTxns.filter(t => !t.merchantDisplay || t.merchantDisplay.toLowerCase() === 'unspecified' || t.merchantDisplay.toLowerCase() === 'unknown merchant').length;
 
   const unmappedAccountItems = activeTxns
-    .filter(t => !t.accountCode || String(t.accountLabel || '').toLowerCase() === 'primary account' || String(t.accountLabel || '').toLowerCase() === 'unspecified account')
+    .filter(t => {
+      const hasMissingAcc = !t.accountCode || String(t.accountLabel || '').toLowerCase() === 'primary account' || String(t.accountLabel || '').toLowerCase() === 'unspecified account';
+      if (!hasMissingAcc) return false;
+      // External investment/NPS alerts (e.g. Protean NPS employer/self contributions) are tracked in Investment Holdings, not bank cash accounts.
+      const stUp = String(t.reviewStatus || '').trim().toUpperCase();
+      const flUp = String(t.validationFlag || '').trim().toUpperCase();
+      if ((t.txnType === 'investment' || t.isInvestment) && (stUp === 'APPROVED' || stUp === 'OK' || flUp === 'VALID') && !t.needsReview) {
+        return false;
+      }
+      return true;
+    })
     .slice(0, 15)
     .map(t => ({
       transactionId: t.transactionId,
@@ -4290,10 +4489,31 @@ function buildReviewCases_(transactions, sources, categoryMap, hideIncome) {
     }
   });
 
+  const validTxnBySourceId = {};
+  const validTxnIds = {};
+  transactions.forEach(t => {
+    const stUp = String(t.reviewStatus || '').toUpperCase();
+    const flUp = String(t.validationFlag || '').toUpperCase();
+    const isRejected = stUp.indexOf('REJECTED') === 0 || stUp === 'ARCHIVED' || flUp === 'REJECTED';
+    if (isRejected) return;
+    const isResolvedValid = !t.needsReview && (stUp === 'APPROVED' || stUp === 'OK' || stUp === 'RESOLVED' || flUp === 'VALID');
+    if (isResolvedValid) {
+      if (t.sourceId) validTxnBySourceId[String(t.sourceId).trim()] = t.transactionId;
+      if (t.transactionId) validTxnIds[String(t.transactionId).trim()] = true;
+    }
+  });
+
   sources.forEach(s => {
     if (s.archived) return;
     const pStatus = String(s.parseStatus || '').toUpperCase();
     if (pStatus === 'PARSE_FAILED' || pStatus === 'FAILED' || pStatus === 'PARTIAL' || pStatus === 'ERROR' || pStatus === 'CONFLICT') {
+      if (pStatus !== 'CONFLICT') {
+        const sId = String(s.sourceId || '').trim();
+        const linkedId = String(s.transactionId || '').trim();
+        if ((sId && validTxnBySourceId[sId]) || (linkedId && validTxnIds[linkedId])) {
+          return;
+        }
+      }
       const dedupKey = 'SRC:' + (s.sourceId || s.sourceHash || s.rowNum);
       if (!seenKeys[dedupKey]) {
         seenKeys[dedupKey] = true;
@@ -5853,6 +6073,712 @@ function readDashboardCalc_(ss, warnings) {
 }
 
 /**
+ * Reads optional AI Action Queue (Queue ID, Run ID, Queued At (IST), Action Type, Transaction ID,
+ * Canonical Txn ID, Field, Old Value, New Value, Reason, Evidence / Source Ref, Status, Executed At (IST), Script Notes).
+ */
+function readAiActionQueue_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const values = sheet.getDataRange().getValues();
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+
+  const cQid = findCol_(idx, ['queue id', 'id'], 0, colCount);
+  const cRunId = findCol_(idx, ['run id'], 1, colCount);
+  const cQueuedAt = findCol_(idx, ['queued at ist', 'queued at'], 2, colCount);
+  const cType = findCol_(idx, ['action type', 'type'], 3, colCount);
+  const cTxnId = findCol_(idx, ['transaction id', 'txn id'], 4, colCount);
+  const cCanonId = findCol_(idx, ['canonical txn id', 'canonical transaction id', 'survivor id'], 5, colCount);
+  const cField = findCol_(idx, ['field', 'column'], 6, colCount);
+  const cOld = findCol_(idx, ['old value'], 7, colCount);
+  const cNew = findCol_(idx, ['new value'], 8, colCount);
+  const cReason = findCol_(idx, ['reason'], 9, colCount);
+  const cEvidence = findCol_(idx, ['evidence source ref', 'evidence', 'source ref'], 10, colCount);
+  const cStatus = findCol_(idx, ['status'], 11, colCount);
+  const cExecAt = findCol_(idx, ['executed at ist', 'executed at'], 12, colCount);
+  const cNotes = findCol_(idx, ['script notes', 'notes'], 13, colCount);
+
+  const items = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    const qId = String(cQid !== -1 ? row[cQid] : '').trim();
+    const txnId = String(cTxnId !== -1 ? row[cTxnId] : '').trim();
+    if (!qId && !txnId) continue;
+    const rawStatus = String(cStatus !== -1 ? row[cStatus] : 'PENDING').trim().toUpperCase() || 'PENDING';
+    items.push({
+      rowNum: r + 1,
+      queueId: qId || ('AQ-ROW-' + (r + 1)),
+      runId: String(cRunId !== -1 ? row[cRunId] : '').trim(),
+      queuedAt: formatRawCellForAudit_(cQueuedAt !== -1 ? row[cQueuedAt] : ''),
+      actionType: String(cType !== -1 ? row[cType] : '').trim().toUpperCase(),
+      transactionId: txnId,
+      canonicalTxnId: String(cCanonId !== -1 ? row[cCanonId] : '').trim(),
+      field: String(cField !== -1 ? row[cField] : '').trim(),
+      oldValue: formatRawCellForAudit_(cOld !== -1 ? row[cOld] : ''),
+      newValue: formatRawCellForAudit_(cNew !== -1 ? row[cNew] : ''),
+      reason: String(cReason !== -1 ? row[cReason] : '').trim(),
+      evidenceRef: String(cEvidence !== -1 ? row[cEvidence] : '').trim(),
+      status: rawStatus,
+      isPending: rawStatus === 'PENDING' || rawStatus === 'NEEDS_CONFIRMATION' || rawStatus === 'OPEN',
+      executedAt: formatRawCellForAudit_(cExecAt !== -1 ? row[cExecAt] : ''),
+      scriptNotes: String(cNotes !== -1 ? row[cNotes] : '').trim()
+    });
+  }
+  return items.reverse().slice(0, 60);
+}
+
+/**
+ * Reads the latest scheduler rows from AI Run Log.
+ */
+function readAiRunLog_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.aiRunLog);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  const values = sheet.getDataRange().getValues();
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+
+  const cRunId = findCol_(idx, ['run id', 'id'], 0, colCount);
+  const cDate = findCol_(idx, ['run date ist', 'run date', 'date'], 1, colCount);
+  const cStatus = findCol_(idx, ['run status', 'status'], 2, colCount);
+  const cScanned = findCol_(idx, ['rows scanned', 'scanned'], 3, colCount);
+  const cEmailVer = findCol_(idx, ['email verified', 'verified'], 4, colCount);
+  const cAutoFixed = findCol_(idx, ['auto fixed', 'autofixed'], 5, colCount);
+  const cFlagged = findCol_(idx, ['flagged needs tap', 'flagged', 'needs tap'], 6, colCount);
+  const cWatch = findCol_(idx, ['pending watchlist', 'watchlist'], 7, colCount);
+  const cProposals = findCol_(idx, ['rule proposals'], 8, colCount);
+  const cNotes = findCol_(idx, ['key insights notes', 'key insights', 'notes'], 9, colCount);
+
+  const runs = [];
+  for (let r = values.length - 1; r >= 1 && runs.length < 5; r--) {
+    const row = values[r];
+    const runId = String(cRunId !== -1 ? row[cRunId] : '').trim();
+    if (!runId) continue;
+    runs.push({
+      runId: runId,
+      runDate: formatRawCellForAudit_(cDate !== -1 ? row[cDate] : ''),
+      runStatus: String(cStatus !== -1 ? row[cStatus] : '').trim(),
+      rowsScanned: parseNumber_(cScanned !== -1 ? row[cScanned] : 0),
+      emailVerified: parseNumber_(cEmailVer !== -1 ? row[cEmailVer] : 0),
+      autoFixed: parseNumber_(cAutoFixed !== -1 ? row[cAutoFixed] : 0),
+      flaggedNeedsTap: parseNumber_(cFlagged !== -1 ? row[cFlagged] : 0),
+      pendingWatchlist: String(cWatch !== -1 ? row[cWatch] : '').trim(),
+      ruleProposals: String(cProposals !== -1 ? row[cProposals] : '').trim(),
+      insights: String(cNotes !== -1 ? row[cNotes] : '').trim()
+    });
+  }
+  return runs;
+}
+
+function summarizeGeminiVerification_(transactions, pendingQueueCount) {
+  let verifiedEmail = 0;
+  let smsChecked = 0;
+  let pendingEmail = 0;
+  let unchecked = 0;
+  (transactions || []).forEach(t => {
+    if (!t || t.isExcluded) return;
+    const v = String(t.verifiedByGemini || '').trim().toLowerCase();
+    if (!v) unchecked++;
+    else if (v.indexOf('verified') !== -1) verifiedEmail++;
+    else if (v.indexOf('sms_only') !== -1 || v.indexOf('checked') !== -1) smsChecked++;
+    else if (v.indexOf('pending') !== -1) pendingEmail++;
+    else unchecked++;
+  });
+  return {
+    verifiedEmailCount: verifiedEmail,
+    smsCheckedCount: smsChecked,
+    pendingEmailCount: pendingEmail,
+    uncheckedCount: unchecked,
+    pendingQueueCount: Number(pendingQueueCount) || 0
+  };
+}
+
+/**
+ * Approves/applies or dismisses a queued Gemini scheduler proposal from AI Action Queue,
+ * optionally saving user-provided Purpose / User Notes and confirming review in the same audited action.
+ */
+function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const queueId = String(req.queueId || '').trim();
+    const action = String(req.action || 'APPROVE_APPLY').trim().toUpperCase();
+    const userNotes = req.userNotes !== undefined ? String(req.userNotes || '').trim() : undefined;
+    const reason = String(req.reason || (action === 'DISMISS' ? 'Dismissed via FINORA Web App' : 'Confirmed via FINORA Web App')).trim();
+
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (!queueId) return buildResponse_(false, 400, null, reqId, warnings, 'queueId is required.');
+    if (['APPROVE_APPLY', 'DISMISS', 'REJECT'].indexOf(action) === -1) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'Unsupported AI Action Queue action: ' + action);
+    }
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.queueId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const qSheet = ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue);
+    if (!qSheet || qSheet.getLastRow() < 2) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'AI Action Queue sheet not found or empty.');
+    }
+
+    const qValues = qSheet.getDataRange().getValues();
+    const qColCount = qValues[0].length;
+    const qIdx = buildHeaderIndex_(qValues[0]);
+    const cQid = findCol_(qIdx, ['queue id', 'id'], 0, qColCount);
+    const cType = findCol_(qIdx, ['action type', 'type'], 3, qColCount);
+    const cTxnId = findCol_(qIdx, ['transaction id', 'txn id'], 4, qColCount);
+    const cField = findCol_(qIdx, ['field', 'column'], 6, qColCount);
+    const cNew = findCol_(qIdx, ['new value'], 8, qColCount);
+    const cStatus = findCol_(qIdx, ['status'], 11, qColCount);
+    const cExecAt = findCol_(qIdx, ['executed at ist', 'executed at'], 12, qColCount);
+    const cNotes = findCol_(qIdx, ['script notes', 'notes'], 13, qColCount);
+
+    let qRowIdx = -1;
+    for (let r = 1; r < qValues.length; r++) {
+      if (String(qValues[r][cQid] || '').trim() === queueId) {
+        qRowIdx = r;
+        break;
+      }
+    }
+    if (qRowIdx === -1) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Queue item not found: ' + queueId);
+    }
+
+    const qRow = qValues[qRowIdx];
+    const qRowNum = qRowIdx + 1;
+    const actionType = String(cType !== -1 ? qRow[cType] : '').trim().toUpperCase();
+    const txnId = String(cTxnId !== -1 ? qRow[cTxnId] : '').trim();
+    const qField = String(cField !== -1 ? qRow[cField] : '').trim();
+    const qNewVal = formatRawCellForAudit_(cNew !== -1 ? qRow[cNew] : '');
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const execIst = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const changeItems = [];
+
+    if (action === 'DISMISS' || action === 'REJECT') {
+      if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('REJECTED');
+      if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
+      if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Dismissed by ' + actor + ': ' + reason);
+      changeItems.push({
+        txnId: txnId || queueId,
+        targetTable: PFIS_SHEET_NAMES.aiActionQueue,
+        actor: actor,
+        field: 'status',
+        oldValue: String(cStatus !== -1 ? qRow[cStatus] : ''),
+        newValue: 'REJECTED',
+        reason: reason,
+        requestId: clientReqId
+      });
+    } else {
+      const txSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+      if (!txSheet || txSheet.getLastRow() < 2) throw new Error('Transaction Log sheet not found.');
+      const txValues = txSheet.getDataRange().getValues();
+      const txFormulas = txSheet.getDataRange().getFormulas();
+      const txColCount = txValues[0].length;
+      const txIdx = buildHeaderIndex_(txValues[0]);
+      const cTxId = findCol_(txIdx, ['transaction id', 'txn id', 'id'], 0, txColCount);
+
+      let txRowIdx = -1;
+      for (let r = 1; r < txValues.length; r++) {
+        if (String(txValues[r][cTxId] || '').trim() === txnId) {
+          txRowIdx = r;
+          break;
+        }
+      }
+
+      if (actionType === 'ARCHIVE_DUPLICATE') {
+        if (txRowIdx !== -1) {
+          const row = txValues[txRowIdx].slice();
+          const rowFormulas = txFormulas[txRowIdx] || [];
+          const rowNum = txRowIdx + 1;
+          const modifiedCols = {};
+          const setTxCell = (colIdx, val) => {
+            if (colIdx < 0 || colIdx >= txColCount) return;
+            row[colIdx] = val;
+            modifiedCols[colIdx] = true;
+          };
+          const cRev = findCol_(txIdx, ['review status'], 19, txColCount);
+          const cFlag = findCol_(txIdx, ['validation flag'], 26, txColCount);
+          const cNeeds = findCol_(txIdx, ['needs review'], 14, txColCount);
+          const cRevReason = findCol_(txIdx, ['review reason'], 20, txColCount);
+          const cRevBy = findCol_(txIdx, ['reviewed by'], 21, txColCount);
+          const cRevAt = findCol_(txIdx, ['reviewed at'], 22, txColCount);
+          const cUpd = findCol_(txIdx, ['last updated at'], 28, txColCount);
+          const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
+          setTxCell(cRev, 'Rejected - Duplicate');
+          setTxCell(cFlag, 'REJECTED');
+          setTxCell(cNeeds, false);
+          setTxCell(cRevReason, reason);
+          setTxCell(cRevBy, actor);
+          setTxCell(cRevAt, nowIso);
+          setTxCell(cUpd, nowIso);
+          for (let c = 0; c < txColCount; c++) {
+            if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
+          }
+          txSheet.getRange(rowNum, 1, 1, txColCount).setValues([row]);
+          appendRejectedArchiveFullRow_(ss, txValues[0], row, warnings);
+          syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', true, actor, reason, clientReqId, warnings);
+          changeItems.push({
+            txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+            field: 'reviewStatus', oldValue: oldRev, newValue: 'Rejected - Duplicate', reason: reason, requestId: clientReqId
+          });
+        }
+      } else if (txRowIdx !== -1) {
+        const row = txValues[txRowIdx].slice();
+        const rowFormulas = txFormulas[txRowIdx] || [];
+        const rowNum = txRowIdx + 1;
+        const modifiedCols = {};
+        const setTxCell = (colIdx, val) => {
+          if (colIdx < 0 || colIdx >= txColCount) return;
+          row[colIdx] = val;
+          modifiedCols[colIdx] = true;
+        };
+
+        const normField = normalizeHeaderKey_(qField);
+        const fieldAliases = {
+          'merchant': { aliases: ['merchant cleaned', 'merchant'], fallback: 5 },
+          'merchant cleaned': { aliases: ['merchant cleaned'], fallback: 34 },
+          'category': { aliases: ['category'], fallback: 6, isCategory: true },
+          'user notes': { aliases: ['user notes', 'purpose', 'notes'], fallback: 7 },
+          'purpose': { aliases: ['user notes', 'purpose', 'notes'], fallback: 7 },
+          'budget month': { aliases: ['budget month'], fallback: 39 },
+          'income month': { aliases: ['income month'], fallback: 40 },
+          'account': { aliases: ['account', 'account code'], fallback: 10 },
+          'type': { aliases: ['type'], fallback: 8 }
+        };
+        const spec = fieldAliases[normField] || { aliases: [qField], fallback: -1 };
+        const targetCol = findCol_(txIdx, spec.aliases, spec.fallback, txColCount);
+        if (targetCol !== -1 && qNewVal !== '') {
+          const oldVal = formatRawCellForAudit_(row[targetCol]);
+          let finalVal = qNewVal;
+          if (spec.isCategory) {
+            const categoryMap = readCategories_(ss, warnings);
+            finalVal = validateCategoryName_(qNewVal, categoryMap);
+          }
+          if (oldVal !== finalVal) {
+            setTxCell(targetCol, finalVal);
+            changeItems.push({
+              txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+              field: qField || 'field', oldValue: oldVal, newValue: finalVal, reason: reason, requestId: clientReqId
+            });
+          }
+          if (normField === 'merchant') {
+            const cClean = findCol_(txIdx, ['merchant cleaned'], 34, txColCount);
+            if (cClean !== -1 && (!String(row[cClean] || '').trim() || String(row[cClean] || '').trim().toLowerCase() === 'unspecified')) {
+              setTxCell(cClean, finalVal);
+            }
+          }
+        }
+
+        if (userNotes !== undefined && userNotes !== '') {
+          const cNotesCol = findCol_(txIdx, ['user notes', 'purpose', 'notes'], 7, txColCount);
+          if (cNotesCol !== -1) {
+            const oldNotes = formatRawCellForAudit_(row[cNotesCol]);
+            if (oldNotes !== userNotes) {
+              setTxCell(cNotesCol, userNotes);
+              changeItems.push({
+                txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+                field: 'userNotes', oldValue: oldNotes, newValue: userNotes, reason: reason, requestId: clientReqId
+              });
+            }
+          }
+        }
+
+        if (req.confirmReview !== false) {
+          const cRev = findCol_(txIdx, ['review status'], 19, txColCount);
+          const cFlag = findCol_(txIdx, ['validation flag'], 26, txColCount);
+          const cNeeds = findCol_(txIdx, ['needs review'], 14, txColCount);
+          const cRevReason = findCol_(txIdx, ['review reason'], 20, txColCount);
+          const cRevBy = findCol_(txIdx, ['reviewed by'], 21, txColCount);
+          const cRevAt = findCol_(txIdx, ['reviewed at'], 22, txColCount);
+          if (cRev !== -1 && String(row[cRev] || '').trim() !== 'Approved') {
+            changeItems.push({
+              txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+              field: 'reviewStatus', oldValue: String(row[cRev] || ''), newValue: 'Approved', reason: reason, requestId: clientReqId
+            });
+            setTxCell(cRev, 'Approved');
+          }
+          if (cFlag !== -1 && String(row[cFlag] || '').trim().toUpperCase() !== 'VALID') setTxCell(cFlag, 'VALID');
+          if (cNeeds !== -1) setTxCell(cNeeds, false);
+          if (cRevReason !== -1 && row[cRevReason]) setTxCell(cRevReason, '');
+          if (cRevBy !== -1) setTxCell(cRevBy, actor);
+          if (cRevAt !== -1) setTxCell(cRevAt, nowIso);
+        }
+
+        const cUpd = findCol_(txIdx, ['last updated at'], 28, txColCount);
+        if (cUpd !== -1) setTxCell(cUpd, nowIso);
+        for (let c = 0; c < txColCount; c++) {
+          if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
+        }
+        txSheet.getRange(rowNum, 1, 1, txColCount).setValues([row]);
+        syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', false, actor, reason, clientReqId, warnings);
+      }
+
+      if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('EXECUTED');
+      if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
+      if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Applied via FINORA Web App by ' + actor + ' (' + reason + ')');
+    }
+
+    if (changeItems.length) {
+      appendChangeLogRows_(ss, changeItems, warnings);
+    }
+    checkAndRecordRequestId_(clientReqId, { queueId: queueId, transactionId: txnId, action: action });
+    SpreadsheetApp.flush();
+
+    pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_AI_ACTION', reqId, 'Resolved AI Action Queue item', { queueId: queueId, action: action, txnId: txnId });
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+    return buildResponse_(true, 200, {
+      queueId: queueId,
+      transactionId: txnId,
+      action: action,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_RESOLVE_AI_ACTION [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Bulk-clears stale or non-financial Source Log parse alerts (marks RESOLVED if linked
+ * to an existing valid Transaction Log row, otherwise NON_FINANCIAL_IGNORED + Archived = TRUE).
+ */
+function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const sourceIds = Array.isArray(req.sourceIds) ? req.sourceIds.map(x => String(x || '').trim()).filter(Boolean) : [];
+    const resolutionStatus = String(req.resolutionStatus || 'NON_FINANCIAL_IGNORED').trim().toUpperCase();
+    const reason = String(req.reason || 'Bulk dismissed stale parse alerts via FINORA Data Health').trim();
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.updatedCount !== undefined) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const sSheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    if (!sSheet || sSheet.getLastRow() < 2) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Source Log sheet not found or empty.');
+    }
+
+    const txns = readTransactions_(ss, warnings);
+    const validBySrc = {};
+    txns.forEach(t => {
+      if (!t.isExcluded && t.sourceId) validBySrc[String(t.sourceId).trim()] = t.transactionId;
+    });
+
+    const values = sSheet.getDataRange().getValues();
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cSrcId = findCol_(idx, ['source id'], 0, colCount);
+    const cStatus = findCol_(idx, ['parse status'], 8, colCount);
+    const cLinked = findCol_(idx, ['linked txn id'], 15, colCount);
+    const cArch = findCol_(idx, ['archived flag', 'archived'], 18, colCount);
+    const cNotes = findCol_(idx, ['notes'], 19, colCount);
+
+    const filterSet = {};
+    sourceIds.forEach(id => { filterSet[id] = true; });
+    const clearAllFailed = sourceIds.length === 0 || Boolean(req.clearAllFailed);
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+
+    let updatedCount = 0;
+    const changeItems = [];
+    for (let r = 1; r < values.length; r++) {
+      const row = values[r];
+      const sId = String(cSrcId !== -1 ? row[cSrcId] : '').trim();
+      const st = String(cStatus !== -1 ? row[cStatus] : '').trim().toUpperCase();
+      const isArchived = parseBool_(cArch !== -1 ? row[cArch] : false);
+      if (isArchived) continue;
+      const isFailed = st === 'PARSE_FAILED' || st === 'FAILED' || st === 'PARTIAL' || st === 'ERROR';
+      const matchesExplicit = sId && filterSet[sId];
+      if (!matchesExplicit && !(clearAllFailed && isFailed)) continue;
+
+      const linkedTxn = (sId && validBySrc[sId]) || String(cLinked !== -1 ? row[cLinked] : '').trim();
+      const nextStatus = linkedTxn ? 'RESOLVED' : resolutionStatus;
+      const rowNum = r + 1;
+      if (cStatus !== -1) sSheet.getRange(rowNum, cStatus + 1).setValue(nextStatus);
+      if (cLinked !== -1 && linkedTxn && !row[cLinked]) sSheet.getRange(rowNum, cLinked + 1).setValue(linkedTxn);
+      if (cArch !== -1) sSheet.getRange(rowNum, cArch + 1).setValue(true);
+      if (cNotes !== -1) {
+        const prevN = String(row[cNotes] || '').trim();
+        sSheet.getRange(rowNum, cNotes + 1).setValue((prevN ? prevN + ' | ' : '') + nextStatus + ' by ' + actor + ' at ' + nowIso);
+      }
+      updatedCount++;
+      if (changeItems.length < 25) {
+        changeItems.push({
+          txnId: linkedTxn || sId || ('SRC-ROW-' + rowNum),
+          targetTable: PFIS_SHEET_NAMES.sources,
+          actor: actor,
+          field: 'parseStatus',
+          oldValue: st,
+          newValue: nextStatus,
+          reason: reason,
+          requestId: clientReqId
+        });
+      }
+    }
+
+    if (changeItems.length) {
+      appendChangeLogRows_(ss, changeItems, warnings);
+    }
+    checkAndRecordRequestId_(clientReqId, { updatedCount: updatedCount });
+    SpreadsheetApp.flush();
+
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+    return buildResponse_(true, 200, {
+      updatedCount: updatedCount,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_BULK_RESOLVE_SOURCES [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Reads optional "Investment Holdings" tab tracking external/employer accounts (NPS, Mutual Fund SIPs, PPF, etc.),
+ * separating ledger cost-basis contributions from latest market valuation and unrealized gain/loss.
+ */
+function readInvestmentHoldings_(ss, warnings) {
+  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.investmentHoldings);
+  if (!sheet || sheet.getLastRow() < 2) return { sheetExists: Boolean(sheet), rows: [] };
+  const values = sheet.getDataRange().getValues();
+  const colCount = values[0].length;
+  const idx = buildHeaderIndex_(values[0]);
+
+  const cId = findCol_(idx, ['holding id', 'id'], 0, colCount);
+  const cName = findCol_(idx, ['asset name', 'name', 'fund'], 1, colCount);
+  const cType = findCol_(idx, ['asset type', 'type'], 2, colCount);
+  const cMatch = findCol_(idx, ['match keywords', 'keywords', 'pattern'], 3, colCount);
+  const cCost = findCol_(idx, ['ledger contributions cost', 'contributions', 'cost basis', 'invested'], 4, colCount);
+  const cVal = findCol_(idx, ['current market value', 'market value', 'current value'], 5, colCount);
+  const cGain = findCol_(idx, ['gain loss', 'gain'], 6, colCount);
+  const cRet = findCol_(idx, ['return pct', 'return'], 7, colCount);
+  const cDate = findCol_(idx, ['valuation updated at', 'valuation date', 'updated at'], 8, colCount);
+  const cNotes = findCol_(idx, ['notes', 'purpose'], 9, colCount);
+
+  const rows = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    const name = String(cName !== -1 ? row[cName] : '').trim();
+    if (!name) continue;
+    rows.push({
+      rowNum: r + 1,
+      holdingId: String(cId !== -1 ? row[cId] : '').trim() || ('HLD-' + (r + 1)),
+      assetName: name,
+      assetType: String(cType !== -1 ? row[cType] : 'Investment').trim(),
+      matchKeywords: String(cMatch !== -1 ? row[cMatch] : '').trim(),
+      sheetContributions: round2_(parseNumber_(cCost !== -1 ? row[cCost] : 0)),
+      currentValue: round2_(parseNumber_(cVal !== -1 ? row[cVal] : 0)),
+      sheetGainLoss: parseNumber_(cGain !== -1 ? row[cGain] : null),
+      sheetReturnPct: parseNumber_(cRet !== -1 ? row[cRet] : null),
+      valuationDate: formatRawCellForAudit_(cDate !== -1 ? row[cDate] : ''),
+      notes: String(cNotes !== -1 ? row[cNotes] : '').trim()
+    });
+  }
+  return { sheetExists: true, rows: rows };
+}
+
+function buildHoldingsPortfolioSummary_(ss, transactions, warnings) {
+  const raw = readInvestmentHoldings_(ss, warnings);
+  const invTxns = (transactions || []).filter(t => !t.isExcluded && (t.txnType === 'investment' || t.isInvestment));
+  const matchedTxnIds = {};
+
+  const holdings = raw.rows.map(h => {
+    const kws = String(h.matchKeywords || h.assetName || '')
+      .split(/[,|;]/)
+      .map(s => s.trim().toLowerCase())
+      .filter(Boolean);
+    let ledgerSum = 0;
+    let matchedCount = 0;
+    invTxns.forEach(t => {
+      const hay = [t.merchantDisplay, t.merchantRaw, t.category, t.userNotes, t.counterparty, t.transactionId].join(' ').toLowerCase();
+      if (kws.length && kws.some(kw => hay.indexOf(kw) !== -1)) {
+        ledgerSum += Math.abs(Number(t.signedAmount) || 0);
+        matchedCount++;
+        if (t.transactionId) matchedTxnIds[t.transactionId] = true;
+      }
+    });
+    const contributed = round2_(h.sheetContributions > 0 ? h.sheetContributions : ledgerSum);
+    const currentValue = round2_(h.currentValue);
+    const gainLoss = round2_(currentValue - contributed);
+    const returnPct = contributed > 0 ? round2_((gainLoss / contributed) * 100) : 0;
+    return {
+      holdingId: h.holdingId,
+      assetName: h.assetName,
+      assetType: h.assetType,
+      matchKeywords: h.matchKeywords,
+      contributedCost: contributed,
+      ledgerMatchedSum: round2_(ledgerSum),
+      matchedTxnCount: matchedCount,
+      currentValue: currentValue,
+      gainLoss: gainLoss,
+      returnPct: returnPct,
+      valuationDate: h.valuationDate,
+      notes: h.notes
+    };
+  });
+
+  const untrackedContributions = invTxns
+    .filter(t => !matchedTxnIds[t.transactionId])
+    .slice(0, 12)
+    .map(t => ({
+      transactionId: t.transactionId,
+      date: t.dateStr,
+      merchant: t.merchantDisplay || t.counterparty || 'Investment',
+      counterparty: t.counterparty || '',
+      amount: round2_(Math.abs(Number(t.signedAmount) || 0)),
+      category: t.category,
+      isExternalCredit: Number(t.signedAmount) > 0 && !t.accountCode
+    }));
+
+  const totalContributed = round2_(holdings.reduce((s, h) => s + h.contributedCost, 0));
+  const totalMarketValue = round2_(holdings.reduce((s, h) => s + h.currentValue, 0));
+  const totalGainLoss = round2_(totalMarketValue - totalContributed);
+  const overallReturnPct = totalContributed > 0 ? round2_((totalGainLoss / totalContributed) * 100) : 0;
+
+  return {
+    sheetExists: raw.sheetExists,
+    holdings: holdings,
+    untrackedContributions: untrackedContributions,
+    summary: {
+      totalContributed: totalContributed,
+      totalMarketValue: totalMarketValue,
+      totalGainLoss: totalGainLoss,
+      overallReturnPct: overallReturnPct,
+      untrackedCount: untrackedContributions.length,
+      untrackedTotal: round2_(untrackedContributions.reduce((s, u) => s + u.amount, 0))
+    }
+  };
+}
+
+/**
+ * Adds or updates a row in "Investment Holdings" (auto-creating the formatted sheet
+ * with live Google Sheets formulas for Gain/Loss & Return % if it doesn't exist yet).
+ */
+function PFIS_MOBILE_UPSERT_HOLDING(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const assetName = String(req.assetName || '').trim();
+    const assetType = String(req.assetType || 'NPS / Mutual Fund').trim();
+    const matchKeywords = String(req.matchKeywords || '').trim();
+    const contributedCost = round2_(parseNumber_(req.contributedCost));
+    const currentValue = round2_(parseNumber_(req.currentValue));
+    const notes = String(req.notes || '').trim();
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (!assetName) return buildResponse_(false, 400, null, reqId, warnings, 'assetName is required.');
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.holdingId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    let sheet = ss.getSheetByName(PFIS_SHEET_NAMES.investmentHoldings);
+    if (!sheet) {
+      sheet = ss.insertSheet(PFIS_SHEET_NAMES.investmentHoldings);
+      sheet.getRange(1, 1, 1, 10).setValues([[
+        'Holding ID', 'Asset Name', 'Asset Type', 'Match Keywords',
+        'Ledger Contributions (Cost)', 'Current Market Value', 'Gain / Loss', 'Return (%)',
+        'Valuation Updated At', 'Notes'
+      ]]);
+      sheet.getRange(1, 1, 1, 10).setFontWeight('bold');
+      sheet.setFrozenRows(1);
+    }
+
+    const values = sheet.getDataRange().getValues();
+    const holdingIdReq = String(req.holdingId || '').trim();
+    let targetRow = -1;
+    for (let r = 1; r < values.length; r++) {
+      const idCell = String(values[r][0] || '').trim();
+      const nameCell = String(values[r][1] || '').trim();
+      if ((holdingIdReq && idCell === holdingIdReq) || nameCell.toLowerCase() === assetName.toLowerCase()) {
+        targetRow = r + 1;
+        break;
+      }
+    }
+
+    const holdingId = holdingIdReq || ('HLD-' + Utilities.getUuid().slice(0, 8).toUpperCase());
+    const nowDate = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd HH:mm');
+    const isNew = targetRow === -1;
+    if (isNew) targetRow = Math.max(2, sheet.getLastRow() + 1);
+
+    const formulaGain = '=F' + targetRow + '-E' + targetRow;
+    const formulaRet = '=IF(E' + targetRow + '>0,(F' + targetRow + '-E' + targetRow + ')/E' + targetRow + '*100,0)';
+    sheet.getRange(targetRow, 1, 1, 10).setValues([[
+      holdingId, assetName, assetType, matchKeywords,
+      contributedCost, currentValue, formulaGain, formulaRet,
+      nowDate, notes
+    ]]);
+
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    appendChangeLogRows_(ss, [{
+      txnId: holdingId,
+      targetTable: PFIS_SHEET_NAMES.investmentHoldings,
+      actor: actor,
+      field: isNew ? 'CREATE_HOLDING' : 'UPDATE_VALUATION',
+      oldValue: '',
+      newValue: assetName + ' Value=' + currentValue + ' Cost=' + contributedCost,
+      reason: String(req.reason || 'Updated Investment Holding via FINORA Web App').trim(),
+      requestId: clientReqId
+    }], warnings);
+
+    checkAndRecordRequestId_(clientReqId, { holdingId: holdingId });
+    SpreadsheetApp.flush();
+
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+    return buildResponse_(true, 200, {
+      holdingId: holdingId,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_UPSERT_HOLDING [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
  * Reads Config (A1:AC1, 3 side-by-side tables separated by blank spacer columns K and Q):
  * - Account Resolution (A1:J1, cols 0..9)
  * - Live Account Balances (L1:P1, cols 11..15)
@@ -6732,6 +7658,7 @@ function checkIdempotencyCache_(clientReqId) {
 function checkAndRecordRequestId_(clientReqId, compactPayload) {
   const existing = checkIdempotencyCache_(clientReqId);
   if (existing) return existing;
+  bumpMobileCacheEpoch_();
   try {
     const json = JSON.stringify(compactPayload);
     if (json.length < 95000) {

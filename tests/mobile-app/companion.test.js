@@ -50,6 +50,14 @@ function testSyntax() {
 
   const mainScript = extractMainScript(indexHtml).replace(/'<\?= sessionTicket \?>'/g, "'test-ticket'");
   new vm.Script(mainScript, { filename: 'src/mobile-app/Index.html' });
+
+  // Verify every foo_() helper call in mobile-app .gs files resolves to a defined function (except known local consts like isSheetErr_)
+  const combinedGs = read('src/mobile-app/MobileDataService.gs') + '\n' + read('src/mobile-app/AIAdvisor.gs');
+  const gsDefs = new Set([...combinedGs.matchAll(/(?:function\s+|const\s+|let\s+)([A-Za-z0-9_]+)\s*(?:\(|=\s*(?:function|\([^)]*\)\s*=>|[A-Za-z0-9_]+\s*=>))/g)].map(m => m[1]));
+  const gsCalls = [...combinedGs.matchAll(/\b([a-zA-Z0-9]+_)\s*\(/g)].map(m => m[1]);
+  const unresolvedHelpers = [...new Set(gsCalls.filter(c => !gsDefs.has(c)))];
+  assert.deepStrictEqual(unresolvedHelpers, [], 'Undefined GS helper function(s) referenced: ' + unresolvedHelpers.join(', '));
+
   console.log('[PASS] Syntax & Apps Script template validation across all .gs and .html scripts');
 }
 
@@ -76,6 +84,18 @@ function testBackendParsers() {
     },
     CacheService: {
       getUserCache: () => ({
+        get: k => cacheStore[k] || null,
+        put: (k, v) => { cacheStore[k] = v; },
+        getAll: keys => {
+          const res = {};
+          (keys || []).forEach(k => { if (Object.prototype.hasOwnProperty.call(cacheStore, k)) res[k] = cacheStore[k]; });
+          return res;
+        },
+        putAll: obj => {
+          Object.keys(obj || {}).forEach(k => { cacheStore[k] = obj[k]; });
+        }
+      }),
+      getScriptCache: () => ({
         get: k => cacheStore[k] || null,
         put: (k, v) => { cacheStore[k] = v; }
       })
@@ -220,6 +240,208 @@ function testBackendParsers() {
   assert.strictEqual(mockRow[13], false, 'Switching from card_payment to income must clear isInternalTransfer');
   assert.strictEqual(mockRow[2], 500, 'Switching from expense/card_payment to income must flip amount sign');
   assert.ok(flagChanges.some(c => c.field === 'amount'), 'Sign flip must be recorded in changedFields');
+
+  // 5b. Gemini verification summary, AI Action Queue & AI Run Log parsers
+  const gemSummary = sandbox.summarizeGeminiVerification_([
+    { verifiedByGemini: 'Verified (Email)', isExcluded: false },
+    { verifiedByGemini: 'SMS_ONLY (Checked)', isExcluded: false },
+    { verifiedByGemini: 'Pending Email', isExcluded: false },
+    { verifiedByGemini: '', isExcluded: false },
+    { verifiedByGemini: 'Verified (Email)', isExcluded: true }
+  ], 2);
+  assert.strictEqual(gemSummary.verifiedEmailCount, 1);
+  assert.strictEqual(gemSummary.smsCheckedCount, 1);
+  assert.strictEqual(gemSummary.pendingEmailCount, 1);
+  assert.strictEqual(gemSummary.uncheckedCount, 1);
+  assert.strictEqual(gemSummary.pendingQueueCount, 2);
+
+  const mockQueueSheet = {
+    getLastRow: () => 3,
+    getDataRange: () => ({
+      getValues: () => [
+        ['Queue ID', 'Run ID', 'Queued At (IST)', 'Action Type', 'Transaction ID', 'Canonical Txn ID', 'Field', 'Old Value', 'New Value', 'Reason', 'Evidence / Source Ref', 'Status', 'Executed At (IST)', 'Script Notes'],
+        ['AQ-001', 'RUN-1', '2026-12-10 08:00', 'FIELD_UPDATE', 'TXN-10', '', 'Category', 'Uncategorized', 'Utilities', 'Matched utility pattern', 'Email ref 1', 'PENDING', '', 'Awaiting tap'],
+        ['AQ-000', 'RUN-0', '2026-12-09 08:00', 'ARCHIVE_DUPLICATE', 'TXN-09', 'TXN-08', 'Validation Flag', 'VALID', 'REJECTED', 'Duplicate SMS+Email', 'Email ref 0', 'EXECUTED', '2026-12-09 09:00', 'Auto applied']
+      ]
+    })
+  };
+  const mockRunSheet = {
+    getLastRow: () => 2,
+    getDataRange: () => ({
+      getValues: () => [
+        ['Run ID', 'Run Date (IST)', 'Run Status', 'Rows Scanned', 'Email Verified', 'Auto-Fixed', 'Flagged / Needs Tap', 'Pending Watchlist', 'Rule Proposals', 'Key Insights / Notes'],
+        ['RUN-1', '2026-12-10 08:05', 'COMPLETED', 42, 35, 2, 1, 'TXN-11', '', 'All primary utility bills matched email statements.']
+      ]
+    })
+  };
+  const mockSs = {
+    getSheetByName: name => {
+      if (name === 'AI Action Queue') return mockQueueSheet;
+      if (name === 'AI Run Log') return mockRunSheet;
+      return null;
+    }
+  };
+  const parsedQueue = sandbox.readAiActionQueue_(mockSs, []);
+  const parsedRuns = sandbox.readAiRunLog_(mockSs, []);
+  assert.strictEqual(parsedQueue.length, 2);
+  assert.strictEqual(parsedQueue[0].queueId, 'AQ-000');
+  assert.strictEqual(parsedQueue[1].queueId, 'AQ-001');
+  assert.strictEqual(parsedQueue[1].isPending, true);
+  assert.strictEqual(parsedRuns.length, 1);
+  assert.strictEqual(parsedRuns[0].runId, 'RUN-1');
+  assert.strictEqual(parsedRuns[0].emailVerified, 35);
+  assert.ok(String(wealthFinal.basisNote || '').includes('Contributions'), 'Wealth basisNote must clarify contributions vs returns');
+
+  // 5c. Chunked CacheService roundtrip & epoch invalidation
+  const bigFastPayload = { period: '2026-12', transactions: Array.from({ length: 1200 }, (_, i) => ({ transactionId: 'T-' + i, note: 'sample-synthetic-row-' + i })) };
+  const wroteFast = sandbox.writeChunkedFastCache_('finora_test_chunk', bigFastPayload);
+  const readFast = sandbox.readChunkedFastCache_('finora_test_chunk');
+  assert.strictEqual(wroteFast, true, 'Large fast overview payload should chunk across CacheService keys');
+  assert.ok(readFast && readFast.transactions.length === 1200, 'readChunkedFastCache_ must reassemble chunked payload accurately');
+  const epBefore = sandbox.getMobileCacheEpoch_();
+  sandbox.bumpMobileCacheEpoch_();
+  const epAfter = sandbox.getMobileCacheEpoch_();
+  assert.notStrictEqual(epAfter, epBefore, 'bumpMobileCacheEpoch_ must change epoch to invalidate cached fast boots');
+
+  // 5d. Data Health noise suppression, Investment Holdings summary, Dynamic Prompts & Proposed Edits sanitizer
+  const reviewSuppressed = sandbox.buildReviewCases_(
+    [{ transactionId: 'T-OK', sourceId: 'SRC-DONE', reviewStatus: 'Approved', validationFlag: 'VALID', needsReview: false, isExcluded: false, txnType: 'refund', category: 'Refunds', categoryKey: 'refunds', dateStr: '2026-12-08', signedAmount: 200 }],
+    [
+      { sourceId: 'SRC-DONE', parseStatus: 'PARSE_FAILED', archived: false, processingError: 'Old error' },
+      { sourceId: 'SRC-OPEN', parseStatus: 'PARSE_FAILED', archived: false, processingError: 'Real failure' }
+    ],
+    { refunds: true },
+    false
+  );
+  assert.strictEqual(reviewSuppressed.groups.source_parse_failure.length, 1, 'Source Log PARSE_FAILED linked to Approved/VALID txn must be suppressed');
+  assert.strictEqual(reviewSuppressed.groups.source_parse_failure[0].sourceId, 'SRC-OPEN');
+
+  const invIntegrity = sandbox.buildDataIntegritySummary_(
+    [
+      { transactionId: 'T-INV', txnType: 'investment', isInvestment: true, reviewStatus: 'Approved', validationFlag: 'VALID', needsReview: false, isExcluded: false, accountCode: '', accountLabel: '', signedAmount: 6853, merchantDisplay: 'Unspecified', categoryKey: 'investment & savings', category: 'Investment & savings', dateStr: '2026-12-07' },
+      { transactionId: 'T-EXP', txnType: 'expense', isInvestment: false, reviewStatus: 'Approved', validationFlag: 'VALID', needsReview: false, isExcluded: false, accountCode: '', accountLabel: '', signedAmount: -500, merchantDisplay: 'Cafe Demo', categoryKey: 'food & dining', category: 'Food & dining', dateStr: '2026-12-08' }
+    ],
+    [], { groups: {} }, null, [], []
+  );
+  const unmappedGroupTest = invIntegrity.structuredGroups.find(g => g.key === 'unmapped_accounts');
+  assert.strictEqual(unmappedGroupTest.count, 1, 'Approved external investment rows without bank accountCode must not trigger Unmapped Account alerts');
+  assert.strictEqual(unmappedGroupTest.items[0].transactionId, 'T-EXP');
+
+  const mockHoldingsSs = {
+    getSheetByName: name => (name === 'Investment Holdings' ? {
+      getLastRow: () => 2,
+      getDataRange: () => ({
+        getValues: () => [
+          ['Holding ID', 'Asset Name', 'Asset Type', 'Match Keywords', 'Ledger Contributions (Cost)', 'Current Market Value', 'Gain / Loss', 'Return (%)', 'Valuation Updated At', 'Notes'],
+          ['HLD-1', 'NPS Tier-1', 'NPS', 'NPS,Protean', 0, 7500, 647, 9.4, '2026-12-10', 'Synthetic test']
+        ]
+      })
+    } : null)
+  };
+  const portSummary = sandbox.buildHoldingsPortfolioSummary_(mockHoldingsSs, [
+    { transactionId: 'T-NPS1', txnType: 'investment', isInvestment: true, isExcluded: false, merchantDisplay: 'Protean NPS', signedAmount: 6853, dateStr: '2026-12-07', category: 'Investment & savings', accountCode: '' },
+    { transactionId: 'T-SIP2', txnType: 'investment', isInvestment: true, isExcluded: false, merchantDisplay: 'Index SIP', signedAmount: -5000, dateStr: '2026-12-05', category: 'Investment & savings', accountCode: 'BANK_A' }
+  ], []);
+  assert.strictEqual(portSummary.holdings[0].contributedCost, 6853);
+  assert.strictEqual(portSummary.holdings[0].gainLoss, 647);
+  assert.strictEqual(portSummary.untrackedContributions.length, 1, 'Unmatched SIP should surface in untrackedContributions');
+
+  const dynPrompt = sandbox.formatConfigurablePromptAddendum_([
+    { key: 'AI Prompt — Global Rules', value: 'Keep currency concise.' },
+    { key: 'AI Prompt — Ask Panda Rules', value: 'Suggest holdings tracking for NPS.' }
+  ], 'ask');
+  assert.ok(dynPrompt.includes('Keep currency concise.') && dynPrompt.includes('Suggest holdings tracking for NPS.'));
+
+  const sanitizedEdits = sandbox.sanitizeProposedEdits_([
+    { target: 'UPDATE_TXN', label: 'Update NPS', transactionId: '202612-048', updates: { merchantCleaned: 'Protean NPS', badField: 'drop' }, reason: 'Clean' },
+    { target: 'UPDATE_TXN', label: 'Reject unverified ID', transactionId: '999999-999', updates: { category: 'Food' }, reason: 'Nope' },
+    { target: 'UPSERT_HOLDING', label: 'Track NPS', assetName: 'Protean NPS', contributedCost: 6853, currentValue: 7100 },
+    { target: 'BULK_DISMISS_SOURCES', label: 'Clear stale', clearAllFailed: true }
+  ], {}, 'Update 202612-048 merchant to Protean NPS');
+  assert.strictEqual(sanitizedEdits.length, 3, 'Unverified/unmentioned transaction ID edit must be dropped while explicit ID, holding & bulk cleanup pass');
+  assert.strictEqual(sanitizedEdits[0].updates.badField, undefined, 'Disallowed field names must be stripped from UPDATE_TXN');
+
+  // Execute PFIS_MOBILE_BULK_RESOLVE_SOURCES against mocked sheets
+  const srcTable = [
+    ['Source ID', 'Received At', 'Source Type', 'Sender', 'Subject', 'Raw Body', 'Source Hash', 'Parser Version', 'Parse Status', 'Extracted Amount', 'Extracted Date', 'Extracted Date Precision', 'Extracted Account/Card Identifier', 'Extracted Merchant', 'Extracted Reference No', 'Linked Txn ID', 'Ingested At', 'Processing Error', 'Archived Flag', 'Notes'],
+    ['SRC-LNK', '2026-12-08', 'EMAIL', '', '', '', 'h1', 'v1', 'PARSE_FAILED', '', '', '', '', '', '', '', '', 'err', false, ''],
+    ['SRC-NOISE', '2026-11-29', 'EMAIL', '', '', '', 'h2', 'v1', 'PARSE_FAILED', '', '', '', '', '', '', '', '', 'err', false, ''],
+    ['SRC-DONE', '2026-11-01', 'EMAIL', '', '', '', 'h3', 'v1', 'PARSE_FAILED', '', '', '', '', '', '', '', '', 'err', true, 'already']
+  ];
+  const txnTable = [
+    ['Transaction ID', 'DateTime', 'Amount', 'Bank', 'Account Type', 'Merchant', 'Category', 'User Notes', 'Type', 'Instrument', 'Account', 'Card Name', 'Is Recurring', 'Is Internal Transfer', 'Needs Review', 'Counterparty', 'Ref No', 'Balance', 'Source Email', 'Parser Version', 'Review Status', 'Review Reason', 'Reviewed By', 'Reviewed At', 'Rule Applied', 'Rule Type', 'Category Confidence', 'Validation Flag', 'Created At', 'Last Updated At', 'Source ID'],
+    ['202612-047', '2026-12-08 00:35:27', 232, 'Amazon Pay', 'Wallet', 'Amazon', 'Refunds', '', 'refund', 'Wallet', 'WAL_A', '', false, false, false, '', '', '', '', '', 'Approved', '', '', '', '', '', 1, 'VALID', '2026-12-08', '2026-12-08', 'SRC-LNK']
+  ];
+  const changeRows = [];
+  const createdSheets = {};
+  const makeMockSheet = (rows, extra) => Object.assign({
+    getLastRow: () => rows.length,
+    getLastColumn: () => rows[0].length,
+    getMaxRows: () => Math.max(1000, rows.length),
+    insertRowsAfter: () => {},
+    setFrozenRows: () => {},
+    getDataRange: () => ({ getValues: () => rows, getFormulas: () => rows.map(r => r.map(() => '')) }),
+    getRange: (r, c, nr, nc) => ({
+      getValues: () => rows.slice(r - 1, r - 1 + (nr || 1)).map(row => row.slice(c - 1, c - 1 + (nc || 1))),
+      getFormulas: () => rows.slice(r - 1, r - 1 + (nr || 1)).map(row => row.slice(c - 1, c - 1 + (nc || 1)).map(() => '')),
+      setValue: v => { rows[r - 1][c - 1] = v; },
+      setValues: arr => { arr.forEach((rowVals, idx) => { while (rows.length < r + idx) rows.push([]); rows[r - 1 + idx] = rowVals; }); },
+      setFontWeight: () => {}
+    }),
+    appendRow: r => { rows.push(r); changeRows.push(r); }
+  }, extra || {});
+  const changeTable = [['Change ID', 'Timestamp', 'Transaction ID', 'Target Table', 'Actor', 'Action', 'Field', 'Old Value', 'New Value', 'Reason', 'Request ID']];
+  const bulkMockSs = {
+    getUrl: () => 'https://example.invalid/sheet',
+    getSheetByName: name => {
+      if (name === 'Source Log') return makeMockSheet(srcTable);
+      if (name === 'Transaction Log') return makeMockSheet(txnTable);
+      if (name === 'Change Log') return makeMockSheet(changeTable);
+      if (name === 'Categories') return makeMockSheet([['Category Name'], ['Refunds']]);
+      return createdSheets[name] || null;
+    },
+    insertSheet: name => {
+      const sh = makeMockSheet([['Holding ID', 'Asset Name', 'Asset Type', 'Match Keywords', 'Ledger Contributions (Cost)', 'Current Market Value', 'Gain / Loss', 'Return (%)', 'Valuation Updated At', 'Notes']]);
+      createdSheets[name] = sh;
+      return sh;
+    }
+  };
+  const bulkTicket = 'bulk-test-ticket';
+  cacheStore['pfis_ticket_' + bulkTicket] = '1';
+  sandbox.LockService = { getScriptLock: () => ({ waitLock: () => {}, hasLock: () => true, releaseLock: () => {} }) };
+  sandbox.Session = { getActiveUser: () => ({ getEmail: () => 'owner@example.com' }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) };
+  sandbox.SpreadsheetApp = { flush: () => {}, openById: () => bulkMockSs };
+  propStore.PFIS_SPREADSHEET_ID = 'mock-id';
+  sandbox.PFIS_MOBILE_GET_BOOTSTRAP = () => ({ success: true, data: { period: '2026-12', transactions: [] } });
+  const bulkRes = sandbox.PFIS_MOBILE_BULK_RESOLVE_SOURCES({
+    sessionTicket: bulkTicket,
+    requestId: 'req-bulk-1',
+    clearAllFailed: true
+  });
+  assert.strictEqual(bulkRes.success, true, 'PFIS_MOBILE_BULK_RESOLVE_SOURCES must succeed cleanly: ' + bulkRes.error);
+  assert.strictEqual(bulkRes.data.updatedCount, 2, 'Should archive only the 2 unarchived PARSE_FAILED rows');
+  assert.strictEqual(srcTable[1][8], 'RESOLVED', 'Linked failed source must resolve to RESOLVED');
+  assert.strictEqual(srcTable[2][8], 'NON_FINANCIAL_IGNORED', 'Unlinked failed source must become NON_FINANCIAL_IGNORED');
+  assert.strictEqual(srcTable[1][18], true);
+  assert.strictEqual(srcTable[2][18], true);
+
+  // Execute PFIS_MOBILE_UPSERT_HOLDING auto-creating Investment Holdings with formulas
+  const holdRes = sandbox.PFIS_MOBILE_UPSERT_HOLDING({
+    sessionTicket: bulkTicket,
+    requestId: 'req-hold-1',
+    assetName: 'Protean NPS',
+    assetType: 'NPS',
+    matchKeywords: 'Protean,NPS',
+    contributedCost: 6853,
+    currentValue: 7200,
+    notes: 'Test NPS valuation'
+  });
+  assert.strictEqual(holdRes.success, true, 'PFIS_MOBILE_UPSERT_HOLDING must succeed cleanly: ' + holdRes.error);
+  assert.ok(createdSheets['Investment Holdings'], 'PFIS_MOBILE_UPSERT_HOLDING should auto-create Investment Holdings tab');
+  const hRows = createdSheets['Investment Holdings'].getDataRange().getValues();
+  assert.strictEqual(hRows[1][1], 'Protean NPS');
+  assert.strictEqual(hRows[1][6], '=F2-E2');
+  assert.strictEqual(hRows[1][7], '=IF(E2>0,(F2-E2)/E2*100,0)');
 
   // 6. TransactionEngine HTTP authorization fail-closed tests
   const teCode = read('src/transaction-engine/TransactionEngine.gs');
@@ -750,13 +972,97 @@ function runFullScriptScenario(opts) {
     'src/mobile-app/MobileDataService.gs',
     'src/mobile-app/Index.html',
     'src/transaction-engine/TransactionEngine.gs',
-    'tests/transaction-engine/PreflightTests.gs'
+    'tests/transaction-engine/PreflightTests.gs',
+    'prompts/gemini/daily-transaction-verifier.md'
   ];
-  const leakPattern = /\b(H610|Sarada|Susil|KUMARPAN|RGDA|FROOTLEHFZ|PFIS_PREVIEW_202611)\b/i;
+  const leakPattern = /\b(H610|Sarada|Susil|KUMARPAN|RGDA|FROOTLEHFZ|PFIS_PREVIEW_202611|1_XynqCifa)\b/i;
   leakFiles.forEach(f => {
-    const m = read(f).match(leakPattern);
+    const content = read(f);
+    const m = content.match(leakPattern);
     assert.strictEqual(m, null, 'Potential personal identifier leaked in ' + f + ': ' + (m && m[0]));
+    assert.strictEqual(/monthly\s+sip\s+growth/i.test(content), false, 'Misleading SIP growth terminology found in ' + f);
   });
+
+  // Financial Rhythm phases (IST), Gemini badges, Story Transparency, Live Clock separation, AI Action Queue UI
+  const uiChecks = vm.runInContext(`
+    const rMorning = getFinancialRhythmPhase(new Date('2026-12-10T03:00:00Z')); // 08:30 IST
+    const rAfternoon = getFinancialRhythmPhase(new Date('2026-12-10T08:45:00Z')); // 14:15 IST
+    const rEvening = getFinancialRhythmPhase(new Date('2026-12-10T13:30:00Z')); // 19:00 IST
+    const rNight = getFinancialRhythmPhase(new Date('2026-12-10T18:00:00Z')); // 23:30 IST
+    const badgeEmail = renderGeminiVerificationBadge({ verifiedByGemini: 'Verified (Email)' });
+    const badgeSms = renderGeminiVerificationBadge({ verifiedByGemini: 'SMS_ONLY (Checked)' });
+    const badgePend = renderGeminiVerificationBadge({ verifiedByGemini: 'Pending Email' });
+
+    state.tab = 'home';
+    state.period = '2026-12';
+    state.viewMode = 'budget_month';
+    state.bootstrap = {
+      period: '2026-12',
+      viewMode: 'budget_month',
+      metadata: { generatedAt: '2026-12-10T14:09:00+05:30', accounts: [] },
+      recentPeriods: ['2026-12'],
+      periodAnalytics: {
+        budget_month: {
+          '2026-12': {
+            previousPeriod: '2026-11',
+            isPartialMonth: true,
+            comparisonMeta: { label: 'vs Nov 26 · Days 1–10 MTD', elapsedDays: 10 },
+            healthScore: { score: 80, grade: 'Strong' },
+            salaryBurn: { safeDailyAllowance: 3000 },
+            kpis: { eligibleIncome: 100000, netConsumption: 30000, debtService: 0, eligibleInvestments: 20000, operatingSurplus: 50000 },
+            wealth: { emergencyReserveMonthsCommitted: 3.5 },
+            categories: [],
+            story: { summary: 'Balanced month', headline: 'Strong surplus', chapters: [] }
+          }
+        }
+      },
+      trajectoryByMode: { budget_month: { months: [] } },
+      forecast: { shortfallRisk: false, lowestExpectedBalance: 50000, alerts: [] },
+      dataIntegrity: {
+        parseSuccessPct: 100, actionableLooseEndsCount: 1, urgentActionableCount: 1, structuredGroups: [],
+        geminiVerification: { verifiedEmailCount: 12, smsCheckedCount: 3, pendingEmailCount: 1, uncheckedCount: 0, pendingQueueCount: 1 }
+      },
+      aiQueue: {
+        pendingCount: 1,
+        executedCount: 1,
+        latestRun: { runId: 'RUN-9', runDate: '2026-12-10 08:05', runStatus: 'COMPLETED', rowsScanned: 16, autoFixed: 1, insights: 'Matched utility invoice via email.' },
+        items: [
+          { queueId: 'AQ-1', actionType: 'FIELD_UPDATE', transactionId: 'TXN-99', field: 'Category', oldValue: 'Uncategorized', newValue: 'Utilities', reason: 'Utility reference detected', evidenceRef: 'Email alert', status: 'PENDING', isPending: true }
+        ]
+      },
+      review: { groups: {} },
+      transactions: [
+        { transactionId: 'TXN-99', merchant: 'Demo Electric', category: 'Uncategorized', date: '2026-12-10', period: '2026-12', budgetMonth: '2026-12', txnType: 'expense', signedAmount: -1200, needsReview: true, validationFlag: 'PROVISIONAL', verifiedByGemini: 'Pending Email', reviewReason: 'Confirm purpose' }
+      ],
+      archivedItems: []
+    };
+    applyBootstrapData(state.bootstrap, state.bootstrap.metadata);
+    const freshnessText = document.getElementById('freshnessLabel').textContent;
+    const homeHtml = document.getElementById('mainView').innerHTML;
+    renderIntegrityTab();
+    const trustHtml = document.getElementById('mainView').innerHTML;
+    closeSheet();
+    const cleanAfterSheetClose = document.body.classList.contains('has-open-overlay');
+    openCommandPalette();
+    const overlayOpenHasCls = document.body.classList.contains('has-open-overlay');
+    closeCommandPalette();
+    const overlayClosedHasCls = document.body.classList.contains('has-open-overlay');
+    ({ rMorning, rAfternoon, rEvening, rNight, badgeEmail, badgeSms, badgePend, freshnessText, homeHtml, trustHtml, cleanAfterSheetClose, overlayOpenHasCls, overlayClosedHasCls });
+  `, sandbox);
+  assert.strictEqual(uiChecks.cleanAfterSheetClose, false, 'Closing sheet must clear body.has-open-overlay when no other overlays are open');
+  assert.strictEqual(uiChecks.rMorning, 'morning');
+  assert.strictEqual(uiChecks.rAfternoon, 'afternoon');
+  assert.strictEqual(uiChecks.rEvening, 'evening');
+  assert.strictEqual(uiChecks.rNight, 'night');
+  assert.ok(uiChecks.badgeEmail.includes('Email Verified'));
+  assert.ok(uiChecks.badgeSms.includes('SMS Checked'));
+  assert.ok(uiChecks.badgePend.includes('Pending Email'));
+  assert.ok(uiChecks.freshnessText.startsWith('Last sync 14:09 IST'), 'Top bar freshness must be labeled Last sync HH:MM IST');
+  assert.ok(uiChecks.homeHtml.includes('id="storyLiveClockTime"') && uiChecks.homeHtml.includes('static-mint-dot'), 'Story banner must show live clock with static mint dot');
+  assert.ok(uiChecks.homeHtml.includes('prov-strip-card') && uiChecks.homeHtml.includes('5 classifications'), 'Story Transparency must be collapsible');
+  assert.ok(uiChecks.trustHtml.includes('Gemini Daily Verifier') && uiChecks.trustHtml.includes('aqPurpose_AQ-1') && uiChecks.trustHtml.includes('revPurpose_TXN-99'), 'Trust Centre must render Gemini Verifier, AI Action Queue Purpose field & pending review Purpose input');
+  assert.strictEqual(uiChecks.overlayOpenHasCls, true, 'Opening command palette must set body.has-open-overlay');
+  assert.strictEqual(uiChecks.overlayClosedHasCls, false, 'Closing command palette must clear body.has-open-overlay');
 
   // Async AI Brief slot patching (no full-page renderHomeTab refresh) & typewriter helper
   const briefRes = vm.runInContext(`
@@ -790,11 +1096,115 @@ function runFullScriptScenario(opts) {
     ({ fullRenderCalls, loadingHtml, finalHtml: slotEl.innerHTML });
   `, sandbox);
   assert.strictEqual(briefRes.fullRenderCalls, 0, 'AI Brief generation must NOT trigger full renderHomeTab() page refresh');
-  assert.ok(briefRes.loadingHtml.includes('skeleton-line'), 'AI Brief loading state should render shimmer skeleton inside #homeAiBriefSlot');
+  assert.ok(briefRes.loadingHtml.includes('skeleton-line') && briefRes.loadingHtml.includes('Live Verified Pulse'), 'AI Brief loading state should render compact Live Verified Pulse inside #homeAiBriefSlot');
+  assert.ok(briefRes.loadingHtml.includes('AI queue pending tap'), 'AI Brief loading state should surface live AI queue status instead of blank boxes');
+  assert.ok(!briefRes.loadingHtml.includes('width:82%'), 'AI Brief loading state should omit tall multi-column grey skeleton placeholders');
   assert.ok(briefRes.finalHtml.includes('homeAiHeadlineText') && briefRes.finalHtml.includes('brief-reveal-step'), 'AI Brief arrival should patch #homeAiBriefSlot in-place with typewriter headline and staggered sections');
 
   vm.runInContext('typewriteIntoElement(document.getElementById("homeAiHeadlineText"), "Hello FINORA", { prefix: "✦ ", instant: true });', sandbox);
   assert.strictEqual(elCache.homeAiHeadlineText.textContent, '✦ Hello FINORA');
+
+  // Non-blocking fonts, ECharts preload, double-render fix & Two-Phase Async Progressive Boot
+  const rawHtml = read('src/mobile-app/Index.html');
+  assert.ok(rawHtml.includes('rel="preload" as="script"') && rawHtml.includes('echarts@5.6.0'), 'ECharts should preload asynchronously in <head>');
+  assert.ok(rawHtml.includes('media="print" onload="this.media=\'all\'"'), 'Google Fonts stylesheet must be non-blocking');
+  ['dark', 'light'].forEach(th => {
+    ['morning', 'afternoon', 'evening', 'night'].forEach(ph => {
+      const sel = `[data-theme="${th}"][data-rhythm="${ph}"] body`;
+      assert.ok(rawHtml.includes(sel), 'Missing Financial Rhythm CSS rule: ' + sel);
+    });
+  });
+  assert.ok(!/data-rhythm="(?:morning|afternoon|evening|night)"\]\s*body\s*\{[^}]*at\s+1[0-8]%\s+0%/i.test(rawHtml), 'Financial Rhythm backdrop must stay clear of the top-left navbar seam');
+
+  const asyncBootRes = vm.runInContext(`
+    // Double-render fix: ECharts onload calls initChartsForActiveTab, NOT renderActiveTab
+    const savedMotion = state.liveMotion;
+    state.liveMotion = false;
+    let homeRendersOnEchartsLoad = 0;
+    const savedRenderHome = renderHomeTab;
+    renderHomeTab = function() { homeRendersOnEchartsLoad++; savedRenderHome(); };
+    state.tab = 'home';
+    state.echartsReady = true;
+
+    // Simulate Phase 1 (PFIS_MOBILE_GET_OVERVIEW_FAST) -> immediate Overview -> Phase 2 (PFIS_MOBILE_GET_BOOTSTRAP)
+    let phase1Cb = null;
+    let phase2Cb = null;
+    window.google.script.run.withSuccessHandler = function(fn) { this._nextSuccess = fn; return this; };
+    window.google.script.run.withFailureHandler = function() { return this; };
+    window.google.script.run.PFIS_MOBILE_GET_OVERVIEW_FAST = function() { phase1Cb = this._nextSuccess; };
+    window.google.script.run.PFIS_MOBILE_GET_BOOTSTRAP = function() { phase2Cb = this._nextSuccess; };
+
+    loadBootstrap('2026-12', 'budget_month');
+    const preSyncHtml = document.getElementById('mainView').innerHTML;
+    const partialPayload = JSON.parse(JSON.stringify(state.bootstrap));
+    partialPayload.isPartialHistory = true;
+    partialPayload.transactions = partialPayload.transactions.slice(0, 1);
+    phase1Cb({ success: true, data: partialPayload, meta: { generatedAt: '2026-12-10T14:09:00+05:30', cacheHit: true } });
+    const afterPhase1Renders = homeRendersOnEchartsLoad;
+    const afterPhase1Fresh = document.getElementById('freshnessLabel').textContent;
+    const hydratedBeforeP2 = state.historyHydrated;
+
+    const fullPayload = JSON.parse(JSON.stringify(partialPayload));
+    fullPayload.isPartialHistory = false;
+    fullPayload.transactions = [
+      partialPayload.transactions[0],
+      { transactionId: 'TXN-100', merchant: 'Demo Grocery', category: 'Food', date: '2026-11-15', period: '2026-11', budgetMonth: '2026-11', txnType: 'expense', signedAmount: -450 }
+    ];
+    phase2Cb({ success: true, data: fullPayload, meta: { generatedAt: '2026-12-10T14:10:00+05:30' } });
+    const afterPhase2Renders = homeRendersOnEchartsLoad;
+    const afterPhase2Fresh = document.getElementById('freshnessLabel').textContent;
+    const hydratedAfterP2 = state.historyHydrated;
+
+    state.liveMotion = savedMotion;
+    renderHomeTab = savedRenderHome;
+    delete window.google.script.run.PFIS_MOBILE_GET_OVERVIEW_FAST;
+    ({ preSyncHtml, afterPhase1Renders, afterPhase1Fresh, hydratedBeforeP2, afterPhase2Renders, afterPhase2Fresh, hydratedAfterP2 });
+  `, sandbox);
+  assert.ok(asyncBootRes.preSyncHtml.includes('storyLiveClockTime') && asyncBootRes.preSyncHtml.includes('loadStep1') && asyncBootRes.preSyncHtml.includes('Security'), 'Initial loading skeleton should show live IST clock, 3-step stages, and FINORA dimensions immediately');
+  const openDivCount = (asyncBootRes.preSyncHtml.match(/<div\b/g) || []).length;
+  const closeDivCount = (asyncBootRes.preSyncHtml.match(/<\/div>/g) || []).length;
+  assert.strictEqual(openDivCount, closeDivCount, 'startAnimatedLoader HTML must have balanced <div> tags (' + openDivCount + ' open vs ' + closeDivCount + ' close)');
+  assert.strictEqual(asyncBootRes.afterPhase1Renders, 1, 'Phase 1 fast overview should paint Home once');
+  assert.ok(asyncBootRes.afterPhase1Fresh.includes('Overview live'), 'Phase 1 should indicate background history sync quietly');
+  assert.strictEqual(asyncBootRes.hydratedBeforeP2, false);
+  assert.strictEqual(asyncBootRes.afterPhase2Renders, 1, 'Phase 2 background hydration must NOT re-render/flash Overview DOM if user is still on Home');
+  assert.ok(asyncBootRes.afterPhase2Fresh.includes('Last sync 14:10') && asyncBootRes.afterPhase2Fresh.includes('2 txns'), 'Phase 2 should update freshness label with full txn count');
+  assert.strictEqual(asyncBootRes.hydratedAfterP2, true);
+
+  // Accounts Investment Holdings UI, Data Health bulk clear button & Panda Prompt-to-Edit Apply card
+  const featureUi = vm.runInContext(`
+    state.bootstrap.accounts = {
+      banksAndWallets: [],
+      creditCards: [],
+      cardReconciliation: [],
+      savingsSweeps: [],
+      investmentHoldings: {
+        sheetExists: true,
+        holdings: [{ holdingId: 'H-1', assetName: 'Protean NPS', assetType: 'NPS', contributedCost: 6853, currentValue: 7200, gainLoss: 347, returnPct: 5.06, matchedTxnCount: 1 }],
+        untrackedContributions: [{ transactionId: 'T-2', date: '2026-12-05', merchant: 'Index SIP', amount: 5000, category: 'Investment & savings', isExternalCredit: false }],
+        summary: { totalContributed: 6853, totalMarketValue: 7200, totalGainLoss: 347, overallReturnPct: 5.06, untrackedCount: 1 }
+      }
+    };
+    renderAccountsTab();
+    const accHtml = document.getElementById('mainView').innerHTML;
+
+    state.bootstrap.dataIntegrity.structuredGroups = [
+      { key: 'parsing_failures', isActionable: true, items: [{ caseId: 'SRC-1', sourceId: 'SRC-1', date: '2026-12-01', title: 'EMAIL Capture', reason: 'Old alert' }] }
+    ];
+    renderIntegrityTab();
+    const trustClearHtml = document.getElementById('mainView').innerHTML;
+
+    state.askThread = [
+      { role: 'user', text: 'Update Protean NPS' },
+      { role: 'assistant', data: { verdict: 'Ready to update.', bullets: [], proposedEdits: [{ target: 'UPDATE_TXN', label: 'Rename 202612-048', transactionId: '202612-048', updates: { merchantCleaned: 'Protean NPS' } }] } }
+    ];
+    renderAskThread(true);
+    const askApplyHtml = document.getElementById('askChatThread').innerHTML;
+    ({ accHtml, trustClearHtml, askApplyHtml });
+  `, sandbox);
+  assert.ok(featureUi.accHtml.includes('Investment Holdings &amp; SIP / NPS Valuation') && featureUi.accHtml.includes('+ Track Value'), 'Accounts tab should render Investment Holdings & untracked SIP CTA');
+  assert.ok(featureUi.trustClearHtml.includes('Clear Stale Parse Alerts (1)'), 'Data Health must show 1-tap Clear Stale Parse Alerts button when parse alerts exist');
+  assert.ok(featureUi.askApplyHtml.includes('Proposed Sheet Edit:') && featureUi.askApplyHtml.includes('Apply Change'), 'Ask Panda must render 1-tap Apply Change card for proposedEdits');
 }
 
 function testFullScriptBoot() {

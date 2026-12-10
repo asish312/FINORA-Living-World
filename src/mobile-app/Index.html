@@ -6,7 +6,10 @@
   <title>FINORA — See Beyond Your Money · Your money, understood.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
   <style>
     :root {
       /* ================================================================
@@ -306,7 +309,7 @@
     }
     .view-animate { animation: viewFadeSlide var(--dur-med) var(--ease-out) both; width: 100%; min-width: 0; }
 
-    .main { width: 100%; padding: 12px 14px 28px; display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+    .main { width: 100%; padding: 12px 14px calc(var(--nav-h) + env(safe-area-inset-bottom, 10px) + 76px); display: flex; flex-direction: column; gap: 11px; min-width: 0; }
     .grid-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; width: 100%; }
     .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
     .ratio-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
@@ -735,14 +738,29 @@
        P1 — Home: "Today in Your Money Story" (Story Feed + Evidence Rail)
        ================================================================ */
     .story-header-strip {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      flex-wrap: wrap; padding: 11px 14px;
+      display: flex; flex-direction: column; gap: 6px; padding: 11px 14px;
       background: var(--surface); border: 1px solid var(--border);
       border-radius: var(--radius);
       backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
     }
-    .story-header-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .story-header-date { font-size: 10.5px; color: var(--muted); font-family: var(--font-mono); letter-spacing: 0.02em; }
+    .story-header-main-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      flex-wrap: wrap; width: 100%;
+    }
+    .story-header-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+    .story-header-meta-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; width: 100%;
+    }
+    .story-header-date { font-size: 10.5px; color: var(--muted); font-family: var(--font-mono); letter-spacing: 0.04em; text-transform: uppercase; }
+    .story-live-clock {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-family: var(--font-mono); font-size: 12px; font-weight: 700;
+      color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
+    .static-mint-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0;
+    }
+    .story-header-comp { font-size: 10.5px; color: var(--muted); }
     .story-header-title {
       font-family: var(--font-display); font-size: 17px; font-weight: 700;
       letter-spacing: -0.015em; color: var(--text); display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
@@ -1534,7 +1552,7 @@
       .alert-pill-btn { padding: 0 7px; font-size: 10px; height: 30px; }
       .icon-btn { width: 30px; height: 30px; }
       .filter-strip select { max-width: 44vw; font-size: 10.5px; padding: 4px 7px; }
-      .main { padding: 10px 10px 26px; gap: 10px; }
+      .main { padding: 10px 10px calc(var(--nav-h) + env(safe-area-inset-bottom, 10px) + 74px); gap: 10px; }
       .card { padding: 11px 11px; }
       .wealth-eq-grid, .runway-alt-grid { grid-template-columns: repeat(auto-fit, minmax(98px, 1fr)); gap: 6px; }
       .acc-intel-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
@@ -2086,7 +2104,7 @@
         padding-inline: 8px;
       }
       .topbar { padding-inline: 20px; }
-      .main { padding: 15px 20px 32px; gap: 13px; }
+      .main { padding: 15px 20px 88px; gap: 13px; }
       .fab { bottom: 20px; right: 20px; }
 
       /* Collapsed Icon-Rail Sidebar State */
@@ -2768,16 +2786,72 @@
     .app-frame { position: relative; z-index: 1; width: 100%; max-width: 100vw; min-width: 0; overflow-x: hidden; }
     .app-shell { width: 100%; max-width: 100%; min-width: 0; overflow-x: hidden; }
 
-    /* Deep cosmic nebula atmosphere + true translucent glass panels (Dark Mode) */
+    /* Hide floating controls when drawers/modals are open so nothing overlaps actions */
+    body.has-open-overlay .finora-ai-floating-wrap,
+    body.has-open-overlay .fab {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      transform: translateY(8px) scale(0.95);
+    }
+    .fab { transition: transform var(--dur-fast) var(--ease-out), opacity 220ms var(--ease-out); }
+
+    /* Deep cosmic nebula atmosphere + Financial Rhythm smooth time-of-day ambience (kept clear of top-left nav seam) */
     [data-theme="dark"] body {
       background-color: #050814;
       background-image:
-        radial-gradient(52% 420px at 12% 4%, rgba(34, 211, 238, 0.11), transparent 72%),
-        radial-gradient(50% 440px at 88% 8%, rgba(139, 92, 246, 0.14), transparent 74%),
-        radial-gradient(45% 380px at 52% 96%, rgba(53, 214, 176, 0.08), transparent 72%),
-        radial-gradient(38% 300px at 78% 58%, rgba(56, 189, 248, 0.06), transparent 70%);
+        radial-gradient(65% 55% at 74% 14%, rgba(56, 189, 248, 0.08), transparent 78%),
+        radial-gradient(60% 55% at 52% 88%, rgba(139, 92, 246, 0.09), transparent 80%);
       background-repeat: no-repeat;
       background-attachment: fixed;
+      transition: background-color 600ms ease, background-image 600ms ease;
+    }
+    [data-theme="dark"][data-rhythm="morning"] body {
+      background-color: #050B16;
+      background-image:
+        radial-gradient(65% 55% at 76% 14%, rgba(52, 245, 197, 0.10), transparent 78%),
+        radial-gradient(60% 55% at 48% 88%, rgba(56, 189, 248, 0.10), transparent 80%);
+    }
+    [data-theme="dark"][data-rhythm="afternoon"] body {
+      background-color: #050916;
+      background-image:
+        radial-gradient(65% 55% at 74% 14%, rgba(34, 211, 238, 0.09), transparent 78%),
+        radial-gradient(60% 55% at 52% 88%, rgba(99, 102, 241, 0.10), transparent 80%);
+    }
+    [data-theme="dark"][data-rhythm="evening"] body {
+      background-color: #060714;
+      background-image:
+        radial-gradient(62% 52% at 78% 16%, rgba(168, 85, 247, 0.12), transparent 78%),
+        radial-gradient(56% 52% at 62% 88%, rgba(245, 158, 11, 0.07), transparent 82%);
+    }
+    [data-theme="dark"][data-rhythm="night"] body {
+      background-color: #030610;
+      background-image:
+        radial-gradient(60% 50% at 76% 16%, rgba(56, 189, 248, 0.05), transparent 78%),
+        radial-gradient(55% 50% at 52% 88%, rgba(99, 102, 241, 0.07), transparent 80%);
+    }
+    [data-theme="light"][data-rhythm="morning"] body {
+      background-image:
+        radial-gradient(62% 52% at 76% 14%, rgba(16, 185, 129, 0.08), transparent 78%),
+        radial-gradient(56% 52% at 48% 88%, rgba(56, 189, 248, 0.08), transparent 80%);
+    }
+    [data-theme="light"][data-rhythm="afternoon"] body {
+      background-image:
+        radial-gradient(62% 52% at 76% 14%, rgba(56, 189, 248, 0.07), transparent 78%),
+        radial-gradient(56% 52% at 52% 88%, rgba(99, 102, 241, 0.06), transparent 80%);
+    }
+    [data-theme="light"][data-rhythm="evening"] body {
+      background-image:
+        radial-gradient(62% 52% at 78% 16%, rgba(139, 92, 246, 0.08), transparent 78%),
+        radial-gradient(56% 52% at 62% 88%, rgba(245, 158, 11, 0.07), transparent 80%);
+    }
+    [data-theme="light"][data-rhythm="night"] body {
+      background-image:
+        radial-gradient(58% 50% at 76% 16%, rgba(99, 102, 241, 0.06), transparent 78%),
+        radial-gradient(54% 50% at 52% 88%, rgba(56, 189, 248, 0.05), transparent 80%);
+    }
+    [data-theme="light"] .topbar,
+    [data-theme="light"] .bottom-nav {
+      background: rgba(255, 255, 255, 0.94);
     }
     [data-theme="dark"] .card,
     [data-theme="dark"] .story-chapter-card,
@@ -2791,13 +2865,13 @@
       box-shadow: 0 10px 32px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
     [data-theme="dark"] .desktop-sidebar {
-      background: rgba(8, 13, 26, 0.72);
+      background: rgba(7, 11, 22, 0.90);
       backdrop-filter: blur(22px);
       -webkit-backdrop-filter: blur(22px);
     }
     [data-theme="dark"] .topbar,
     [data-theme="dark"] .bottom-nav {
-      background: rgba(6, 10, 22, 0.74);
+      background: rgba(7, 11, 22, 0.88);
     }
     [data-theme="dark"] .kpi-spark-card {
       background: linear-gradient(145deg, rgba(18, 27, 52, 0.62) 0%, rgba(10, 15, 31, 0.70) 100%);
@@ -3055,7 +3129,27 @@
       --living-border: rgba(56, 189, 248, 0.36);
     }
 
-    /* Consistent Provenance Labeling (Verified Fact / Calculated / Forecast / Assumption / AI) */
+    /* Collapsible Story Transparency Legend (Verified Fact / Calculated / Forecast / Assumption / AI) */
+    .prov-strip-card {
+      padding: 9px 12px; border-radius: 12px;
+      background: rgba(13, 20, 39, 0.48); border: 1px solid var(--border);
+      font-size: 10px; color: var(--muted);
+    }
+    [data-theme="light"] .prov-strip-card { background: rgba(241, 245, 249, 0.92); }
+    .prov-strip-summary {
+      list-style: none; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .prov-strip-summary::-webkit-details-marker { display: none; }
+    .prov-legend-grid {
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
+      margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border);
+    }
+    @media (min-width: 720px) { .prov-legend-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .prov-legend-item {
+      display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+      font-size: 10.5px; color: var(--text);
+    }
     .prov-strip {
       display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
       padding: 6px 10px; border-radius: 12px;
@@ -4485,6 +4579,9 @@
       bulkMode: false,
       bulkSelectedIds: {},
       loaderTimer: null,
+      bootSeq: 0,
+      historyHydrated: false,
+      historySyncing: false,
       pageTransitionTimer: null,
       greetingTypedSession: false,
       activeChartContext: null,
@@ -4591,8 +4688,121 @@
     //   - Throttled to ~30fps, ~34 particles desktop / ~16 mobile.
     //   - Auto-pauses on light theme, hidden tab, or prefers-reduced-motion.
     // ========================================================================
+    const RHYTHM_PALETTES = {
+      morning: { label: 'Morning Fresh', colors: ['#5EEAD4', '#38BDF8', '#FDE68A', '#A7F3D0', '#E2E8F0'], speedScale: 1.08, alphaBase: 0.14, alphaAmp: 0.28 },
+      afternoon: { label: 'Afternoon Flow', colors: ['#35D6B0', '#38BDF8', '#9B83FF', '#60A5FA', '#E2E8F0'], speedScale: 1.0, alphaBase: 0.12, alphaAmp: 0.26 },
+      evening: { label: 'Evening Glow', colors: ['#F5B544', '#C084FC', '#FB923C', '#9B83FF', '#FDE68A'], speedScale: 0.82, alphaBase: 0.14, alphaAmp: 0.28 },
+      night: { label: 'Night Calm', colors: ['#818CF8', '#9B83FF', '#38BDF8', '#94A3B8', '#CBD5E1'], speedScale: 0.58, alphaBase: 0.09, alphaAmp: 0.20 }
+    };
+
+    function getFinancialRhythmLabel(phase) {
+      const p = phase || getFinancialRhythmPhase();
+      return (RHYTHM_PALETTES[p] && RHYTHM_PALETTES[p].label) || 'Afternoon Flow';
+    }
+
+    function getIstClockParts(nowInput) {
+      const dt = nowInput instanceof Date ? nowInput : new Date(nowInput || Date.now());
+      try {
+        const fmt = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Kolkata',
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false
+        });
+        const parts = {};
+        fmt.formatToParts(dt).forEach(p => { parts[p.type] = p.value; });
+        const rawHour = parseInt(parts.hour, 10);
+        const hour = isNaN(rawHour) ? 12 : (rawHour === 24 ? 0 : rawHour);
+        const minute = String(parts.minute || '00').padStart(2, '0');
+        const hhmm = String(hour).padStart(2, '0') + ':' + minute;
+        const weekdayUpper = String(parts.weekday || 'TODAY').toUpperCase();
+        const dayStr = String(parts.day || dt.getUTCDate());
+        const monthUpper = String(parts.month || '').toUpperCase();
+        const yearStr = String(parts.year || dt.getUTCFullYear());
+        return {
+          hour: hour,
+          minute: minute,
+          hhmm: hhmm,
+          storyDateLine: weekdayUpper + ' · ' + dayStr + ' ' + monthUpper + ' ' + yearStr
+        };
+      } catch (e) {
+        const istMs = dt.getTime() + 330 * 60000;
+        const ist = new Date(istMs);
+        const days = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+        const months = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+        const hour = ist.getUTCHours();
+        const minute = String(ist.getUTCMinutes()).padStart(2, '0');
+        return {
+          hour: hour,
+          minute: minute,
+          hhmm: String(hour).padStart(2, '0') + ':' + minute,
+          storyDateLine: days[ist.getUTCDay()] + ' · ' + ist.getUTCDate() + ' ' + months[ist.getUTCMonth()] + ' ' + ist.getUTCFullYear()
+        };
+      }
+    }
+
+    function getFinancialRhythmPhase(nowInput) {
+      const parts = getIstClockParts(nowInput);
+      const h = parts.hour;
+      if (h >= 5 && h < 12) return 'morning';
+      if (h >= 12 && h < 17) return 'afternoon';
+      if (h >= 17 && h < 21) return 'evening';
+      return 'night';
+    }
+
+    function applyFinancialRhythmTheme(nowInput) {
+      const phase = getFinancialRhythmPhase(nowInput);
+      if (document && document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+        document.documentElement.setAttribute('data-rhythm', phase);
+      }
+      return phase;
+    }
+
+    function startLiveStoryClock() {
+      const updateNow = () => {
+        const parts = getIstClockParts();
+        const nextPhase = applyFinancialRhythmTheme();
+        const dateEl = document.getElementById('storyLiveDateLine');
+        if (dateEl && dateEl.textContent !== parts.storyDateLine) {
+          dateEl.textContent = parts.storyDateLine;
+        }
+        const timeEl = document.getElementById('storyLiveClockTime');
+        if (timeEl && timeEl.textContent !== parts.hhmm) {
+          timeEl.textContent = parts.hhmm;
+        }
+        const rEl = document.getElementById('storyRhythmLabel');
+        const nextLbl = getFinancialRhythmLabel(nextPhase);
+        if (rEl && rEl.textContent !== nextLbl) {
+          rEl.textContent = nextLbl;
+        }
+        if (window.__finoraLastRhythmPhase !== nextPhase) {
+          window.__finoraLastRhythmPhase = nextPhase;
+          if (COSMIC_BG_CONTROLLER && typeof COSMIC_BG_CONTROLLER.sync === 'function') {
+            COSMIC_BG_CONTROLLER.sync();
+          }
+        }
+      };
+      updateNow();
+      if (!window.__finoraStoryClockTimer && typeof setInterval === 'function') {
+        window.__finoraStoryClockTimer = setInterval(updateNow, 15000);
+      }
+    }
+
+    function syncOverlayBodyClass() {
+      if (!document || !document.body || !document.body.classList) return;
+      const sheetOpen = Boolean(document.getElementById('sheetBackdrop') && document.getElementById('sheetBackdrop').classList.contains('open'));
+      const fsOpen = Boolean(document.getElementById('fsChartModal') && document.getElementById('fsChartModal').classList.contains('open'));
+      const cmdOpen = Boolean(document.getElementById('cmdPaletteBackdrop') && document.getElementById('cmdPaletteBackdrop').classList.contains('open'));
+      document.body.classList.toggle('has-open-overlay', sheetOpen || fsOpen || cmdOpen);
+    }
+
     let COSMIC_BG_CONTROLLER = null;
     function initCosmicAmbientBg() {
+      applyFinancialRhythmTheme();
       if (COSMIC_BG_CONTROLLER) {
         COSMIC_BG_CONTROLLER.sync();
         return;
@@ -4602,26 +4812,31 @@
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      const COLORS = ['#35D6B0', '#38BDF8', '#9B83FF', '#A855F7', '#E2E8F0'];
       let w = window.innerWidth, h = window.innerHeight, dpr = 1;
       let stars = [];
       let rafId = null;
       let lastDraw = 0;
 
+      function getPalette() {
+        const phase = applyFinancialRhythmTheme();
+        return RHYTHM_PALETTES[phase] || RHYTHM_PALETTES.afternoon;
+      }
+
       function seedStars() {
         const isMobile = window.innerWidth < 768;
-        const count = isMobile ? 16 : 34;
+        const count = isMobile ? 20 : 44;
+        const pal = getPalette();
         stars = [];
         for (let i = 0; i < count; i++) {
           stars.push({
             x: Math.random() * w,
             y: Math.random() * h,
-            vx: (Math.random() - 0.5) * 0.14,
-            vy: -0.05 - Math.random() * 0.12,
-            r: 0.7 + Math.random() * 1.35,
+            vx: (Math.random() - 0.5) * 0.15,
+            vy: -0.05 - Math.random() * 0.13,
+            r: 0.85 + Math.random() * 1.65,
             phase: Math.random() * Math.PI * 2,
             twinkle: 0.6 + Math.random() * 1.1,
-            color: COLORS[i % COLORS.length]
+            color: pal.colors[i % pal.colors.length]
           });
         }
       }
@@ -4651,28 +4866,30 @@
         }
         lastDraw = ts;
 
+        const pal = getPalette();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
 
         const tSec = ts * 0.001;
         for (let i = 0; i < stars.length; i++) {
           const s = stars[i];
-          s.x += s.vx;
-          s.y += s.vy;
+          s.x += s.vx * pal.speedScale;
+          s.y += s.vy * pal.speedScale;
           if (s.y < -10) { s.y = h + 10; s.x = Math.random() * w; }
           if (s.x < -10) s.x = w + 10;
           if (s.x > w + 10) s.x = -10;
 
-          const alpha = 0.09 + (0.5 + 0.5 * Math.sin(tSec * s.twinkle + s.phase)) * 0.22;
+          const col = pal.colors[i % pal.colors.length];
+          const alpha = pal.alphaBase + (0.5 + 0.5 * Math.sin(tSec * s.twinkle * pal.speedScale + s.phase)) * pal.alphaAmp;
           ctx.beginPath();
           ctx.arc(s.x, s.y, s.r * 2.5, 0, Math.PI * 2);
-          ctx.fillStyle = s.color;
+          ctx.fillStyle = col;
           ctx.globalAlpha = alpha * 0.25;
           ctx.fill();
 
           ctx.beginPath();
           ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-          ctx.fillStyle = s.color;
+          ctx.fillStyle = col;
           ctx.globalAlpha = alpha;
           ctx.fill();
         }
@@ -4743,7 +4960,9 @@
       s.onload = () => {
         installEChartsLivingHook();
         state.echartsReady = true;
-        if (state.bootstrap) renderActiveTab();
+        if (state.bootstrap) {
+          try { initChartsForActiveTab('all'); } catch (e) {}
+        }
       };
       s.onerror = () => {
         if (!fallbackAttempt) {
@@ -4834,10 +5053,18 @@
         state.filterCategory = '';
         state.filterMerchant = '';
         state.filterDate = '';
+        if (state.bootstrap && state.bootstrap.isPartialHistory && !getActiveAnalytics()) {
+          loadBootstrap(state.period, state.viewMode, { fullOnly: true });
+          return;
+        }
         renderActiveTab();
       });
       document.getElementById('viewModeSelect').addEventListener('change', e => {
         state.viewMode = e.target.value;
+        if (state.bootstrap && state.bootstrap.isPartialHistory && !getActiveAnalytics()) {
+          loadBootstrap(state.period, state.viewMode, { fullOnly: true });
+          return;
+        }
         renderActiveTab();
       });
       document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -5531,16 +5758,8 @@
         const shell = collectShellElements();
         shellEls = shell.list;
         activeStages = buildStageQueue(shell);
-
-        if (!isLiveMotionEnabled()) {
-          finishAllImmediately();
-          return;
-        }
-
-        // Hide shell items so they construct one-by-one in lockstep with % progress
-        document.body.classList.add('is-boot-constructing');
-        shell.list.forEach(el => el.classList.add('boot-shell-pending'));
-        revealStage(0);
+        // Keep navigation & header chrome visible immediately (zero artificial shell hiding delay)
+        finishAllImmediately();
       }
 
       window.FINORA_BOOT_CONSTRUCTOR = {
@@ -5554,43 +5773,80 @@
       };
     })();
 
+    function getFinancialRhythmGreeting(phase) {
+      const p = phase || getFinancialRhythmPhase();
+      if (p === 'morning') return 'Good morning · Opening today’s verified financial story';
+      if (p === 'afternoon') return 'Good afternoon · Syncing today’s verified ledger';
+      if (p === 'evening') return 'Good evening · Wrapping up today’s financial story';
+      return 'Quiet night review · Opening verified ledger';
+    }
+
+    const FINORA_LOADING_PRINCIPLES = [
+      'Card settlements & self-transfers stay separated so no rupee is ever double-counted.',
+      'Monthly SIP contributions are tracked separately from portfolio market valuation.',
+      'Safe Daily spend updates automatically as verified bills clear each day.',
+      'Security, Growth, Living & Giving stay anchored to your verified cash buffer.'
+    ];
+
     function startAnimatedLoader() {
       stopAnimatedLoader();
       cancelPendingPageTransition();
-      let idx = 0;
-      const todayLabel = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      const istParts = getIstClockParts();
+      const rhythmPhase = applyFinancialRhythmTheme();
+      const principle = FINORA_LOADING_PRINCIPLES[istParts.hour % FINORA_LOADING_PRINCIPLES.length];
 
       document.getElementById('mainView').innerHTML = `
         <div class="loader-stage" id="finoraLoaderStage">
           ${window.FINORA_COMPANION_CTRL ? window.FINORA_COMPANION_CTRL.renderLoadingStoryHtml() : ''}
           <div class="story-header-strip boot-field" id="bfHeader">
-            <div class="story-header-left">
-              <div class="story-header-date">${esc(todayLabel)} · Assembling Live Workspace</div>
-              <div class="story-header-title">
-                <span>Your Financial Story</span>
-                <span class="boot-sync-pill">
-                  <span class="live-pulse-dot"></span>
-                  <span id="loaderStatusMsg">${esc(LOADING_MESSAGES[0])}</span>
-                  <span class="badge teal num" id="loaderPctBadge" style="font-size:10px;padding:1px 6px;">15%</span>
-                  <span class="boot-progress-mini"><span class="boot-progress-mini-fill" id="loaderBarFill" style="width:15%;"></span></span>
+            <div class="story-header-meta-row">
+              <div class="story-header-date" id="storyLiveDateLine">${esc(istParts.storyDateLine)}</div>
+              <div class="story-live-clock" id="storyLiveClock">
+                <span class="static-mint-dot" aria-hidden="true"></span>
+                <span class="num" id="storyLiveClockTime">${esc(istParts.hhmm)}</span>
+                <span style="font-size:11px;font-weight:600;color:var(--muted);">IST</span>
+              </div>
+            </div>
+            <div class="story-header-main-row">
+              <div class="story-header-left">
+                <div class="story-header-comp">${esc(getFinancialRhythmGreeting(rhythmPhase))} · ${esc(getFinancialRhythmLabel(rhythmPhase))}</div>
+                <div class="story-header-title">
+                  <span>Your Financial Story</span>
+                  <span class="boot-sync-pill">
+                    <span class="live-pulse-dot"></span>
+                    <span id="loaderStatusMsg">Step 1/3 · Session verified</span>
+                    <span class="badge teal num" id="loaderPctBadge" style="font-size:10px;padding:1px 6px;">1/3</span>
+                    <span class="boot-progress-mini"><span class="boot-progress-mini-fill" id="loaderBarFill" style="width:33%;"></span></span>
+                  </span>
+                </div>
+              </div>
+              <div class="story-header-chips">
+                <div class="hdr-stat-chip" style="cursor:default;">
+                  <span class="dot" style="background:var(--accent);"></span>
+                  <span>Readiness</span>
+                  <span class="boot-val-bar sm" style="width:44px;display:inline-block;"></span>
+                </div>
+                <div class="hdr-stat-chip" style="cursor:default;">
+                  <span class="dot" style="background:var(--ai);"></span>
+                  <span>Safe Daily</span>
+                  <span class="boot-val-bar sm" style="width:52px;display:inline-block;"></span>
+                </div>
+                <span id="loaderSlowRetry" style="display:none;">
+                  <button type="button" class="pill active" onclick="loadBootstrap()">Retry Sync</button>
                 </span>
               </div>
             </div>
-            <div class="story-header-chips">
-              <div class="hdr-stat-chip" style="cursor:default;">
-                <span class="dot" style="background:var(--accent);"></span>
-                <span>Readiness</span>
-                <span class="boot-val-bar sm" style="width:44px;display:inline-block;"></span>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border);margin-top:2px;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;">
+                <span class="badge ok" id="loadStep1">✓ Session</span>
+                <span class="badge teal" id="loadStep2">● Active Month</span>
+                <span class="badge" id="loadStep3" style="opacity:0.65;">○ Full History (Async)</span>
               </div>
-              <div class="hdr-stat-chip" style="cursor:default;">
-                <span class="dot" style="background:var(--ai);"></span>
-                <span>Safe Daily</span>
-                <span class="boot-val-bar sm" style="width:52px;display:inline-block;"></span>
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:10px;color:var(--muted);">
+                <span>Security</span><span>·</span><span>Growth</span><span>·</span><span>Living</span><span>·</span><span>Giving</span>
               </div>
-              <span id="loaderSlowRetry" style="display:none;">
-                <button type="button" class="pill active" onclick="loadBootstrap()">Retry Sync</button>
-              </span>
             </div>
+            <div class="c-muted" style="font-size:11px;">✦ ${esc(principle)}</div>
           </div>
 
           <div class="kpi-spark-grid">
@@ -5830,36 +6086,33 @@
 
       if (window.FINORA_BOOT_CONSTRUCTOR) window.FINORA_BOOT_CONSTRUCTOR.start();
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.startLoadingSequence();
+      startLiveStoryClock();
 
       const progressMilestones = [
-        { pct: 15, stage: 0, msgIdx: 0 },
-        { pct: 30, stage: 1, msgIdx: 1 },
-        { pct: 46, stage: 2, msgIdx: 1 },
-        { pct: 62, stage: 3, msgIdx: 2 },
-        { pct: 76, stage: 4, msgIdx: 3 },
-        { pct: 88, stage: 5, msgIdx: 4 },
-        { pct: 93, stage: 6, msgIdx: 4 },
-        { pct: 95, stage: -1, msgIdx: 4 },
-        { pct: 96, stage: -1, msgIdx: 4 }
+        { pct: 33, badge: '1/3', msg: 'Step 1/3 · Verifying sheet snapshot', step2: 'active' },
+        { pct: 66, badge: '2/3', msg: 'Step 2/3 · Computing active month Overview', step2: 'done' },
+        { pct: 90, badge: '2/3', msg: 'Step 2/3 · Finalizing charts & Safe Daily', step2: 'done' }
       ];
       let stepIdx = 0;
       state.loaderTimer = setInterval(() => {
         if (stepIdx < progressMilestones.length - 1) stepIdx++;
         const m = progressMilestones[stepIdx] || progressMilestones[progressMilestones.length - 1];
-        if (m.stage >= 0 && window.FINORA_BOOT_CONSTRUCTOR && typeof window.FINORA_BOOT_CONSTRUCTOR.revealStage === 'function') {
-          window.FINORA_BOOT_CONSTRUCTOR.revealStage(m.stage);
-        }
         const el = document.getElementById('loaderStatusMsg');
-        if (el) el.textContent = LOADING_MESSAGES[Math.min(LOADING_MESSAGES.length - 1, m.msgIdx)];
+        if (el) el.textContent = m.msg;
         const bar = document.getElementById('loaderBarFill');
         if (bar) bar.style.width = m.pct + '%';
         const pctEl = document.getElementById('loaderPctBadge');
-        if (pctEl) pctEl.textContent = m.pct + '%';
-      }, 760);
+        if (pctEl) pctEl.textContent = m.badge;
+        const st2 = document.getElementById('loadStep2');
+        if (st2 && m.step2 === 'done') {
+          st2.className = 'badge ok';
+          st2.textContent = '✓ Active Month';
+        }
+      }, 320);
       state.loaderSlowTimer = setTimeout(() => {
         const sr = document.getElementById('loaderSlowRetry');
         if (sr) sr.style.display = 'inline-flex';
-      }, 22000);
+      }, 18000);
     }
 
     function stopAnimatedLoader() {
@@ -5869,14 +6122,93 @@
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.stopLoadingSequence();
     }
 
-    function loadBootstrap(period, viewMode) {
+    function syncBootstrapChromeMetadata(data, meta) {
+      const reviewItemsNow = (data && data.review && Array.isArray(data.review.items)) ? data.review.items : [];
+      const accSel = document.getElementById('accountFilterSelect');
+      if (accSel) {
+        const isSheetErrRe = /^#(REF|VALUE|NAME|N\/A|DIV\/0|NUM|NULL)!?$/i;
+        const accOpts = ((data.metadata && data.metadata.accounts) || []).filter(a => {
+          const c = String(a && a.code || '').trim();
+          const l = String(a && a.label || '').trim();
+          return c && !isSheetErrRe.test(c) && !isSheetErrRe.test(l);
+        });
+        accSel.innerHTML = '<option value="">All Accounts</option>' + accOpts.map(a =>
+          '<option value="' + esc(a.code) + '"' + (a.code === state.filterAccount ? ' selected' : '') + '>' + esc(a.label) + '</option>'
+        ).join('');
+      }
+      const pSel = document.getElementById('periodSelect');
+      if (pSel && Array.isArray(data.availablePeriods)) {
+        pSel.innerHTML = data.availablePeriods.map(p => '<option value="' + esc(p) + '"' + (p === state.period ? ' selected' : '') + '>' + esc(p) + '</option>').join('');
+      }
+      const freshEl = document.getElementById('freshnessLabel');
+      if (freshEl) {
+        const syncTime = (meta && meta.generatedAt) ? (meta.generatedAt.slice(11, 16) + ' IST') : '';
+        if (data.isPartialHistory) {
+          freshEl.textContent = (syncTime ? ('Last sync ' + syncTime + ' · ') : '') + 'Overview live · Syncing full history…';
+        } else {
+          freshEl.textContent = (syncTime ? ('Last sync ' + syncTime + ' · ') : 'Last sync · ') + (data.transactions ? data.transactions.length : 0) + ' txns';
+        }
+      }
+      return reviewItemsNow;
+    }
+
+    function hydrateFullHistoryInBackground(seq, targetPeriod, targetViewMode) {
+      if (!window.google || !google.script || !google.script.run || typeof google.script.run.PFIS_MOBILE_GET_BOOTSTRAP !== 'function') return;
+      state.historySyncing = true;
+      google.script.run
+        .withSuccessHandler(res => {
+          if (seq !== state.bootSeq) return;
+          state.historySyncing = false;
+          if (!res || !res.success || !res.data) return;
+          const prevTab = state.tab;
+          const prevPeriod = state.period;
+          const prevViewMode = state.viewMode;
+          const full = res.data;
+          full.isPartialHistory = false;
+          state.bootstrap = full;
+          state.historyHydrated = true;
+          state.merchantIntelCache = null;
+          state.merchantIntelKey = '';
+          if (prevPeriod && Array.isArray(full.availablePeriods) && full.availablePeriods.indexOf(prevPeriod) !== -1) {
+            state.period = prevPeriod;
+          }
+          if (prevViewMode) state.viewMode = prevViewMode;
+          syncBootstrapChromeMetadata(full, res.meta);
+          // Re-render only if user moved off Overview, or requested period/mode wasn't in fast slice
+          if (prevTab !== 'home' && prevTab !== 'flow') {
+            renderActiveTab();
+          }
+        })
+        .withFailureHandler(() => {
+          if (seq !== state.bootSeq) return;
+          state.historySyncing = false;
+          const freshEl = document.getElementById('freshnessLabel');
+          if (freshEl && state.bootstrap && state.bootstrap.isPartialHistory) {
+            freshEl.textContent = 'Overview live · Tap ↻ for full history';
+          }
+        })
+        .PFIS_MOBILE_GET_BOOTSTRAP({
+          sessionTicket: SESSION_TICKET,
+          period: targetPeriod || state.period || '',
+          viewMode: targetViewMode || state.viewMode || 'budget_month'
+        });
+    }
+
+    function loadBootstrap(period, viewMode, opts) {
       if (!window.google || !google.script || !google.script.run) {
         renderErrorBanner('FINORA must be opened via your Google Apps Script Web App URL to sync with your live Google Sheet.');
         return;
       }
+      const seq = ++state.bootSeq;
+      const forceFull = Boolean(opts && opts.fullOnly);
+      const useFast = !forceFull && typeof google.script.run.PFIS_MOBILE_GET_OVERVIEW_FAST === 'function';
+      state.historyHydrated = false;
+      state.historySyncing = false;
       startAnimatedLoader();
-      google.script.run
+
+      const runner = google.script.run
         .withSuccessHandler(res => {
+          if (seq !== state.bootSeq) return;
           if (!res || !res.success) {
             stopAnimatedLoader();
             renderErrorBanner((res && res.error) ? res.error : 'Failed to load FINORA data.', res && res.meta ? res.meta.requestId : '');
@@ -5885,45 +6217,53 @@
           if (res.meta && Array.isArray(res.meta.warnings) && res.meta.warnings.length) {
             showToast('warn', 'Synced with Notice', res.meta.warnings[0], { duration: 4800 });
           }
-          // Finish any remaining shell items and smoothly show 100% completion before live handoff
           if (window.FINORA_BOOT_CONSTRUCTOR) window.FINORA_BOOT_CONSTRUCTOR.finishAllImmediately();
           const stageWrap = document.getElementById('finoraLoaderStage');
           const statusEl = document.getElementById('loaderStatusMsg');
-          if (statusEl) statusEl.textContent = 'Workspace ready';
+          if (statusEl) statusEl.textContent = res.meta && res.meta.cacheHit ? 'Loaded from warm cache' : 'Overview ready';
           const bar = document.getElementById('loaderBarFill');
           if (bar) bar.style.width = '100%';
           const pctEl = document.getElementById('loaderPctBadge');
           if (pctEl) pctEl.textContent = '100%';
           const finishBoot = () => {
+            if (seq !== state.bootSeq) return;
             stopAnimatedLoader();
+            state.historyHydrated = !Boolean(res.data && res.data.isPartialHistory);
             applyBootstrapData(res.data, res.meta);
-          };
-          const proceedHandoff = () => {
-            if (window.FINORA_COMPANION_CTRL && stageWrap) {
-              window.FINORA_COMPANION_CTRL.handoffLoadingToDock(stageWrap, finishBoot);
-            } else if (stageWrap && isLiveMotionEnabled()) {
-              stageWrap.classList.add('is-exiting');
-              setTimeout(finishBoot, 175);
-            } else {
-              finishBoot();
+            if (res.data && res.data.isPartialHistory) {
+              hydrateFullHistoryInBackground(seq, period || res.data.period, viewMode || res.data.viewMode);
             }
           };
           if (stageWrap && isLiveMotionEnabled()) {
-            setTimeout(proceedHandoff, 140);
+            setTimeout(() => {
+              if (window.FINORA_COMPANION_CTRL) {
+                window.FINORA_COMPANION_CTRL.handoffLoadingToDock(stageWrap, finishBoot);
+              } else {
+                stageWrap.classList.add('is-exiting');
+                setTimeout(finishBoot, 60);
+              }
+            }, 30);
           } else {
-            proceedHandoff();
+            finishBoot();
           }
         })
         .withFailureHandler(err => {
+          if (seq !== state.bootSeq) return;
           stopAnimatedLoader();
           if (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.notifyEvent) window.FINORA_COMPANION_CTRL.notifyEvent('error');
           renderErrorBanner((err && err.message) ? err.message : 'Unable to reach Google Sheets backend. Check connection and retry.');
-        })
-        .PFIS_MOBILE_GET_BOOTSTRAP({
-          sessionTicket: SESSION_TICKET,
-          period: period || state.period || '',
-          viewMode: viewMode || state.viewMode || 'budget_month'
         });
+
+      const payload = {
+        sessionTicket: SESSION_TICKET,
+        period: period || state.period || '',
+        viewMode: viewMode || state.viewMode || 'budget_month'
+      };
+      if (useFast) {
+        runner.PFIS_MOBILE_GET_OVERVIEW_FAST(payload);
+      } else {
+        runner.PFIS_MOBILE_GET_BOOTSTRAP(payload);
+      }
     }
 
 
@@ -6084,24 +6424,7 @@
       if (data.philosophyState) state.philosophyOverride = data.philosophyState;
       applyAiVisibility();
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.applyBootstrapConfig(data);
-
-      const accSel = document.getElementById('accountFilterSelect');
-      if (accSel) {
-        const isSheetErrRe = /^#(REF|VALUE|NAME|N\/A|DIV\/0|NUM|NULL)!?$/i;
-        const accOpts = ((data.metadata && data.metadata.accounts) || []).filter(a => {
-          const c = String(a && a.code || '').trim();
-          const l = String(a && a.label || '').trim();
-          return c && !isSheetErrRe.test(c) && !isSheetErrRe.test(l);
-        });
-        accSel.innerHTML = '<option value="">All Accounts</option>' + accOpts.map(a =>
-          '<option value="' + esc(a.code) + '"' + (a.code === state.filterAccount ? ' selected' : '') + '>' + esc(a.label) + '</option>'
-        ).join('');
-      }
-
-      if (meta && meta.generatedAt) {
-        document.getElementById('freshnessLabel').textContent =
-          'Synced ' + meta.generatedAt.slice(11, 16) + ' IST · ' + data.transactions.length + ' txns';
-      }
+      syncBootstrapChromeMetadata(data, meta);
       renderActiveTab();
       if (state.navStack.length === 0) {
         state.navTrail = [{ label: getTabDisplayName(state.tab), tab: state.tab, cardKey: '' }];
@@ -6897,7 +7220,7 @@
         ],
         activePriorities: [
           { id: 'pri_1', title: 'Reach 3.0-Month Security Buffer', dimension: 'Security', detail: 'Build liquid reserves to 3+ months of confirmed commitments.' },
-          { id: 'pri_2', title: 'Sustain Consistent Monthly SIP Growth', dimension: 'Growth', detail: 'Keep monthly SIPs above 15% of income for long-term wealth & child education.' },
+          { id: 'pri_2', title: 'Sustain Consistent Monthly SIP Contributions', dimension: 'Growth', detail: 'Keep monthly SIP contributions above 15% of income for long-term wealth & child education.' },
           { id: 'pri_3', title: 'Fund Family Support & Meaningful Living', dimension: 'Living', detail: 'Ring-fence family support and planned experiences guilt-free.' }
         ],
         plannedExperiences: [
@@ -7085,11 +7408,11 @@
             <div class="story-chapter-head collapsible-trigger" onclick="toggleCardCollapse('home_ai_brief', false)" role="button" tabindex="0">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <svg class="collapse-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-                <span class="chapter-chip why"><span class="live-pulse-dot" style="background:var(--aurora-violet);"></span> Panda Brief</span>
+                <span class="chapter-chip why">🐼 Panda Brief</span>
                 <span class="prov-badge ai" id="aiBriefProvBadge">${isBriefLoading ? 'Synthesizing...' : (aiBrief.source === 'cache' ? 'AI Interpretation · Cached' : 'AI Interpretation')}</span>
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;" onclick="event.stopPropagation()">
-                <button type="button" class="pill" style="padding:3px 10px;font-size:10px;" ${isBriefLoading ? 'disabled' : ''} onclick="requestAiBriefIfNeeded(true)">${isBriefLoading ? 'Analyzing...' : '↻ Refresh Brief'}</button>
+                <button type="button" class="expand-btn" ${isBriefLoading ? 'disabled' : ''} onclick="requestAiBriefIfNeeded(true)">${isBriefLoading ? 'Analyzing...' : '↻ Refresh'}</button>
                 <button type="button" class="pill active" style="padding:3px 10px;font-size:10px;" onclick="openBriefFollowUpStory()">🐼 Continue Story →</button>
               </div>
             </div>
@@ -7148,22 +7471,35 @@
       }
 
       if (isBriefLoading) {
+        const topCat = (a && a.categories && a.categories[0]) ? a.categories[0] : null;
+        const nextBill = (fc && fc.upcomingEvents) ? fc.upcomingEvents.find(e => e.kind === 'commitment') : null;
+        const runwayMo = (a && a.wealth && a.wealth.emergencyReserveMonthsCommitted !== null && a.wealth.emergencyReserveMonthsCommitted !== undefined)
+          ? a.wealth.emergencyReserveMonthsCommitted : null;
+        const aqPending = Number((state.bootstrap && state.bootstrap.aiQueue && state.bootstrap.aiQueue.pendingCount) || 0);
+        const urgentFixes = Number((dq && (dq.urgentActionableCount !== undefined ? dq.urgentActionableCount : dq.unresolvedCount)) || 0);
+        const verifierBadge = aqPending > 0
+          ? (aqPending + ' AI queue pending tap')
+          : (urgentFixes > 0 ? (urgentFixes + ' ledger review open') : 'Verified ledger clean');
+
         return `
-          <div class="ai-brief-card ai-only-el" role="status" aria-live="polite">
+          <div class="ai-brief-card ai-only-el" role="status" aria-live="polite" style="padding:11px 14px;gap:8px;">
             <div class="story-chapter-head">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span class="chapter-chip why"><span class="live-pulse-dot" style="background:var(--aurora-violet);"></span> Panda Brief</span>
-                <span class="prov-badge ai">Synthesizing Async</span>
+                <span class="chapter-chip why">🐼 Panda Brief</span>
+                <span class="prov-badge ai">Live Verified Pulse</span>
+                <span class="c-muted" id="aiBriefLoadingStage" style="font-size:10.5px;">Panda writing narrative…</span>
               </div>
-              <button type="button" class="pill active" disabled style="padding:3px 10px;font-size:10px;opacity:0.75;">Analyzing...</button>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <div class="skeleton-line sm" style="width:74px;height:6px;margin:0;flex-shrink:0;" aria-hidden="true"></div>
+                <button type="button" class="pill active" style="padding:3px 10px;font-size:10px;" onclick="openBriefFollowUpStory()">🐼 Continue Story →</button>
+              </div>
             </div>
             <div class="section-flow-bar violet"></div>
-            <div class="c-muted" id="aiBriefLoadingStage" style="font-size:11.5px;font-weight:600;color:var(--text);">Reading verified transactions &amp; active priorities...</div>
-            <div class="skeleton-line lg"></div>
-            <div class="ai-brief-cols">
-              <div class="story-box" style="gap:6px;"><div class="skeleton-line sm"></div><div class="skeleton-line"></div><div class="skeleton-line" style="width:82%;"></div></div>
-              <div class="story-box" style="gap:6px;"><div class="skeleton-line sm"></div><div class="skeleton-line"></div><div class="skeleton-line" style="width:76%;"></div></div>
-              <div class="story-box" style="gap:6px;"><div class="skeleton-line sm"></div><div class="skeleton-line"></div><div class="skeleton-line" style="width:84%;"></div></div>
+            <div class="daily-briefing-text" style="font-size:13px;line-height:1.45;">✦ ${esc(maskText(briefingLine))}</div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${topCat ? '<span class="badge sky">Top Spend: ' + esc(topCat.category) + ' · ' + fmtAmt(topCat.netConsumption) + ' (' + topCat.sharePct + '%)</span>' : ''}
+              ${nextBill ? '<span class="badge amber">Next Bill: ' + esc(nextBill.label) + ' (' + esc(String(nextBill.date || '').slice(5)) + ')</span>' : (runwayMo !== null ? '<span class="badge teal">Buffer Runway: ' + runwayMo + ' mo</span>' : '')}
+              <span class="badge ${aqPending > 0 || urgentFixes > 0 ? 'warn' : 'ok'}">${esc(verifierBadge)}</span>
             </div>
           </div>
         `;
@@ -7202,6 +7538,7 @@
           title: 'Tap to reveal full headline'
         });
       }
+      syncPandaMoodToFinancialStory(a, fc, dq);
 
       const aiHeadlineEl = document.getElementById('aiHeadlineEl');
       if (aiHeadlineEl && useAiBrief) {
@@ -7216,6 +7553,40 @@
           initSalaryBurnChart(a.salaryBurn, Boolean(state.bootstrap.privacy && state.bootstrap.privacy.hideIncome));
         } catch (e) {}
       }
+    }
+
+    function syncPandaMoodToFinancialStory(a, fc, dq) {
+      const ctrl = window.FINORA_COMPANION_CTRL;
+      if (!ctrl || typeof ctrl.setMood !== 'function') return;
+      if (typeof ctrl.isActive === 'function' && !ctrl.isActive()) return;
+      const k = (a && a.kpis) || {};
+      const income = Number(k.eligibleIncome) || 0;
+      const consumption = Number(k.netConsumption) || 0;
+      const surplus = Number(k.operatingSurplus) || 0;
+      const savingsRate = income > 0 ? (surplus / income) * 100 : 0;
+      const urgentCount = Number((dq && (dq.urgentActionableCount !== undefined ? dq.urgentActionableCount : dq.unresolvedCount)) || 0);
+      const aiQueuePending = Number((state.bootstrap && state.bootstrap.aiQueue && state.bootstrap.aiQueue.pendingCount) || 0);
+      const hasRisk = Boolean((fc && fc.shortfallRisk) || (income > 0 && consumption > income * 0.85));
+
+      let mood = '';
+      let opts = { transientMs: 2800 };
+      if (aiQueuePending > 0 || urgentCount > 0) {
+        mood = 'thinking';
+        opts = { subMode: 'review', transientMs: 3600 };
+      } else if (hasRisk) {
+        mood = 'investigating';
+        opts = { transientMs: 3600 };
+      } else if (surplus > 0 && savingsRate >= 20) {
+        mood = 'celebrate';
+        opts = { transientMs: 2800 };
+      } else {
+        return;
+      }
+
+      const sig = [state.period, state.viewMode, mood, aiQueuePending, urgentCount, Math.round(savingsRate)].join('|');
+      if (state._lastStoryMoodSig === sig) return;
+      state._lastStoryMoodSig = sig;
+      ctrl.setMood(mood, opts);
     }
 
     function savePhilosophyPatch(patchEntries, successTitle, successDetail, onDone) {
@@ -7662,29 +8033,33 @@
       return out;
     }
 
-    function quickApproveReviewTxn(txnId, ev) {
+    function quickApproveReviewTxn(txnId, ev, purposeInputId) {
       if (ev) ev.stopPropagation();
       if (!txnId) return;
       const btnEl = ev && ev.currentTarget ? ev.currentTarget : null;
+      const purposeEl = purposeInputId ? document.getElementById(purposeInputId) : null;
+      const purposeText = purposeEl ? String(purposeEl.value || '').trim() : '';
       const origLbl = btnEl ? btnEl.textContent : '';
       if (btnEl) {
         if (btnEl.disabled) return;
         btnEl.disabled = true;
-        btnEl.textContent = 'Approving…';
+        btnEl.textContent = 'Saving…';
       }
-      showToast('info', 'Approving ' + txnId, 'Updating Transaction Log & Change Log...', { duration: 2200 });
+      showToast('info', 'Confirming ' + txnId, 'Updating Transaction Log & Change Log...', { duration: 2200 });
+      const updates = { needsReview: false, reviewStatus: 'Approved', reviewReason: '', validationFlag: 'VALID' };
+      if (purposeText) updates.userNotes = purposeText;
       google.script.run
         .withSuccessHandler(res => {
           if (!res || !res.success) {
-            if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || '✓ Approve'; }
+            if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || '✓ Confirm'; }
             showToast('err', 'Approve Failed', (res && res.error) || 'Could not approve transaction.');
             return;
           }
-          showToast('ok', 'Approved ' + txnId, 'Saved to Transaction Log and cleared from review queue.', { duration: 3200 });
+          showToast('ok', 'Confirmed ' + txnId, purposeText ? ('Saved purpose "' + purposeText + '" and cleared from review queue.') : 'Saved to Transaction Log and cleared from review queue.', { duration: 3200 });
           refreshBootstrapFromAction(res);
         })
         .withFailureHandler(err => {
-          if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || '✓ Approve'; }
+          if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || '✓ Confirm'; }
           showToast('err', 'Approve Error', (err && err.message) || 'Server error.');
         })
         .PFIS_MOBILE_UPDATE_TXN({
@@ -7693,8 +8068,49 @@
           transactionId: txnId,
           period: state.period,
           viewMode: state.viewMode,
-          reason: 'Quick-approved in FINORA Needs Review queue',
-          updates: { needsReview: false, reviewStatus: 'Approved', reviewReason: '', validationFlag: 'VALID' }
+          reason: purposeText ? ('Confirmed with purpose: ' + purposeText) : 'Quick-approved in FINORA Needs Review queue',
+          updates: updates
+        });
+    }
+
+    function resolveAiActionQueueItem(queueId, action, ev) {
+      if (ev) ev.stopPropagation();
+      if (!queueId) return;
+      const btnEl = ev && ev.currentTarget ? ev.currentTarget : null;
+      const origLbl = btnEl ? btnEl.textContent : '';
+      const purposeEl = document.getElementById('aqPurpose_' + queueId);
+      const userNotes = purposeEl ? String(purposeEl.value || '').trim() : undefined;
+      if (btnEl) {
+        if (btnEl.disabled) return;
+        btnEl.disabled = true;
+        btnEl.textContent = action === 'DISMISS' ? 'Dismissing…' : 'Applying…';
+      }
+      showToast('info', (action === 'DISMISS' ? 'Dismissing ' : 'Applying ') + queueId, 'Updating AI Action Queue & audited ledger...', { duration: 2200 });
+      google.script.run
+        .withSuccessHandler(res => {
+          if (!res || !res.success) {
+            if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || (action === 'DISMISS' ? '✕ Dismiss' : '✓ Confirm & Apply'); }
+            showToast('err', 'AI Queue Action Failed', (res && res.error) || 'Could not update AI Action Queue item.');
+            return;
+          }
+          showToast('ok', action === 'DISMISS' ? ('Dismissed ' + queueId) : ('Applied ' + queueId),
+            action === 'DISMISS' ? 'Marked REJECTED in AI Action Queue.' : 'Applied Gemini proposal & updated Transaction Log.', { duration: 3400 });
+          refreshBootstrapFromAction(res);
+        })
+        .withFailureHandler(err => {
+          if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || (action === 'DISMISS' ? '✕ Dismiss' : '✓ Confirm & Apply'); }
+          showToast('err', 'AI Queue Error', (err && err.message) || 'Server error.');
+        })
+        .PFIS_MOBILE_RESOLVE_AI_ACTION({
+          sessionTicket: SESSION_TICKET,
+          requestId: generateUuid(),
+          queueId: queueId,
+          action: action,
+          userNotes: userNotes,
+          confirmReview: action !== 'DISMISS',
+          period: state.period,
+          viewMode: state.viewMode,
+          reason: userNotes ? ('User confirmed in Trust Centre · Purpose: ' + userNotes) : 'Resolved in FINORA Trust Centre'
         });
     }
 
@@ -9724,36 +10140,52 @@
         </div>
       `;
 
+      const istParts = getIstClockParts();
       const html = `
         <div class="view-animate" style="display:flex;flex-direction:column;gap:11px;">
           <div class="story-header-strip">
-            <div class="story-header-left">
-              <div class="story-header-date">${esc(todayLabel)} · ${esc(cm.label || 'Current Period')}</div>
-              <div class="story-header-title">
-                <span>${esc(periodLong)} · Your Financial Story</span>
-                <span class="prov-badge fact"><span class="live-pulse-dot"></span> Verified Ledger</span>
+            <div class="story-header-meta-row">
+              <div class="story-header-date" id="storyLiveDateLine">${esc(istParts.storyDateLine)}</div>
+              <div class="story-live-clock" id="storyLiveClock" title="Current live IST time · Last ledger sync shown in top bar">
+                <span class="static-mint-dot" aria-hidden="true"></span>
+                <span class="num" id="storyLiveClockTime">${esc(istParts.hhmm)}</span>
+                <span style="font-size:11px;font-weight:600;color:var(--muted);">IST</span>
               </div>
             </div>
-            <div class="story-header-chips">
-              <button type="button" class="hdr-stat-chip" onclick="openHealthScoreSheet()">
-                <span class="dot" style="background:${scoreDotColor};"></span>
-                <span>Readiness <strong class="num">${hs.score}/100</strong> · ${esc(hs.grade)}</span>
-              </button>
-              <button type="button" class="hdr-stat-chip" onclick="openWhyNumberSheet('safeToSpend')">
-                <span class="dot" style="background:var(--accent);"></span>
-                <span>Safe Daily <strong class="num c-teal">${safeDailyStr}</strong></span>
-              </button>
+            <div class="story-header-main-row">
+              <div class="story-header-left">
+                <div class="story-header-comp">${esc(cm.label || 'Current Period')} · <span id="storyRhythmLabel">${esc(getFinancialRhythmLabel())}</span></div>
+                <div class="story-header-title">
+                  <span>${esc(periodLong)} · Your Financial Story</span>
+                  <span class="prov-badge fact"><span class="static-mint-dot" aria-hidden="true"></span> Verified Ledger</span>
+                </div>
+              </div>
+              <div class="story-header-chips">
+                <button type="button" class="hdr-stat-chip" onclick="openHealthScoreSheet()">
+                  <span class="dot" style="background:${scoreDotColor};"></span>
+                  <span>Readiness <strong class="num">${hs.score}/100</strong> · ${esc(hs.grade)}</span>
+                </button>
+                <button type="button" class="hdr-stat-chip" onclick="openWhyNumberSheet('safeToSpend')">
+                  <span class="dot" style="background:var(--accent);"></span>
+                  <span>Safe Daily <strong class="num c-teal">${safeDailyStr}</strong></span>
+                </button>
+              </div>
             </div>
           </div>
 
-          <div class="prov-strip" aria-label="Data Provenance Legend">
-            <strong style="color:var(--text);">Story Transparency:</strong>
-            <span class="prov-badge fact">Verified Fact</span>
-            <span class="prov-badge calc">Calculated Metric</span>
-            <span class="prov-badge forecast">Forecast Estimate</span>
-            <span class="prov-badge assump">User Priority / Assumption</span>
-            <span class="prov-badge ai ai-only-el">AI Interpretation</span>
-          </div>
+          <details class="prov-strip-card" aria-label="Story Transparency Legend">
+            <summary class="prov-strip-summary">
+              <span style="font-weight:700;color:var(--text);">Story Transparency</span>
+              <span class="c-muted" style="font-size:10.5px;">ⓘ 5 classifications · Tap to inspect</span>
+            </summary>
+            <div class="prov-legend-grid">
+              <div class="prov-legend-item"><span class="prov-badge fact">Verified Fact</span><span>Direct transaction log or synced bank/sheet record</span></div>
+              <div class="prov-legend-item"><span class="prov-badge calc">Calculated Metric</span><span>Deterministic total, savings rate, or cash balance</span></div>
+              <div class="prov-legend-item"><span class="prov-badge forecast">Forecast Estimate</span><span>Forward projection from committed bills &amp; averages</span></div>
+              <div class="prov-legend-item"><span class="prov-badge assump">User Priority / Assumption</span><span>Your configured savings buffer or stated financial goal</span></div>
+              <div class="prov-legend-item ai-only-el"><span class="prov-badge ai">AI Interpretation</span><span>Contextual Panda narrative grounded in verified numbers</span></div>
+            </div>
+          </details>
 
           ${aiBriefCardHtml}
 
@@ -9781,6 +10213,8 @@
       `;
 
       document.getElementById('mainView').innerHTML = html;
+      startLiveStoryClock();
+      syncPandaMoodToFinancialStory(a, fc, dq);
       runTypewriterGreetingOnce('homeDailyGreetingText', buildDailyBriefingLine(a, fc, dq));
       requestAiBriefIfNeeded(false);
       initMoneyFlowJourneyOverlay();
@@ -12310,11 +12744,28 @@
         });
     }
 
+    function renderGeminiVerificationBadge(t) {
+      const raw = String((t && t.verifiedByGemini) || '').trim();
+      if (!raw) return '';
+      const low = raw.toLowerCase();
+      if (low.indexOf('verified') !== -1) {
+        return '<span class="badge ok" style="font-size:9px;" title="Verified by Gemini against email/bank source">✦ Email Verified</span>';
+      }
+      if (low.indexOf('sms_only') !== -1 || low.indexOf('checked') !== -1) {
+        return '<span class="badge sky" style="font-size:9px;" title="Checked by Gemini via SMS alert">✦ SMS Checked</span>';
+      }
+      if (low.indexOf('pending') !== -1) {
+        return '<span class="badge warn" style="font-size:9px;" title="Gemini queued email verification">⏳ Pending Email</span>';
+      }
+      return '<span class="badge sky" style="font-size:9px;">✦ ' + esc(raw) + '</span>';
+    }
+
     function renderTxnRow(t) {
       const cls = t.txnType === 'income' || t.txnType === 'refund' ? 'c-income' : (t.txnType === 'investment' ? 'c-invest' : (t.txnType === 'card_payment' || t.txnType === 'transfer' ? 'c-transfer' : 'c-expense'));
       const isDup = isDuplicateOrRejectedTxn(t);
       const isPend = isPendingReviewTxn(t);
       const srcMeta = getSourceBadgeMeta(t);
+      const gemBadge = renderGeminiVerificationBadge(t);
       const unmapBadge = t.isUnmappedAccount ? ' <span class="badge warn">Unmapped Acc</span>' : '';
       const checked = Boolean(state.bulkSelectedIds[t.transactionId]);
       const isExpanded = Boolean(state.ledgerExpandedMoments[t.transactionId]);
@@ -12329,7 +12780,7 @@
           <div class="row-item" onclick="${state.bulkMode ? "toggleBulkSelectTxn('" + escJsAttr(t.transactionId) + "', event); this.querySelector('input').checked = Boolean(state.bulkSelectedIds['" + escJsAttr(t.transactionId) + "']);" : "openTxnDetailSheet('" + escJsAttr(t.transactionId) + "')"}">
             ${chkHtml}
             <div class="row-main">
-              <div class="row-title">${esc(t.merchant)} <span class="src-badge ${srcMeta.cls}">${esc(srcMeta.label)}</span>${isPend ? ' <span class="badge warn" style="font-size:9px;">Needs Review</span>' : ''}${getTxnMindfulTag(t) === 'purposeful' ? ' <span class="mindful-badge purposeful">👍 Purposeful</span>' : (getTxnMindfulTag(t) === 'impulse' ? ' <span class="mindful-badge impulse">⚡ Impulse</span>' : '')}${unmapBadge}</div>
+              <div class="row-title">${esc(t.merchant)} <span class="src-badge ${srcMeta.cls}">${esc(srcMeta.label)}</span>${gemBadge ? (' ' + gemBadge) : ''}${isPend ? ' <span class="badge warn" style="font-size:9px;">Needs Review</span>' : ''}${getTxnMindfulTag(t) === 'purposeful' ? ' <span class="mindful-badge purposeful">👍 Purposeful</span>' : (getTxnMindfulTag(t) === 'impulse' ? ' <span class="mindful-badge impulse">⚡ Impulse</span>' : '')}${unmapBadge}</div>
               <div class="row-sub"><span class="num" style="color:var(--aurora-mint);opacity:0.9;">${esc(t.transactionId)}</span> · ${esc(t.date)}${esc(timeBit)} · ${esc(t.category)} · ${esc(t.accountLabel)}</div>
               ${revReasonBit}
             </div>
@@ -13552,6 +14003,66 @@
         </div>
       `;
 
+      const holdingsObj = acc.investmentHoldings || { holdings: [], untrackedContributions: [], summary: {} };
+      const holdingsList = holdingsObj.holdings || [];
+      const untrackedInv = holdingsObj.untrackedContributions || [];
+      const hSum = holdingsObj.summary || {};
+      const holdingsBody = `
+        <div class="c-muted" style="font-size:11px;margin-bottom:8px;">
+          Tracks accumulated investment contributions (SIPs, NPS, PPF) separately from current Market Value &amp; Gain/Loss %. Stored cleanly in your <strong>Investment Holdings</strong> tab without mixing with bank cash balances.
+        </div>
+        <div class="wealth-eq-grid" style="margin-top:0;margin-bottom:8px;">
+          <div class="kpi-chip">
+            <div class="recon-lbl">Contributed (Ledger Cost)</div>
+            <div class="hero-val num c-invest" style="font-size:15px;">${fmtAmt(hSum.totalContributed || 0)}</div>
+          </div>
+          <div class="kpi-chip">
+            <div class="recon-lbl">Current Market Value</div>
+            <div class="hero-val num c-teal" style="font-size:15px;">${fmtAmt(hSum.totalMarketValue || 0)}</div>
+          </div>
+          <div class="kpi-chip">
+            <div class="recon-lbl">Gain / Loss</div>
+            <div class="hero-val num ${(hSum.totalGainLoss || 0) >= 0 ? 'c-income' : 'c-expense'}" style="font-size:15px;">${fmtAmt(hSum.totalGainLoss || 0)} (${Number(hSum.overallReturnPct || 0).toFixed(1)}%)</div>
+          </div>
+        </div>
+        <div class="card-toolbar">
+          <button type="button" class="pill active" onclick="openHoldingSheet(null)">+ Add / Update Holding</button>
+        </div>
+        <div class="list">
+          ${holdingsList.map(h => `
+            <div class="row-item" onclick="openHoldingSheet('${escJsAttr(h.holdingId)}')">
+              <div class="row-main">
+                <div class="row-title">${esc(h.assetName)} <span class="badge inv">${esc(h.assetType)}</span></div>
+                <div class="row-sub">Cost ${fmtAmt(h.contributedCost)} · ${h.matchedTxnCount || 0} ledger txns${h.valuationDate ? (' · Updated ' + esc(h.valuationDate)) : ''}</div>
+              </div>
+              <div style="text-align:right;">
+                <div class="row-amt num c-teal">${fmtAmt(h.currentValue)}</div>
+                <div class="num ${(h.gainLoss || 0) >= 0 ? 'c-income' : 'c-expense'}" style="font-size:10px;">${(h.gainLoss || 0) >= 0 ? '+' : ''}${fmtAmt(h.gainLoss)} (${Number(h.returnPct || 0).toFixed(1)}%)</div>
+              </div>
+            </div>
+          `).join('') || '<div class="c-muted" style="font-size:11px;padding:6px 0;">No Investment Holdings rows added yet — tap <strong>+ Add / Update Holding</strong> or a tracked contribution below.</div>'}
+        </div>
+        ${untrackedInv.length ? `
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+            <div class="c-muted" style="font-size:10.5px;margin-bottom:5px;"><strong>Ledger Investment / NPS Contributions not yet grouped into a Holding (${untrackedInv.length}):</strong></div>
+            <div class="list">
+              ${untrackedInv.slice(0, 6).map(u => `
+                <div class="row-item" onclick="openHoldingSheet('', '${escJsAttr(u.counterparty || u.merchant)}', '${escJsAttr(u.amount)}', '${escJsAttr(u.transactionId)}')">
+                  <div class="row-main">
+                    <div class="row-title">${esc(u.counterparty || u.merchant)} ${u.isExternalCredit ? '<span class="badge sky">External / Employer Credit</span>' : ''}</div>
+                    <div class="row-sub">${esc(u.transactionId)} · ${esc(u.date)} · ${esc(u.category)}</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <strong class="num c-invest">${fmtAmt(u.amount)}</strong>
+                    <span class="pill" style="padding:2px 8px;font-size:10px;">+ Track Value</span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `;
+
       const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">🐼 Ask Panda</button>';
       const fsBtn = (key, title) => '<button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">⤢</button>';
 
@@ -13578,6 +14089,7 @@
             ${bankCardsHtml}
             ${ccCardsHtml}
             ${walletCardsHtml}
+            ${renderCollapsibleCard('acc_holdings', 'Investment Holdings & SIP / NPS Valuation', '<span class="badge teal num">' + fmtAmt(hSum.totalMarketValue || hSum.totalContributed || 0) + '</span>', holdingsBody, 'span-2', true)}
             ${renderCollapsibleCard('acc_household', 'D. Household Pulse — Top People & Payees (90d)', '<span class="badge inv">' + hp.people.length + ' counterparties</span>' + chartGuideBtn('householdPulse') + exBtn('householdPulse', 'Household Pulse') + fsBtn('householdPulse', 'Household Pulse'), householdBody, 'span-2', true)}
             ${renderCollapsibleCard('acc_commitments', 'Recurring Commitments & EMIs', '<span class="badge warn num">' + fmtAmt(confirmedCommitments) + '/mo</span>', commitmentsBody, '', true)}
             ${renderCollapsibleCard('acc_sweeps', 'Savings Sweeps, SIPs & Transfers', '<span class="badge inv">' + sweeps.length + ' entries</span>', sweepsBody, '', true)}
@@ -13589,6 +14101,67 @@
       if (state.echartsReady && window.echarts) {
         initChartsForActiveTab('all');
       }
+    }
+
+    function openHoldingSheet(holdingId, preName, preCost, linkedTxnId) {
+      const holdings = (state.bootstrap && state.bootstrap.accounts && state.bootstrap.accounts.investmentHoldings && state.bootstrap.accounts.investmentHoldings.holdings) || [];
+      const existing = holdingId ? holdings.find(h => h.holdingId === holdingId) : null;
+      const defName = (existing && existing.assetName) || preName || '';
+      const defType = (existing && existing.assetType) || (/nps|protean/i.test(defName) ? 'NPS' : 'Mutual Fund SIP');
+      const defKw = (existing && existing.matchKeywords) || (defName ? defName + ',Protean,NPS' : '');
+      const defCost = (existing && existing.contributedCost) || Number(preCost) || 0;
+      const defVal = (existing && existing.currentValue) || defCost || 0;
+      const defNotes = (existing && existing.notes) || (linkedTxnId ? ('Linked ledger txn ' + linkedTxnId) : '');
+
+      openSheet(existing ? ('Update ' + existing.assetName) : 'Track Investment Holding / Valuation', `
+        <form id="holdingForm" class="form-grid">
+          <div class="form-row-2">
+            <div><label class="field-label">Asset / Fund Name</label><input type="text" id="hlName" value="${escAttr(defName)}" placeholder="e.g., Protean NPS Tier-1, Parag Parikh Flexi Cap" required></div>
+            <div><label class="field-label">Asset Type</label><input type="text" id="hlType" value="${escAttr(defType)}" placeholder="NPS / Mutual Fund SIP / PPF"></div>
+          </div>
+          <div><label class="field-label">Auto-Match Keywords (comma separated)</label><input type="text" id="hlKw" value="${escAttr(defKw)}" placeholder="e.g., Protean, NPS, NPSCRA"></div>
+          <div class="form-row-2">
+            <div><label class="field-label">Contributed Cost Basis (₹)</label><input type="number" id="hlCost" step="0.01" value="${escAttr(defCost)}" required></div>
+            <div><label class="field-label">Current Market Value (₹)</label><input type="number" id="hlVal" step="0.01" value="${escAttr(defVal)}" required></div>
+          </div>
+          <div><label class="field-label">Notes</label><input type="text" id="hlNotes" value="${escAttr(defNotes)}" placeholder="Optional portal snapshot date or folio note"></div>
+          <div id="holdingErr" class="c-expense"></div>
+          <button type="submit" class="btn-primary" id="btnSaveHolding">Save Holding &amp; Formula Sheet</button>
+        </form>
+      `);
+      document.getElementById('holdingForm').addEventListener('submit', ev => {
+        ev.preventDefault();
+        const btn = document.getElementById('btnSaveHolding');
+        btn.disabled = true; btn.textContent = 'Saving...';
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false; btn.textContent = 'Save Holding & Formula Sheet';
+            if (!res || !res.success) {
+              document.getElementById('holdingErr').textContent = (res && res.error) || 'Could not save holding.';
+              return;
+            }
+            closeSheet();
+            showToast('ok', 'Investment Holding Saved', 'Updated Investment Holdings sheet with live Gain/Loss formula.', { duration: 3200 });
+            refreshBootstrapFromAction(res);
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false; btn.textContent = 'Save Holding & Formula Sheet';
+            document.getElementById('holdingErr').textContent = (err && err.message) || 'Server error.';
+          })
+          .PFIS_MOBILE_UPSERT_HOLDING({
+            sessionTicket: SESSION_TICKET,
+            requestId: generateUuid(),
+            holdingId: existing ? existing.holdingId : '',
+            assetName: document.getElementById('hlName').value.trim(),
+            assetType: document.getElementById('hlType').value.trim(),
+            matchKeywords: document.getElementById('hlKw').value.trim(),
+            contributedCost: Number(document.getElementById('hlCost').value) || 0,
+            currentValue: Number(document.getElementById('hlVal').value) || 0,
+            notes: document.getElementById('hlNotes').value.trim(),
+            period: state.period,
+            viewMode: state.viewMode
+          });
+      });
     }
 
     function openCardReconSheet() {
@@ -13837,9 +14410,10 @@
         : '';
       const ruleBadge = tLocal.ruleApplied ? ' · Rule ' + esc(tLocal.ruleApplied) + (tLocal.ruleType ? ' (' + esc(tLocal.ruleType) + ')' : '') : '';
 
+      const gemBadge = renderGeminiVerificationBadge(tLocal);
       openSheet('Transaction Detail & Edit', `
         <div class="hero-val num">${fmtAmt(tLocal.signedAmount, tLocal.currency)}</div>
-        <div class="c-muted" style="margin-bottom:10px;">${esc(tLocal.transactionId)} · ${esc(tLocal.date)}${confBadge}${ruleBadge}</div>
+        <div class="c-muted" style="margin-bottom:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${esc(tLocal.transactionId)} · ${esc(tLocal.date)}${confBadge}${ruleBadge}</span>${gemBadge}</div>
 
         <form id="editForm" class="form-grid">
           <div class="form-row-2">
@@ -13888,6 +14462,7 @@
 
           box.innerHTML =
             '<div class="kv"><span>Account</span><span>' + esc(d.accountLabel) + '</span></div>' +
+            '<div class="kv"><span>Verified by Gemini</span><span>' + esc(d.verifiedByGemini || tLocal.verifiedByGemini || 'Not checked yet') + '</span></div>' +
             '<div class="kv"><span>Super Category</span><span>' + esc(d.superCategory || '—') + ' (' + esc(d.expenseNature) + ' · ' + esc(d.essentiality) + ')</span></div>' +
             '<div class="kv"><span>Income Month</span><span>' + esc(d.incomeMonth) + '</span></div>' +
             '<div class="kv"><span>Rule & Confidence</span><span>' + esc(d.ruleApplied || '—') + ' (' + esc(d.ruleType || '—') + ') · ' + (d.categoryConfidence !== null && d.categoryConfidence !== undefined ? Math.round(d.categoryConfidence * 100) + '%' : '—') + '</span></div>' +
@@ -14133,6 +14708,7 @@
         }
       }
       document.getElementById('sheetBackdrop').classList.add('open');
+      syncOverlayBodyClass();
     }
 
     function closeSheet(silent) {
@@ -14151,6 +14727,7 @@
       }
       state.orbReturnFocusEl = null;
       document.getElementById('sheetBackdrop').classList.remove('open');
+      syncOverlayBodyClass();
     }
 
     function round2Val(n) { return Math.round((Number(n) || 0) * 100) / 100; }
@@ -14545,11 +15122,26 @@
         companionWorkingMemory: (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.getWorkingMemory)
           ? window.FINORA_COMPANION_CTRL.getWorkingMemory()
           : null,
+        investmentHoldings: (state.bootstrap && state.bootstrap.accounts && state.bootstrap.accounts.investmentHoldings)
+          ? {
+              summary: state.bootstrap.accounts.investmentHoldings.summary,
+              holdings: (state.bootstrap.accounts.investmentHoldings.holdings || []).slice(0, 10),
+              untrackedContributions: (state.bootstrap.accounts.investmentHoldings.untrackedContributions || []).slice(0, 6)
+            }
+          : null,
+        aiQueueSummary: (state.bootstrap && state.bootstrap.aiQueue)
+          ? {
+              pendingCount: state.bootstrap.aiQueue.pendingCount || 0,
+              latestRun: state.bootstrap.aiQueue.latestRun || null,
+              pendingItems: (state.bootstrap.aiQueue.items || []).filter(x => x && x.isPending).slice(0, 5)
+            }
+          : null,
         dataIntegrity: {
           parseSuccessPct: dq.parseSuccessPct,
           unresolvedCount: dq.unresolvedCount,
           unknownMerchants: dq.unknownMerchants,
-          reconciliationGap: dq.reconciliationGap
+          reconciliationGap: dq.reconciliationGap,
+          geminiVerification: dq.geminiVerification || null
         }
       };
     }
@@ -15111,6 +15703,7 @@
       if (!modal || !canvasEl || !state.echartsReady || !window.echarts) return;
       titleEl.textContent = title || 'Interactive Chart';
       modal.classList.add('open');
+      syncOverlayBodyClass();
       disposeChart('fullscreen');
 
       setTimeout(() => {
@@ -15147,6 +15740,7 @@
       disposeChart('fsChartCanvas');
       const modal = document.getElementById('fsChartModal');
       if (modal) modal.classList.remove('open');
+      syncOverlayBodyClass();
     }
 
     // ========================================================================
@@ -15205,6 +15799,7 @@
       const inp = document.getElementById('cmdPaletteInput');
       if (!backdrop || !inp) return;
       backdrop.classList.add('open');
+      syncOverlayBodyClass();
       inp.value = '';
       renderCommandPaletteItems('');
       setTimeout(() => inp.focus(), 30);
@@ -15213,6 +15808,7 @@
     function closeCommandPalette() {
       const backdrop = document.getElementById('cmdPaletteBackdrop');
       if (backdrop) backdrop.classList.remove('open');
+      syncOverlayBodyClass();
     }
 
     function renderCommandPaletteItems(rawQuery) {
@@ -15816,6 +16412,27 @@
           '</div>';
         }
 
+        const proposedEdits = Array.isArray(d.proposedEdits) ? d.proposedEdits : [];
+        let editsHtml = '';
+        if (proposedEdits.length) {
+          window._pandaProposedEditsRegistry = window._pandaProposedEditsRegistry || {};
+          editsHtml = '<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">' + proposedEdits.map((ed, eIdx) => {
+            const edKey = 'edit_' + idx + '_' + eIdx;
+            window._pandaProposedEditsRegistry[edKey] = ed;
+            const detailLine = ed.target === 'UPDATE_TXN'
+              ? (ed.transactionId + ' → ' + Object.keys(ed.updates || {}).map(k => k + ': ' + ed.updates[k]).join(', '))
+              : (ed.target === 'UPSERT_HOLDING' ? (ed.assetName + ' · Value ' + fmtAmt(ed.currentValue) + ' (Cost ' + fmtAmt(ed.contributedCost) + ')')
+              : (ed.target === 'UPSERT_RULE' ? (ed.merchantContains + ' → ' + ed.category) : (ed.reason || 'Bulk resolve failed source alerts')));
+            return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(52,245,197,0.08);border:1px solid rgba(52,245,197,0.28);flex-wrap:wrap;">' +
+              '<div style="min-width:0;flex:1;">' +
+                '<div style="font-size:11px;font-weight:700;color:var(--text);">✦ Proposed Sheet Edit: ' + esc(ed.label || ed.target) + '</div>' +
+                '<div class="c-muted" style="font-size:10px;">' + esc(maskText(detailLine)) + '</div>' +
+              '</div>' +
+              '<button type="button" class="pill active" style="padding:4px 10px;font-size:10.5px;" onclick="executePandaProposedEdit(\'' + escJsAttr(edKey) + '\', this)">✓ Apply Change</button>' +
+            '</div>';
+          }).join('') + '</div>';
+        }
+
         const errorNoticeHtml = d.errorDetail
           ? '<div class="finora-error-card">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
@@ -15843,6 +16460,7 @@
             ${bulletsHtml ? '<ul class="story-bullet">' + bulletsHtml + '</ul>' : ''}
             ${citedHtml}
             ${d.recommendation ? '<div style="font-size:11.5px;color:var(--aurora-mint);border-top:1px solid var(--border);padding-top:7px;"><strong>Next Step:</strong> ' + esc(maskText(d.recommendation)) + '</div>' : ''}
+            ${editsHtml}
             ${handoffHtml}
             ${d.assumptions ? '<div class="c-muted" style="font-size:10px;"><strong>Basis:</strong> ' + esc(maskText(d.assumptions)) + (d.model ? (' · ' + esc(d.model)) : '') + '</div>' : ''}
             ${followUps}
@@ -16006,9 +16624,11 @@
               Stored transparently in your <strong>PFIS_Context</strong> sheet tab. Panda reads these notes before every answer and never auto-edits your ledger.
             </div>
             <div class="ask-chips" style="margin-bottom:10px;">
+              <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Global Rules', 'Keep responses under 3 sentences per section. Track external NPS / SIP contributions separately from market returns.')">+ Global Prompt Rule</button>
+              <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Brief Focus', 'Highlight upcoming 7-day commitments, safe daily pace, and any pending AI Action Queue items first.')">+ Brief Prompt Focus</button>
+              <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Ask Panda Rules', 'When I mention changing a category, note, or holding value, propose an Apply Change card immediately.')">+ Ask Panda Prompt</button>
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('One-Off Expense Note', 'Treat this month\\'s medical/travel/appliance bill as a one-off spike, not lifestyle creep.')">+ One-Off Note</button>
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('Savings Goal Target', 'Maintain at least 3 months of confirmed commitments in Axis/SBI Savings before extra discretionary spend.')">+ Goal Rule</button>
-              <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('Family Pass-Through Rule', 'Exclude temporary family transfers from income and operating consumption.')">+ Pass-Through</button>
             </div>
             <form id="aiContextForm" class="form-grid">
               <div id="ctxRowsWrap" class="form-grid">${rowsHtml}</div>
@@ -17457,20 +18077,35 @@
       const groups = dq.structuredGroups || [];
       const infoGroups = groups.filter(g => g.isActionable === false || g.severity === 'Info');
 
-      const reviewItems = getAllActionableReviewTxns().map(it => ({
-        kind: 'reviews',
-        id: it.transactionId,
-        date: it.date || '',
-        time: it.time || '',
-        title: it.title || 'Transaction',
-        subtitle: (it.date || '') + ' · ' + (it.category || 'Uncategorized') + ' · ' + (it.reason || 'Needs review'),
-        badge: it.statusBadge || 'Needs Review',
-        badgeCls: it.isCritical ? 'err' : 'warn',
-        amount: it.amount,
-        currency: it.currency || 'INR',
-        txnId: it.transactionId,
-        rawReason: it.reason || 'Duplicate / invalid'
-      }));
+      const allTxns = (state.bootstrap && state.bootstrap.transactions) || [];
+      const txnById = {};
+      allTxns.forEach(t => { if (t && t.transactionId) txnById[t.transactionId] = t; });
+      const aiQueue = (state.bootstrap && state.bootstrap.aiQueue) || {};
+      const aiQueueItems = Array.isArray(aiQueue.items) ? aiQueue.items : [];
+      const pendingAiItems = aiQueueItems.filter(it => it && it.isPending);
+      const closedAiItems = aiQueueItems.filter(it => it && !it.isPending);
+      const latestRun = aiQueue.latestRun || null;
+      const gemStats = dq.geminiVerification || {};
+
+      const reviewItems = getAllActionableReviewTxns().map(it => {
+        const linked = txnById[it.transactionId] || {};
+        return {
+          kind: 'reviews',
+          id: it.transactionId,
+          date: it.date || '',
+          time: it.time || '',
+          title: it.title || 'Transaction',
+          subtitle: (it.date || '') + ' · ' + (it.category || 'Uncategorized') + ' · ' + (it.reason || 'Needs review'),
+          badge: it.statusBadge || 'Needs Review',
+          badgeCls: it.isCritical ? 'err' : 'warn',
+          amount: it.amount,
+          currency: it.currency || 'INR',
+          txnId: it.transactionId,
+          rawReason: it.reason || 'Duplicate / invalid',
+          verifiedByGemini: linked.verifiedByGemini || '',
+          userNotes: linked.userNotes || ''
+        };
+      });
 
       const parseGroup = groups.find(g => g.key === 'parsing_failures');
       const parseItems = ((parseGroup && parseGroup.items) || []).map(it => ({
@@ -17572,21 +18207,120 @@
         </div>
       `;
 
+      const hasGeminiSection = Boolean(
+        latestRun || aiQueueItems.length > 0 || gemStats.verifiedEmailCount || gemStats.smsCheckedCount || gemStats.pendingEmailCount
+      );
+      const geminiSchedulerHtml = hasGeminiSection ? `
+        <div class="card" style="display:flex;flex-direction:column;gap:10px;border-color:rgba(155,131,255,0.28);">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+            <div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="chapter-chip why">✦ Gemini Daily Verifier &amp; Action Queue</span>
+                <span class="badge ${pendingAiItems.length > 0 ? 'warn' : 'ok'}">${pendingAiItems.length} Needs Confirmation</span>
+                ${latestRun ? '<span class="badge sky">' + esc(latestRun.runStatus || 'RAN') + ' · ' + esc(latestRun.runDate || latestRun.runId) + '</span>' : ''}
+              </div>
+              <div class="c-muted" style="font-size:11px;margin-top:3px;">Daily Gemini scheduler checks email/SMS evidence, records verified rows, and queues ambiguous fixes for your confirmation and purpose.</div>
+            </div>
+          </div>
+
+          <div class="trust-pipeline">
+            <div class="trust-stage">
+              <span class="recon-lbl">Email Verified</span>
+              <strong class="num c-income" style="font-size:15px;">${Number(gemStats.verifiedEmailCount || 0)}</strong>
+              <span class="c-muted" style="font-size:10px;">Matched to bank email</span>
+            </div>
+            <div class="trust-stage">
+              <span class="recon-lbl">SMS Checked</span>
+              <strong class="num c-teal" style="font-size:15px;">${Number(gemStats.smsCheckedCount || 0)}</strong>
+              <span class="c-muted" style="font-size:10px;">Verified from SMS</span>
+            </div>
+            <div class="trust-stage">
+              <span class="recon-lbl">Pending Email</span>
+              <strong class="num ${Number(gemStats.pendingEmailCount || 0) > 0 ? 'c-amber' : 'c-muted'}" style="font-size:15px;">${Number(gemStats.pendingEmailCount || 0)}</strong>
+              <span class="c-muted" style="font-size:10px;">Awaiting follow-up</span>
+            </div>
+            <div class="trust-stage">
+              <span class="recon-lbl">Auto-Fixed (Last Run)</span>
+              <strong class="num" style="font-size:15px;">${latestRun ? Number(latestRun.autoFixed || 0) : 0}</strong>
+              <span class="c-muted" style="font-size:10px;">${latestRun ? (Number(latestRun.rowsScanned || 0) + ' rows scanned') : 'No run log yet'}</span>
+            </div>
+          </div>
+
+          ${latestRun && latestRun.insights ? '<div class="c-muted" style="font-size:11px;padding:7px 10px;border-radius:10px;background:rgba(155,131,255,0.08);border:1px solid rgba(155,131,255,0.2);"><strong>Latest Scheduler Insights (' + esc(latestRun.runId) + '):</strong> ' + esc(maskText(latestRun.insights)) + '</div>' : ''}
+
+          ${pendingAiItems.length ? `
+            <div style="display:flex;flex-direction:column;gap:7px;">
+              ${pendingAiItems.map(aq => {
+                const linkedTxn = txnById[aq.transactionId] || {};
+                const purposeVal = linkedTxn.userNotes || '';
+                return `
+                  <div class="review-item-row" style="align-items:flex-start;flex-direction:column;gap:8px;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;width:100%;flex-wrap:wrap;">
+                      <div style="min-width:0;flex:1;">
+                        <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                          <span class="badge warn" style="font-size:9px;">${esc(aq.actionType || 'PROPOSAL')}</span>
+                          <span class="num" style="color:var(--aurora-mint);font-size:11px;">${esc(aq.transactionId || aq.queueId)}</span>
+                          ${linkedTxn.merchant ? '<span>' + esc(linkedTxn.merchant) + '</span>' : ''}
+                          ${aq.canonicalTxnId ? '<span class="c-muted" style="font-size:10.5px;">→ keep ' + esc(aq.canonicalTxnId) + '</span>' : ''}
+                        </div>
+                        <div class="c-muted" style="font-size:11px;margin-top:2px;">
+                          ${aq.field ? ('<strong>' + esc(aq.field) + ':</strong> ' + esc(aq.oldValue || '—') + ' → <strong style="color:var(--text);">' + esc(aq.newValue || '—') + '</strong> · ') : ''}${esc(maskText(aq.reason || 'Needs confirmation'))}
+                        </div>
+                        ${aq.evidenceRef ? '<div class="c-muted" style="font-size:10px;margin-top:2px;">Source: ' + esc(aq.evidenceRef) + '</div>' : ''}
+                      </div>
+                      ${linkedTxn.signedAmount !== undefined ? '<strong class="num" style="font-size:12px;">' + fmtAmt(linkedTxn.signedAmount, linkedTxn.currency || 'INR') + '</strong>' : ''}
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:center;width:100%;flex-wrap:wrap;">
+                      <input type="text" id="aqPurpose_${escAttr(aq.queueId)}" value="${escAttr(purposeVal)}" placeholder="Purpose / note (optional confirmation context)" style="flex:1;min-width:190px;padding:5px 9px;font-size:11px;border-radius:8px;" onclick="event.stopPropagation()">
+                      <button type="button" class="pill active" style="padding:4px 10px;font-size:10.5px;" onclick="resolveAiActionQueueItem('${escJsAttr(aq.queueId)}', 'APPROVE_APPLY', event)">✓ Confirm &amp; Apply</button>
+                      <button type="button" class="pill" style="padding:4px 9px;font-size:10.5px;border-color:rgba(251,113,133,0.42);color:var(--expense);" onclick="resolveAiActionQueueItem('${escJsAttr(aq.queueId)}', 'DISMISS', event)">✕ Dismiss</button>
+                      ${aq.transactionId ? '<button type="button" class="expand-btn" onclick="openTxnDetailSheet(\'' + escJsAttr(aq.transactionId) + '\')">Inspect</button>' : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : '<div class="c-muted" style="font-size:11px;padding:6px 2px;">No pending Gemini proposals requiring confirmation right now.</div>'}
+
+          ${closedAiItems.length ? `
+            <details>
+              <summary class="c-muted" style="font-size:11px;cursor:pointer;">Recent Scheduler Actions (${closedAiItems.length})</summary>
+              <div class="list" style="margin-top:6px;">
+                ${closedAiItems.slice(0, 8).map(aq => `
+                  <div class="row-item" style="cursor:default;">
+                    <div class="row-main">
+                      <div class="row-title">${esc(aq.actionType || 'ACTION')} · <span class="num">${esc(aq.transactionId || aq.queueId)}</span> <span class="badge ${aq.status === 'EXECUTED' ? 'ok' : 'sky'}" style="font-size:9px;">${esc(aq.status)}</span></div>
+                      <div class="row-sub">${aq.field ? (esc(aq.field) + ': ' + esc(aq.newValue || '') + ' · ') : ''}${esc(maskText(aq.reason || aq.scriptNotes || ''))}</div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </details>
+          ` : ''}
+        </div>
+      ` : '';
+
       const rowHtml = visibleItems.map(it => {
         if (it.kind === 'reviews') {
+          const gemRevBadge = it.verifiedByGemini ? renderGeminiVerificationBadge({ verifiedByGemini: it.verifiedByGemini }) : '';
+          const revPurposeId = 'revPurpose_' + it.txnId;
           return `
-            <div class="review-item-row ${it.badgeCls === 'err' ? 'is-crit' : ''}" onclick="openTxnDetailSheet('${escJsAttr(it.txnId)}')" style="cursor:pointer;">
-              <div style="min-width:0;flex:1;">
-                <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                  <span class="num" style="color:var(--aurora-mint);font-size:11px;">${esc(it.txnId)}</span>
-                  <span>${esc(it.title)}</span>
-                  <span class="badge ${it.badgeCls}" style="font-size:9px;">${esc(it.badge)}</span>
+            <div class="review-item-row ${it.badgeCls === 'err' ? 'is-crit' : ''}" onclick="openTxnDetailSheet('${escJsAttr(it.txnId)}')" style="cursor:pointer;flex-direction:column;align-items:stretch;gap:7px;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
+                <div style="min-width:0;flex:1;">
+                  <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                    <span class="num" style="color:var(--aurora-mint);font-size:11px;">${esc(it.txnId)}</span>
+                    <span>${esc(it.title)}</span>
+                    <span class="badge ${it.badgeCls}" style="font-size:9px;">${esc(it.badge)}</span>
+                    ${gemRevBadge}
+                  </div>
+                  <div class="c-muted" style="font-size:10.5px;">${esc(it.subtitle)}</div>
                 </div>
-                <div class="c-muted" style="font-size:10.5px;">${esc(it.subtitle)}</div>
+                ${it.amount !== null && it.amount !== undefined ? '<strong class="num" style="font-size:12px;">' + fmtAmt(it.amount, it.currency) + '</strong>' : ''}
               </div>
-              <div class="review-actions">
-                ${it.amount !== null && it.amount !== undefined ? '<strong class="num" style="font-size:12px;margin-right:4px;">' + fmtAmt(it.amount, it.currency) + '</strong>' : ''}
-                <button type="button" class="pill active" style="padding:3px 9px;font-size:10px;" onclick="quickApproveReviewTxn('${escJsAttr(it.txnId)}', event)">✓ Approve</button>
+              <div class="review-actions" style="width:100%;justify-content:flex-start;">
+                <input type="text" id="${escAttr(revPurposeId)}" value="${escAttr(it.userNotes || '')}" placeholder="Purpose / confirmation note (optional)" style="flex:1;min-width:170px;padding:4px 8px;font-size:10.5px;border-radius:8px;" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()">
+                <button type="button" class="pill active" style="padding:3px 9px;font-size:10px;" onclick="quickApproveReviewTxn('${escJsAttr(it.txnId)}', event, '${escJsAttr(revPurposeId)}')">✓ Confirm</button>
                 <button type="button" class="pill" style="padding:3px 9px;font-size:10px;border-color:rgba(251,113,133,0.42);color:var(--expense);" onclick="quickRejectReviewTxn('${escJsAttr(it.txnId)}', '${escJsAttr(it.rawReason)}', event)">✕ Reject</button>
               </div>
             </div>
@@ -17652,13 +18386,15 @@
       document.getElementById('mainView').innerHTML = `
         <div class="view-animate" style="display:flex;flex-direction:column;gap:10px;">
           ${trustHeroHtml}
+          ${geminiSchedulerHtml}
 
           <div class="card" style="display:flex;flex-direction:column;gap:9px;">
             <div class="trust-ctrl-bar">
               <div style="display:flex;gap:5px;flex-wrap:wrap;">
                 ${filterChips.map(fc => '<button type="button" class="pill ' + (activeFilter === fc.id ? 'active' : '') + '" style="padding:4px 10px;font-size:10.5px;" onclick="setTrustFilter(\'' + fc.id + '\')">' + esc(fc.lbl) + '</button>').join('')}
               </div>
-              <div style="display:flex;align-items:center;gap:5px;">
+              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                ${parseItems.length > 0 ? '<button type="button" class="pill" style="padding:3px 9px;font-size:10px;border-color:rgba(245,181,68,0.45);color:var(--amber);" onclick="bulkDismissParseAlerts(event)">✕ Clear Stale Parse Alerts (' + parseItems.length + ')</button>' : ''}
                 <span class="c-muted" style="font-size:10px;">Show:</span>
                 ${[10, 25, 'all'].map(sz => '<button type="button" class="pill ' + (String(state.trustPageSize) === String(sz) ? 'active' : '') + '" style="padding:3px 9px;font-size:10px;" onclick="setTrustPageSize(\'' + sz + '\')">' + (sz === 'all' ? 'All' : sz) + '</button>').join('')}
               </div>
@@ -17680,6 +18416,84 @@
           ${renderCollapsibleCard('dq_v1_info', 'Background Checks & Audit Summary (Informational)', '<span class="badge sky">' + infoGroups.length + ' checks</span>', infoSummaryBody, '', true)}
         </div>
       `;
+    }
+
+    function executePandaProposedEdit(edKey, btnEl) {
+      const ed = (window._pandaProposedEditsRegistry && window._pandaProposedEditsRegistry[edKey]) || null;
+      if (!ed || !window.google || !google.script || !google.script.run) return;
+      if (btnEl) {
+        if (btnEl.disabled) return;
+        btnEl.disabled = true;
+        btnEl.textContent = 'Applying…';
+      }
+      const finishOk = (res, msg) => {
+        if (btnEl) {
+          btnEl.textContent = '✓ Applied';
+          btnEl.disabled = true;
+        }
+        showToast('ok', 'Change Applied', msg || 'Updated Google Sheet & Change Log.', { duration: 3200 });
+        refreshBootstrapFromAction(res);
+      };
+      const finishErr = (err) => {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = '✓ Apply Change'; }
+        showToast('err', 'Apply Failed', (err && err.message) || 'Could not apply change.');
+      };
+      const runner = google.script.run
+        .withSuccessHandler(res => {
+          if (!res || !res.success) { finishErr({ message: (res && res.error) || 'Failed' }); return; }
+          finishOk(res, 'Applied: ' + (ed.label || ed.target));
+        })
+        .withFailureHandler(finishErr);
+
+      const base = { sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode, reason: ed.reason || 'Applied from Panda Chat' };
+      if (ed.target === 'UPDATE_TXN') {
+        runner.PFIS_MOBILE_UPDATE_TXN(Object.assign({}, base, { transactionId: ed.transactionId, updates: ed.updates }));
+      } else if (ed.target === 'UPSERT_HOLDING') {
+        runner.PFIS_MOBILE_UPSERT_HOLDING(Object.assign({}, base, {
+          assetName: ed.assetName, assetType: ed.assetType, matchKeywords: ed.matchKeywords,
+          contributedCost: ed.contributedCost, currentValue: ed.currentValue, notes: ed.notes
+        }));
+      } else if (ed.target === 'UPSERT_RULE') {
+        runner.PFIS_MOBILE_UPSERT_RULE(Object.assign({}, base, {
+          merchantContains: ed.merchantContains, merchantOverride: ed.merchantOverride, category: ed.category, priority: 50
+        }));
+      } else if (ed.target === 'BULK_DISMISS_SOURCES') {
+        runner.PFIS_MOBILE_BULK_RESOLVE_SOURCES(Object.assign({}, base, { clearAllFailed: true }));
+      }
+    }
+
+    function bulkDismissParseAlerts(ev) {
+      if (ev) ev.stopPropagation();
+      if (!window.google || !google.script || !google.script.run) return;
+      const btnEl = ev && ev.currentTarget ? ev.currentTarget : null;
+      if (btnEl) {
+        if (btnEl.disabled) return;
+        btnEl.disabled = true;
+        btnEl.textContent = 'Clearing…';
+      }
+      showToast('info', 'Clearing Stale Parse Alerts', 'Marking resolved / non-financial rows archived in Source Log...', { duration: 2400 });
+      google.script.run
+        .withSuccessHandler(res => {
+          if (!res || !res.success) {
+            if (btnEl) { btnEl.disabled = false; btnEl.textContent = '✕ Clear Stale Parse Alerts'; }
+            showToast('err', 'Cleanup Failed', (res && res.error) || 'Could not clear parse alerts.');
+            return;
+          }
+          showToast('ok', 'Stale Alerts Cleared', 'Updated ' + ((res.data && res.data.updatedCount) || 0) + ' Source Log rows cleanly.', { duration: 3500 });
+          refreshBootstrapFromAction(res);
+        })
+        .withFailureHandler(err => {
+          if (btnEl) { btnEl.disabled = false; btnEl.textContent = '✕ Clear Stale Parse Alerts'; }
+          showToast('err', 'Cleanup Error', (err && err.message) || 'Server error.');
+        })
+        .PFIS_MOBILE_BULK_RESOLVE_SOURCES({
+          sessionTicket: SESSION_TICKET,
+          requestId: generateUuid(),
+          clearAllFailed: true,
+          period: state.period,
+          viewMode: state.viewMode,
+          reason: 'Bulk dismissed stale parse alerts in FINORA Data Health'
+        });
     }
 
     // ========================================================================

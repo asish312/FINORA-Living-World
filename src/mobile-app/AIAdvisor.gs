@@ -28,7 +28,7 @@ const PFIS_PERMANENT_LIFE_OUTCOMES = [
 
 const PFIS_DEFAULT_ACTIVE_PRIORITIES = [
   { id: 'pri_1', title: 'Reach 3.0-Month Security Buffer', dimension: 'Security', detail: 'Build liquid reserves to 3+ months of confirmed commitments while keeping revolving credit card interest at ₹0.' },
-  { id: 'pri_2', title: 'Sustain Consistent Monthly SIP Growth', dimension: 'Growth', detail: 'Keep monthly SIPs above 15% of base income for long-term wealth, freedom of choice, and child education.' },
+  { id: 'pri_2', title: 'Sustain Consistent Monthly SIP Contributions', dimension: 'Growth', detail: 'Keep monthly SIP contributions above 15% of base income for long-term wealth building, freedom of choice, and child education.' },
   { id: 'pri_3', title: 'Fund Family Support & Meaningful Living', dimension: 'Living', detail: 'Ring-fence family support and planned experiences intentionally so present living stays guilt-free.' }
 ];
 
@@ -475,6 +475,7 @@ function PFIS_MOBILE_SAVE_AI_CONTEXT(request) {
     const nextCompCfg = parseCompanionConfigFromContext_(savedEntries);
     const nextCompPref = parseCompanionPreferencesFromContext_(savedEntries);
     cacheCompanionBootConfig_(nextCompCfg);
+    if (typeof bumpMobileCacheEpoch_ === 'function') bumpMobileCacheEpoch_();
     pfisLog_('INFO', 'PFIS_MOBILE_SAVE_AI_CONTEXT', reqId, 'Saved PFIS_Context', { count: savedEntries.length });
     return buildResponse_(true, 200, {
       savedCount: savedEntries.length,
@@ -545,13 +546,15 @@ function PFIS_MOBILE_GET_AI_BRIEF(request) {
       '2. Format all Rupee amounts with ₹ and Indian comma grouping (e.g., ₹1,31,954 or ₹22,000).',
       '3. Respect PFIS accounting rules: credit card bills are settlements (not new expenses); recurring rent, EMIs, and SIPs are expected commitments.',
       '4. If isPartialMonth is true, compare MTD-to-MTD pace and safe daily spend — never call 4 days of spend a "90% drop" vs a full 30-day month.',
-      '5. Appreciate objectively verifiable mindful flow (e.g., consistent SIPs, zero revolving card interest, funded Giving/Living) and separate one-off spikes (medical/festival/travel) from baseline.',
-      hideIncome ? '6. Privacy Mode PFIS_HIDE_INCOME is ON: do NOT cite exact salary or income amounts.' : '6. Balance encouragement with honest, calm trade-off clarity.',
+      '5. Appreciate objectively verifiable mindful flow (e.g., consistent SIP contributions, zero revolving card interest, funded Giving/Living) and separate one-off spikes (medical/festival/travel) from baseline.',
+      '6. NEVER call SIP or investment cash outflows "SIP growth" or "investment returns". Always distinguish SIP Contributions (cash invested from the ledger), Market Value (from Investment Holdings if present), and Actual Investment Gains/Returns.',
+      hideIncome ? '7. Privacy Mode PFIS_HIDE_INCOME is ON: do NOT cite exact salary or income amounts.' : '7. Balance encouragement with honest, calm trade-off clarity.',
       '',
       'USER FINANCIAL CONTEXT & PRIORITIES (PFIS_Context):',
       ctxText,
       '',
-      compPrefText
+      compPrefText,
+      formatConfigurablePromptAddendum_(ctxData.entries, 'brief')
     ].join('\n');
 
     const userPrompt = [
@@ -562,7 +565,7 @@ function PFIS_MOBILE_GET_AI_BRIEF(request) {
       '  "whatHappened": ["2-3 concise verified-fact bullets with exact ₹ numbers"],',
       '  "whyItHappened": ["2-3 concise causal bullets separating one-offs from recurring baseline"],',
       '  "whatHappensNext": ["2-3 concise forward-looking bullets aligned to the 2-3 active quarterly priorities"],',
-      '  "opportunities": ["2 concrete, numbers-backed opportunities or positive habits (e.g. surplus deployment, SIP momentum, quiet savings)"],',
+      '  "opportunities": ["2 concrete, numbers-backed opportunities or positive habits (e.g. surplus deployment, SIP contribution consistency, quiet savings)"],',
       '  "risks": ["2 calm, specific watchlist items (e.g. upcoming bill clusters, buffer dips, category acceleration) with exact ₹ figures"],',
       '  "salaryBurnCallouts": [{"day": 2, "label": "Short 5-8 word chart callout"}],',
       '  "priorityActions": [{"title": "Concrete next step", "detail": "Clear rationale with exact ₹ amount or date impact", "severity": "ok|warn|err"}],',
@@ -672,10 +675,11 @@ function PFIS_MOBILE_ASK_AI(request) {
       '- Cite ONLY real transaction IDs present inside `recentTransactions`, `topPeriodExpenses`, or `chartContext.evidenceTxns` in `citedTransactionIds` (up to 6 IDs). Never fabricate an ID.',
       '- If user notes are blank for a transaction, honestly say no note was recorded and explain what the category/merchant indicates without assuming it was impulsive.',
       '- Never invent transactions, balances, or dates. Never fabricate numbers.',
+      '- Distinguish SIP / investment contributions (cash outflows in the ledger) from market value and actual investment gains/returns — never describe contribution amounts as "SIP growth".',
       '- Format all currency in ₹ with Indian grouping (e.g., ₹27,308).',
       '- For purchase or priority decisions, explicitly explain trade-offs across Security, Growth, Living, and Giving using deterministic arithmetic.',
       '- Clearly distinguish Verified Ledger Facts, Calculated Metrics/Forecasts, and Assumptions.',
-      '- Never claim to modify transactions or rules automatically; state that explicit user approval is required.',
+      '- PROMPT-TO-EDIT PROPOSAL RULE: You NEVER modify sheet rows silently. However, whenever the user asks to edit, recategorize, rename merchant, add a purpose/user note, update an Investment Holding value (e.g., Protean NPS / Mutual Fund valuation), save a merchant rule, or clear stale parse alerts, return exact `proposedEdits` items so the UI displays a 1-tap confirmation button for user approval.',
       '- Optionally include one `suggestedAction` deep link ONLY from these types: `navigate` (target: home|analytics|ledger|accounts|planning|integrity), `filter_category` (target: exact category name), `filter_merchant` (target: exact merchant name), `simulate_purchase` (value: numeric ₹ amount), `simulate_delay` (value: numeric days), `open_philosophy`, `open_trust`, or `open_context`.',
       '- Provide 2–3 sharp contextual follow-up questions the user can tap next.',
       hideIncome ? '- Privacy mode PFIS_HIDE_INCOME is ON: do not cite exact salary/income numbers.' : '',
@@ -683,7 +687,8 @@ function PFIS_MOBILE_ASK_AI(request) {
       'USER FINANCIAL CONTEXT & PRIORITIES (PFIS_Context):',
       ctxText,
       '',
-      compPrefText
+      compPrefText,
+      formatConfigurablePromptAddendum_(ctxData.entries, 'ask')
     ].join('\n');
 
     const userPrompt = [
@@ -698,9 +703,16 @@ function PFIS_MOBILE_ASK_AI(request) {
       '  "assumptions": "1 concise line stating exact calculation inputs or assumptions",',
       '  "confidence": "High|Medium|Estimate",',
       '  "citedTransactionIds": ["Exact transaction IDs from recentTransactions, topPeriodExpenses, or chartContext.evidenceTxns"],',
+      '  "proposedEdits": [',
+      '    {"target": "UPDATE_TXN", "label": "Short action title", "transactionId": "202612-048", "updates": {"merchantCleaned": "Protean NPS", "category": "Investment & savings", "userNotes": "Nov NPS contribution"}, "reason": "Audit reason"},',
+      '    {"target": "UPSERT_HOLDING", "label": "Update Protean NPS Value", "assetName": "Protean NPS", "assetType": "NPS", "matchKeywords": "Protean,NPS,NPSCRA", "contributedCost": 6853, "currentValue": 7200, "notes": "Updated via Panda", "reason": "Valuation update"},',
+      '    {"target": "UPSERT_RULE", "label": "Save merchant rule", "merchantContains": "firstclub", "merchantOverride": "FirstClub", "category": "Food & dining", "reason": "User rule via Panda"},',
+      '    {"target": "BULK_DISMISS_SOURCES", "label": "Clear stale parse alerts", "clearAllFailed": true, "reason": "Dismiss stale parse alerts via Panda"}',
+      '  ],',
       '  "suggestedAction": {"type": "navigate|filter_category|filter_merchant|simulate_purchase|simulate_delay|open_philosophy|open_trust|open_context", "label": "Short CTA label", "target": "optional target", "value": 0},',
       '  "followUpQuestions": ["2-3 natural short follow-up questions (max 10 words each)"]',
       '}',
+      '(Set "proposedEdits": [] whenever the user is only asking a question and did NOT request a data change.)',
       '',
       'LIVE FINANCIAL TELEMETRY + RECENT TRANSACTIONS (JSON):',
       JSON.stringify(snapshot)
@@ -747,7 +759,9 @@ function PFIS_MOBILE_ASK_AI(request) {
       }
     }
 
-    pfisLog_('INFO', 'PFIS_MOBILE_ASK_AI', reqId, 'Answered FINORA AI query', { model: gemCfg.model, turns: history.length, hasChart: Boolean(chartContext), cited: safeCitedIds.length });
+    const safeProposedEdits = sanitizeProposedEdits_(parsed.proposedEdits, validTxnIds, question);
+
+    pfisLog_('INFO', 'PFIS_MOBILE_ASK_AI', reqId, 'Answered FINORA AI query', { model: gemCfg.model, turns: history.length, hasChart: Boolean(chartContext), cited: safeCitedIds.length, edits: safeProposedEdits.length });
     return buildResponse_(true, 200, {
       model: gemCfg.model,
       verdict: String(parsed.verdict || '').trim(),
@@ -757,6 +771,7 @@ function PFIS_MOBILE_ASK_AI(request) {
       assumptions: String(parsed.assumptions || '').trim(),
       confidence: String(parsed.confidence || 'Medium').trim(),
       citedTransactionIds: safeCitedIds,
+      proposedEdits: safeProposedEdits,
       suggestedAction: safeAction,
       followUpQuestions: Array.isArray(parsed.followUpQuestions) ? parsed.followUpQuestions.slice(0, 3) : []
     }, reqId, warnings, null);
@@ -806,7 +821,8 @@ function PFIS_MOBILE_EXPLAIN_CHART(request) {
       'USER FINANCIAL CONTEXT & PRIORITIES (PFIS_Context):',
       ctxText,
       '',
-      compPrefText
+      compPrefText,
+      formatConfigurablePromptAddendum_(ctxData.entries, 'chart')
     ].join('\n');
 
     const userPrompt = [
@@ -908,6 +924,99 @@ function callGeminiJson_(gemCfg, systemPrompt, userPrompt, expectJson, maxTokens
     json.candidates[0].content.parts[0] && json.candidates[0].content.parts[0].text;
   if (!text) throw new Error('Empty response from Gemini.');
   return String(text).trim();
+}
+
+function getConfigurableAiPrompts_(entries) {
+  const out = { global: [], brief: [], ask: [], chart: [] };
+  (entries || []).forEach(e => {
+    if (!e || !e.key || !e.value) return;
+    const kl = String(e.key || '').trim().toLowerCase();
+    const val = String(e.value || '').trim();
+    if (!val) return;
+    if (kl === 'ai prompt custom instructions' || kl === 'ai prompt - global rules' || kl === 'ai prompt — global rules' || kl === 'ai prompt global') {
+      out.global.push(val);
+    } else if (kl === 'ai prompt — brief focus' || kl === 'ai prompt - brief focus' || kl === 'ai prompt brief rules') {
+      out.brief.push(val);
+    } else if (kl === 'ai prompt — ask panda rules' || kl === 'ai prompt - ask panda rules' || kl === 'ai prompt ask rules') {
+      out.ask.push(val);
+    } else if (kl === 'ai prompt — chart focus' || kl === 'ai prompt - chart focus' || kl === 'ai prompt chart rules') {
+      out.chart.push(val);
+    }
+  });
+  return out;
+}
+
+function formatConfigurablePromptAddendum_(entries, scope) {
+  const cfg = getConfigurableAiPrompts_(entries);
+  const lines = cfg.global.concat(cfg[scope] || []);
+  if (!lines.length) return '';
+  return '\nUSER-CONFIGURED DYNAMIC PROMPT RULES (PFIS_Context):\n- ' + lines.join('\n- ');
+}
+
+function sanitizeProposedEdits_(rawEdits, validTxnIds, questionText) {
+  if (!Array.isArray(rawEdits) || !rawEdits.length) return [];
+  const qStr = String(questionText || '');
+  const out = [];
+  rawEdits.slice(0, 4).forEach(ed => {
+    if (!ed || !isPlainObject_(ed)) return;
+    const target = String(ed.target || '').trim().toUpperCase();
+    if (target === 'UPDATE_TXN') {
+      const txnId = String(ed.transactionId || '').trim();
+      const explicitInQuestion = txnId && /^\d{6}-\d{3,}$/.test(txnId) && qStr.indexOf(txnId) !== -1;
+      if (!txnId || (!(validTxnIds && validTxnIds[txnId]) && !explicitInQuestion)) return;
+      const u = isPlainObject_(ed.updates) ? ed.updates : {};
+      const cleanUpdates = {};
+      if (u.category !== undefined) cleanUpdates.category = String(u.category).trim().slice(0, 80);
+      if (u.merchantCleaned !== undefined) cleanUpdates.merchantCleaned = String(u.merchantCleaned).trim().slice(0, 80);
+      if (u.userNotes !== undefined) cleanUpdates.userNotes = String(u.userNotes).trim().slice(0, 180);
+      if (u.txnType !== undefined) cleanUpdates.txnType = String(u.txnType).trim().toLowerCase();
+      if (u.isRecurring !== undefined) cleanUpdates.isRecurring = Boolean(u.isRecurring);
+      if (u.needsReview !== undefined) cleanUpdates.needsReview = Boolean(u.needsReview);
+      if (u.validationFlag !== undefined) cleanUpdates.validationFlag = String(u.validationFlag).trim().toUpperCase();
+      if (!Object.keys(cleanUpdates).length) return;
+      out.push({
+        target: 'UPDATE_TXN',
+        label: String(ed.label || ('Update ' + txnId)).trim().slice(0, 64),
+        transactionId: txnId,
+        updates: cleanUpdates,
+        reason: String(ed.reason || ('Requested in Panda chat: ' + qStr.slice(0, 80))).trim().slice(0, 140)
+      });
+    } else if (target === 'UPSERT_HOLDING') {
+      const assetName = String(ed.assetName || '').trim().slice(0, 80);
+      if (!assetName) return;
+      out.push({
+        target: 'UPSERT_HOLDING',
+        label: String(ed.label || ('Save Holding: ' + assetName)).trim().slice(0, 64),
+        assetName: assetName,
+        assetType: String(ed.assetType || 'NPS / Mutual Fund').trim().slice(0, 40),
+        matchKeywords: String(ed.matchKeywords || assetName).trim().slice(0, 120),
+        contributedCost: Math.max(0, Number(ed.contributedCost) || 0),
+        currentValue: Math.max(0, Number(ed.currentValue) || 0),
+        notes: String(ed.notes || '').trim().slice(0, 160),
+        reason: String(ed.reason || 'Investment holding update via Panda chat').trim().slice(0, 140)
+      });
+    } else if (target === 'UPSERT_RULE') {
+      const mContains = String(ed.merchantContains || '').trim().slice(0, 80);
+      const cat = String(ed.category || '').trim().slice(0, 80);
+      if (!mContains || !cat) return;
+      out.push({
+        target: 'UPSERT_RULE',
+        label: String(ed.label || ('Save Rule: ' + mContains)).trim().slice(0, 64),
+        merchantContains: mContains,
+        merchantOverride: String(ed.merchantOverride || mContains).trim().slice(0, 80),
+        category: cat,
+        reason: String(ed.reason || 'Merchant rule created via Panda chat').trim().slice(0, 140)
+      });
+    } else if (target === 'BULK_DISMISS_SOURCES') {
+      out.push({
+        target: 'BULK_DISMISS_SOURCES',
+        label: String(ed.label || 'Clear Stale Parse Alerts').trim().slice(0, 64),
+        clearAllFailed: true,
+        reason: String(ed.reason || 'Dismiss stale parse alerts via Panda chat').trim().slice(0, 140)
+      });
+    }
+  });
+  return out;
 }
 
 function parseJsonSafe_(raw) {
