@@ -94,7 +94,7 @@
 
     html, body {
       margin: 0; padding: 0; width: 100%; max-width: 100vw;
-      overflow-x: hidden;
+      overflow-x: clip;
       font-family: var(--font-body);
       background-color: var(--bg);
       color: var(--text);
@@ -501,6 +501,10 @@
       transition: color var(--dur-fast) var(--ease-out);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    .icon-btn:focus-visible, .alert-pill-btn:focus-visible, .nav-btn:focus-visible, .side-nav-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
     .nav-btn.active { color: var(--accent); }
     .nav-btn.active::before {
       content: ''; position: absolute; top: 0; width: 26px; height: 2px;
@@ -574,7 +578,10 @@
       box-shadow: 0 8px 24px rgba(52, 245, 197, 0.28); z-index: 36;
       transition: transform var(--dur-fast) var(--ease-out);
     }
+    .fab:hover { transform: translateY(-1px) scale(1.03); box-shadow: 0 10px 28px rgba(52, 245, 197, 0.36); }
     .fab:active { transform: scale(0.92); }
+    [data-theme="light"] .fab { color: #FFFFFF; box-shadow: 0 8px 22px rgba(5, 150, 105, 0.28); }
+    [data-theme="light"] .fab:hover { box-shadow: 0 10px 26px rgba(5, 150, 105, 0.34); }
 
     /* Sticky-Control Glass Drawer */
     .sheet-backdrop {
@@ -2066,25 +2073,29 @@
       body { padding-bottom: 24px; }
       .bottom-nav { display: none !important; }
       .app-frame {
-        display: grid;
-        grid-template-columns: 236px minmax(0, 1fr);
+        display: block;
+        padding-left: 236px;
         width: 100%;
         max-width: none;
         margin: 0;
         min-height: 100vh;
-        transition: grid-template-columns 260ms var(--ease-out);
+        transition: padding-left 260ms var(--ease-out);
       }
       .app-frame.sidebar-collapsed {
-        grid-template-columns: 74px minmax(0, 1fr);
+        padding-left: 74px;
       }
       .desktop-sidebar {
         display: flex;
         flex-direction: column;
         justify-content: space-between;
         gap: 14px;
-        position: sticky;
+        position: fixed;
         top: 0;
+        left: 0;
+        bottom: 0;
+        width: 236px;
         height: 100vh;
+        height: 100dvh;
         padding: 18px 12px;
         background: rgba(11, 16, 28, 0.92);
         border-right: 1px solid var(--border);
@@ -2092,10 +2103,16 @@
         -webkit-backdrop-filter: blur(20px);
         z-index: 38;
         overflow-x: hidden;
-        transition: padding 240ms var(--ease-out);
+        overflow-y: auto;
+        transition: width 260ms var(--ease-out), padding 240ms var(--ease-out);
+      }
+      .app-frame.sidebar-collapsed .desktop-sidebar {
+        width: 74px;
       }
       [data-theme="light"] .desktop-sidebar {
         background: rgba(255, 255, 255, 0.94);
+        border-right-color: rgba(15, 23, 42, 0.10);
+        box-shadow: 4px 0 20px rgba(15, 23, 42, 0.03);
       }
       .app-shell {
         max-width: 1640px;
@@ -2153,7 +2170,7 @@
       border: 1px solid transparent; background: transparent;
       color: var(--muted); font-family: var(--font-display); font-size: 12.5px; font-weight: 600;
       cursor: pointer; text-align: left;
-      transition: all var(--dur-fast) var(--ease-out);
+      transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
     }
     .side-nav-btn:hover { background: var(--surface-elev); color: var(--text); }
     .side-nav-btn.active {
@@ -2187,6 +2204,9 @@
       height: 44px;
       padding: 0 14px 0 8px;
       box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 22px rgba(155, 131, 255, 0.22);
+    }
+    [data-theme="light"] .finora-ai-floating-wrap .finora-ai-orb-btn {
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14), 0 0 18px rgba(124, 58, 237, 0.14);
     }
     .finora-ai-floating-wrap .aurora-orb { width: 28px; height: 28px; }
     .finora-ai-floating-wrap .orb-sparkle-svg { width: 15px; height: 15px; }
@@ -2806,52 +2826,83 @@
       transition: background-color 600ms ease, background-image 600ms ease;
     }
     [data-theme="dark"][data-rhythm="morning"] body {
-      background-color: #050B16;
+      background-color: #06131F;
       background-image:
-        radial-gradient(65% 55% at 76% 14%, rgba(52, 245, 197, 0.10), transparent 78%),
-        radial-gradient(60% 55% at 48% 88%, rgba(56, 189, 248, 0.10), transparent 80%);
+        radial-gradient(68% 58% at 76% 14%, rgba(52, 245, 197, 0.22), transparent 76%),
+        radial-gradient(62% 58% at 48% 88%, rgba(56, 189, 248, 0.18), transparent 78%);
     }
     [data-theme="dark"][data-rhythm="afternoon"] body {
-      background-color: #050916;
+      background-color: #060D20;
       background-image:
-        radial-gradient(65% 55% at 74% 14%, rgba(34, 211, 238, 0.09), transparent 78%),
-        radial-gradient(60% 55% at 52% 88%, rgba(99, 102, 241, 0.10), transparent 80%);
+        radial-gradient(68% 58% at 74% 14%, rgba(56, 189, 248, 0.22), transparent 76%),
+        radial-gradient(62% 58% at 52% 88%, rgba(99, 102, 241, 0.20), transparent 78%);
     }
     [data-theme="dark"][data-rhythm="evening"] body {
-      background-color: #060714;
+      background-color: #11081F;
       background-image:
-        radial-gradient(62% 52% at 78% 16%, rgba(168, 85, 247, 0.12), transparent 78%),
-        radial-gradient(56% 52% at 62% 88%, rgba(245, 158, 11, 0.07), transparent 82%);
+        radial-gradient(66% 56% at 78% 16%, rgba(168, 85, 247, 0.25), transparent 76%),
+        radial-gradient(60% 56% at 62% 88%, rgba(245, 158, 11, 0.16), transparent 80%);
     }
     [data-theme="dark"][data-rhythm="night"] body {
-      background-color: #030610;
+      background-color: #02040B;
       background-image:
-        radial-gradient(60% 50% at 76% 16%, rgba(56, 189, 248, 0.05), transparent 78%),
-        radial-gradient(55% 50% at 52% 88%, rgba(99, 102, 241, 0.07), transparent 80%);
+        radial-gradient(60% 50% at 76% 16%, rgba(56, 189, 248, 0.08), transparent 76%),
+        radial-gradient(55% 50% at 52% 88%, rgba(99, 102, 241, 0.11), transparent 78%);
+    }
+    [data-theme="light"] body {
+      background-color: #F3F6FB;
+      background-repeat: no-repeat;
+      background-attachment: fixed;
+      transition: background-color 600ms ease, background-image 600ms ease;
     }
     [data-theme="light"][data-rhythm="morning"] body {
+      background-color: #EFFAF6;
       background-image:
-        radial-gradient(62% 52% at 76% 14%, rgba(16, 185, 129, 0.08), transparent 78%),
-        radial-gradient(56% 52% at 48% 88%, rgba(56, 189, 248, 0.08), transparent 80%);
+        radial-gradient(66% 56% at 76% 14%, rgba(16, 185, 129, 0.16), transparent 76%),
+        radial-gradient(60% 56% at 48% 88%, rgba(56, 189, 248, 0.14), transparent 78%);
     }
     [data-theme="light"][data-rhythm="afternoon"] body {
+      background-color: #EFF5FC;
       background-image:
-        radial-gradient(62% 52% at 76% 14%, rgba(56, 189, 248, 0.07), transparent 78%),
-        radial-gradient(56% 52% at 52% 88%, rgba(99, 102, 241, 0.06), transparent 80%);
+        radial-gradient(66% 56% at 76% 14%, rgba(56, 189, 248, 0.16), transparent 76%),
+        radial-gradient(60% 56% at 52% 88%, rgba(99, 102, 241, 0.12), transparent 78%);
     }
     [data-theme="light"][data-rhythm="evening"] body {
+      background-color: #F7F1FA;
       background-image:
-        radial-gradient(62% 52% at 78% 16%, rgba(139, 92, 246, 0.08), transparent 78%),
-        radial-gradient(56% 52% at 62% 88%, rgba(245, 158, 11, 0.07), transparent 80%);
+        radial-gradient(66% 56% at 78% 16%, rgba(139, 92, 246, 0.16), transparent 76%),
+        radial-gradient(60% 56% at 62% 88%, rgba(245, 158, 11, 0.14), transparent 78%);
     }
     [data-theme="light"][data-rhythm="night"] body {
+      background-color: #EAEEF7;
       background-image:
-        radial-gradient(58% 50% at 76% 16%, rgba(99, 102, 241, 0.06), transparent 78%),
-        radial-gradient(54% 50% at 52% 88%, rgba(56, 189, 248, 0.05), transparent 80%);
+        radial-gradient(62% 54% at 76% 16%, rgba(99, 102, 241, 0.14), transparent 76%),
+        radial-gradient(58% 54% at 52% 88%, rgba(56, 189, 248, 0.10), transparent 78%);
     }
     [data-theme="light"] .topbar,
     [data-theme="light"] .bottom-nav {
       background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.10);
+      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="light"] .card,
+    [data-theme="light"] .daily-briefing-bar,
+    [data-theme="light"] .exec-kpi-card,
+    [data-theme="light"] .ai-brief-card,
+    [data-theme="light"] .kpi-spark-card,
+    [data-theme="light"] .mfj-card,
+    [data-theme="light"] .health-gauge-card,
+    [data-theme="light"] .key-insights-card,
+    [data-theme="light"] .chapter4-card,
+    [data-theme="light"] .story-chapter-card,
+    [data-theme="light"] .story-header-strip,
+    [data-theme="light"] .freedom-card,
+    [data-theme="light"] .wealth-eq-card {
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    [data-theme="light"] .ai-msg-user,
+    [data-theme="light"] .ai-msg-bot {
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
     }
     [data-theme="dark"] .card,
     [data-theme="dark"] .story-chapter-card,
@@ -2866,12 +2917,96 @@
     }
     [data-theme="dark"] .desktop-sidebar {
       background: rgba(7, 11, 22, 0.90);
+      border-right-color: rgba(125, 150, 255, 0.16);
+      box-shadow: 1px 0 0 rgba(255, 255, 255, 0.02);
       backdrop-filter: blur(22px);
       -webkit-backdrop-filter: blur(22px);
     }
     [data-theme="dark"] .topbar,
     [data-theme="dark"] .bottom-nav {
       background: rgba(7, 11, 22, 0.88);
+      border-color: rgba(125, 150, 255, 0.16);
+    }
+
+    /* Custom Dark Surface Themes: Obsidian Black (OLED) & Graphite Gray (Neutral Matte) */
+    [data-theme="dark"][data-surface="obsidian"] {
+      --bg: #000000;
+      --surface: rgba(10, 10, 13, 0.90);
+      --surface-solid: #09090B;
+      --surface-elev: rgba(20, 20, 24, 0.92);
+      --surface-alt: rgba(34, 34, 40, 0.72);
+      --glass: rgba(0, 0, 0, 0.92);
+      --border: rgba(255, 255, 255, 0.10);
+      --border-hi: rgba(255, 255, 255, 0.22);
+      --obsidian-graphite: #09090B;
+    }
+    [data-theme="dark"][data-surface="obsidian"] body {
+      background-color: #000000;
+      background-image:
+        radial-gradient(60% 50% at 76% 16%, rgba(52, 245, 197, 0.06), transparent 76%),
+        radial-gradient(55% 50% at 52% 88%, rgba(255, 255, 255, 0.04), transparent 78%);
+    }
+    [data-theme="dark"][data-surface="obsidian"] .desktop-sidebar {
+      background: rgba(5, 5, 7, 0.95);
+      border-right-color: rgba(255, 255, 255, 0.11);
+    }
+    [data-theme="dark"][data-surface="obsidian"] .topbar,
+    [data-theme="dark"][data-surface="obsidian"] .bottom-nav {
+      background: rgba(5, 5, 7, 0.92);
+      border-color: rgba(255, 255, 255, 0.11);
+    }
+    [data-theme="dark"][data-surface="obsidian"] .card,
+    [data-theme="dark"][data-surface="obsidian"] .story-chapter-card,
+    [data-theme="dark"][data-surface="obsidian"] .story-header-strip,
+    [data-theme="dark"][data-surface="obsidian"] .freedom-card,
+    [data-theme="dark"][data-surface="obsidian"] .wealth-eq-card,
+    [data-theme="dark"][data-surface="obsidian"] .kpi-spark-card,
+    [data-theme="dark"][data-surface="obsidian"] .mfj-card,
+    [data-theme="dark"][data-surface="obsidian"] .health-gauge-card,
+    [data-theme="dark"][data-surface="obsidian"] .key-insights-card,
+    [data-theme="dark"][data-surface="obsidian"] .chapter4-card {
+      background: rgba(11, 11, 14, 0.86);
+      border-color: rgba(255, 255, 255, 0.11);
+    }
+
+    [data-theme="dark"][data-surface="graphite"] {
+      --bg: #111317;
+      --surface: rgba(25, 28, 34, 0.86);
+      --surface-solid: #181B22;
+      --surface-elev: rgba(36, 40, 48, 0.90);
+      --surface-alt: rgba(52, 57, 68, 0.74);
+      --glass: rgba(17, 19, 23, 0.92);
+      --border: rgba(255, 255, 255, 0.11);
+      --border-hi: rgba(255, 255, 255, 0.22);
+      --obsidian-graphite: #181B22;
+    }
+    [data-theme="dark"][data-surface="graphite"] body {
+      background-color: #111317;
+      background-image:
+        radial-gradient(62% 52% at 76% 16%, rgba(148, 163, 184, 0.08), transparent 76%),
+        radial-gradient(56% 52% at 52% 88%, rgba(52, 245, 197, 0.05), transparent 78%);
+    }
+    [data-theme="dark"][data-surface="graphite"] .desktop-sidebar {
+      background: rgba(19, 22, 27, 0.94);
+      border-right-color: rgba(255, 255, 255, 0.12);
+    }
+    [data-theme="dark"][data-surface="graphite"] .topbar,
+    [data-theme="dark"][data-surface="graphite"] .bottom-nav {
+      background: rgba(19, 22, 27, 0.92);
+      border-color: rgba(255, 255, 255, 0.12);
+    }
+    [data-theme="dark"][data-surface="graphite"] .card,
+    [data-theme="dark"][data-surface="graphite"] .story-chapter-card,
+    [data-theme="dark"][data-surface="graphite"] .story-header-strip,
+    [data-theme="dark"][data-surface="graphite"] .freedom-card,
+    [data-theme="dark"][data-surface="graphite"] .wealth-eq-card,
+    [data-theme="dark"][data-surface="graphite"] .kpi-spark-card,
+    [data-theme="dark"][data-surface="graphite"] .mfj-card,
+    [data-theme="dark"][data-surface="graphite"] .health-gauge-card,
+    [data-theme="dark"][data-surface="graphite"] .key-insights-card,
+    [data-theme="dark"][data-surface="graphite"] .chapter4-card {
+      background: rgba(26, 29, 36, 0.84);
+      border-color: rgba(255, 255, 255, 0.12);
     }
     [data-theme="dark"] .kpi-spark-card {
       background: linear-gradient(145deg, rgba(18, 27, 52, 0.62) 0%, rgba(10, 15, 31, 0.70) 100%);
@@ -4530,6 +4665,8 @@
       masked: true,
       maskInitialized: false,
       theme: safeStorageGet('pfis_theme') || 'dark',
+      surfaceTheme: safeStorageGet('pfis_surface_theme') || 'cosmic',
+      rhythmPref: safeStorageGet('pfis_rhythm_pref') || 'auto',
       collapsedCards: loadCollapsedCards(),
       bootstrap: null,
       echartsReady: false,
@@ -4746,12 +4883,28 @@
     }
 
     function getFinancialRhythmPhase(nowInput) {
+      const pref = (typeof state !== 'undefined' && state && state.rhythmPref) ? state.rhythmPref : 'auto';
+      if (pref && pref !== 'auto' && RHYTHM_PALETTES[pref]) return pref;
       const parts = getIstClockParts(nowInput);
       const h = parts.hour;
       if (h >= 5 && h < 12) return 'morning';
       if (h >= 12 && h < 17) return 'afternoon';
       if (h >= 17 && h < 21) return 'evening';
       return 'night';
+    }
+
+    function setRhythmPref(pref) {
+      const valid = ['auto', 'morning', 'afternoon', 'evening', 'night'].includes(pref) ? pref : 'auto';
+      state.rhythmPref = valid;
+      safeStorageSet('pfis_rhythm_pref', valid);
+      const phase = applyFinancialRhythmTheme();
+      window.__finoraLastRhythmPhase = phase;
+      const rEl = document.getElementById('storyRhythmLabel');
+      if (rEl) rEl.textContent = getFinancialRhythmLabel(phase);
+      if (COSMIC_BG_CONTROLLER && typeof COSMIC_BG_CONTROLLER.sync === 'function') {
+        COSMIC_BG_CONTROLLER.sync();
+      }
+      return phase;
     }
 
     function applyFinancialRhythmTheme(nowInput) {
@@ -4926,6 +5079,7 @@
       const runSafe = (label, fn) => {
         try { fn(); } catch (err) { console.warn('FINORA init step recovered [' + label + ']:', err); }
       };
+      runSafe('surfaceTheme', () => applySurfaceTheme(state.surfaceTheme));
       runSafe('theme', () => applyTheme(state.theme));
       runSafe('aiVisibility', () => applyAiVisibility());
       runSafe('liveMotion', () => applyLiveMotionState());
@@ -4972,6 +5126,14 @@
         }
       };
       document.head.appendChild(s);
+    }
+
+    function applySurfaceTheme(surface) {
+      const valid = ['cosmic', 'obsidian', 'graphite'].includes(surface) ? surface : 'cosmic';
+      state.surfaceTheme = valid;
+      document.documentElement.setAttribute('data-surface', valid);
+      safeStorageSet('pfis_surface_theme', valid);
+      return valid;
     }
 
     function applyTheme(theme) {
@@ -14622,10 +14784,38 @@
           </div>
         </div>
         <div class="kv">
-          <span>Release Version</span><span class="badge teal">FINORA v1.0.0 (Production)</span></div><div class="kv"><span>Appearance Theme</span>
-          <button class="pill" onclick="applyTheme(state.theme === 'dark' ? 'light' : 'dark'); openSettingsSheet();">
-            ${state.theme === 'dark' ? 'Dark Mode (Switch to Light)' : 'Light Mode (Switch to Dark)'}
-          </button>
+          <span>Release Version</span><span class="badge teal">FINORA v1.0.0 (Production)</span></div>
+        <div class="kv" style="flex-direction:column;align-items:stretch;gap:7px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span>Appearance Theme</span>
+            <span class="c-muted" style="font-size:10.5px;">${state.theme === 'light' ? 'Light' : (state.surfaceTheme === 'obsidian' ? 'Obsidian Black' : (state.surfaceTheme === 'graphite' ? 'Graphite Gray' : 'Cosmic Dark'))}</span>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${[
+              { id: 'cosmic', lbl: 'Cosmic Dark', swatch: '#070B1A', fn: "applySurfaceTheme('cosmic'); applyTheme('dark');" },
+              { id: 'obsidian', lbl: 'Obsidian Black', swatch: '#000000', fn: "applySurfaceTheme('obsidian'); applyTheme('dark');" },
+              { id: 'graphite', lbl: 'Graphite Gray', swatch: '#22262F', fn: "applySurfaceTheme('graphite'); applyTheme('dark');" },
+              { id: 'light', lbl: 'Light', swatch: '#F3F6FB', fn: "applyTheme('light');" }
+            ].map(opt => {
+              const isAct = opt.id === 'light' ? state.theme === 'light' : (state.theme === 'dark' && (state.surfaceTheme || 'cosmic') === opt.id);
+              return '<button type="button" class="pill ' + (isAct ? 'active' : '') + '" style="padding:4px 9px;font-size:10.5px;display:inline-flex;align-items:center;gap:5px;" onclick="' + opt.fn + ' openSettingsSheet();"><span style="width:9px;height:9px;border-radius:50%;background:' + opt.swatch + ';display:inline-block;border:1px solid rgba(148,163,184,0.45);"></span>' + opt.lbl + '</button>';
+            }).join('')}
+          </div>
+        </div>
+        <div class="kv" style="flex-direction:column;align-items:stretch;gap:7px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <span>Background Mood</span>
+            <span class="c-muted" style="font-size:10.5px;">${state.rhythmPref === 'auto' ? 'Auto (IST Time)' : esc(getFinancialRhythmLabel(state.rhythmPref))}</span>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${[
+              { id: 'auto', lbl: 'Auto (Time)', dot: 'linear-gradient(135deg,#34F5C5,#8B5CF6)' },
+              { id: 'morning', lbl: 'Morning', dot: 'linear-gradient(135deg,#34F5C5,#38BDF8)' },
+              { id: 'afternoon', lbl: 'Afternoon', dot: 'linear-gradient(135deg,#38BDF8,#6366F1)' },
+              { id: 'evening', lbl: 'Evening', dot: 'linear-gradient(135deg,#A855F7,#F59E0B)' },
+              { id: 'night', lbl: 'Night', dot: 'linear-gradient(135deg,#1E293B,#6366F1)' }
+            ].map(opt => '<button type="button" class="pill ' + ((state.rhythmPref || 'auto') === opt.id ? 'active' : '') + '" style="padding:4px 9px;font-size:10.5px;display:inline-flex;align-items:center;gap:5px;" onclick="setRhythmPref(\'' + opt.id + '\'); openSettingsSheet();"><span style="width:9px;height:9px;border-radius:50%;background:' + opt.dot + ';display:inline-block;border:1px solid rgba(255,255,255,0.28);"></span>' + opt.lbl + '</button>').join('')}
+          </div>
         </div>
         <div class="kv">
           <span>Live Motion, Assembly &amp; Flow Particles</span>

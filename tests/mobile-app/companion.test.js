@@ -229,7 +229,7 @@ function testBackendParsers() {
   const baseIntegrity = sandbox.buildDataIntegritySummary_([], [], { groups: {} }, null, [], []);
   const gapIntegrity = sandbox.applyWaterfallToIntegrity_(baseIntegrity, { liveConfigBalance: 10500, expectedClosing: 10000 });
   assert.strictEqual(gapIntegrity.isReconciled, false);
-  assert.strictEqual(gapIntegrity.urgentActionableCount, 1);
+  assert.strictEqual(gapIntegrity.urgentActionableCount, 0, 'Bank cash timing variance should not inflate urgent "to Fix" transaction count');
 
   const mockHeaders = ['Transaction ID', 'DateTime', 'Amount', 'Bank', 'Account Type', 'Merchant', 'Category', 'User Notes', 'Type', 'Instrument', 'Account', 'Card Name', 'Is Recurring', 'Is Internal Transfer'];
   const mockIdx = sandbox.buildHeaderIndex_(mockHeaders);
@@ -1115,6 +1115,23 @@ function runFullScriptScenario(opts) {
     });
   });
   assert.ok(!/data-rhythm="(?:morning|afternoon|evening|night)"\]\s*body\s*\{[^}]*at\s+1[0-8]%\s+0%/i.test(rawHtml), 'Financial Rhythm backdrop must stay clear of the top-left navbar seam');
+  assert.ok(!/\[data-rhythm=[^\]]+\][^{]*\{[^}]*\b(?:width|height|padding|margin|border-radius|position|top|left|right|bottom|font-size)\s*:/i.test(rawHtml), 'data-rhythm rules must never alter layout geometry or dimensions');
+  assert.ok(!/\.side-nav-btn\s*\{[^}]*transition\s*:\s*all\b/i.test(rawHtml), '.side-nav-btn must not use transition: all');
+  assert.ok(/\[data-theme="light"\]\s*body\s*\{[^}]*background-attachment:\s*fixed[^}]*transition:\s*background-color 600ms ease,\s*background-image 600ms ease/s.test(rawHtml), '[data-theme="light"] body must define fixed background attachment and smooth background transition');
+  assert.ok(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*transition-duration:\s*0\.01ms/s.test(rawHtml), 'prefers-reduced-motion must disable transitions cleanly');
+  assert.ok(/html,\s*body\s*\{[^}]*overflow-x:\s*clip/s.test(rawHtml), 'html, body must use overflow-x: clip so desktop sidebar position: sticky works when scrolling');
+  assert.ok(rawHtml.includes('[data-theme="light"] .mfj-card') && rawHtml.includes('rgba(15, 23, 42, 0.06)'), 'Light theme cards must use consistent slate box-shadow instead of dark shadows');
+  const rhythmPrefTest = vm.runInContext(`
+    const prevPref = state.rhythmPref;
+    setRhythmPref('evening');
+    const forced = getFinancialRhythmPhase(new Date('2026-12-10T03:30:00Z')); // 09:00 IST morning
+    setRhythmPref('auto');
+    const autoMorning = getFinancialRhythmPhase(new Date('2026-12-10T03:30:00Z'));
+    setRhythmPref(prevPref || 'auto');
+    ({ forced, autoMorning });
+  `, sandbox);
+  assert.strictEqual(rhythmPrefTest.forced, 'evening', 'setRhythmPref should override time-of-day mood when manually chosen');
+  assert.strictEqual(rhythmPrefTest.autoMorning, 'morning', 'auto mode should resolve IST time-of-day mood');
 
   const asyncBootRes = vm.runInContext(`
     // Double-render fix: ECharts onload calls initChartsForActiveTab, NOT renderActiveTab

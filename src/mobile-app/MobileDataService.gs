@@ -3896,8 +3896,9 @@ function buildDataIntegritySummary_(transactions, sources, reviewSummary, waterf
   const dateOnlyTotal = (reviewSummary && reviewSummary.dateOnlyCount) || dateOnlyItems.length;
   const legitimateCardDues = round2_((accounts || []).filter(a => a.group === 'Credit Card').reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0));
   const reconIssueCount = isReconciled ? 0 : 1;
-  const urgentActionableCount = criticalItems.length + dupItems.length + parseFailItems.length + reviewPending.length + reconIssueCount;
-  // Genuine actionable loose ends ONLY (excludes benign DATE_ONLY, non-financial alerts & normal CC unbilled dues)
+  // Bank cash variance is shown in the Bank Cash Check card; it should not inflate "to Fix" urgent transaction noise.
+  const urgentActionableCount = criticalItems.length + dupItems.length + parseFailItems.length + reviewPending.length;
+  // Genuine actionable loose ends ONLY (excludes benign DATE_ONLY, non-financial alerts, normal CC dues & cash timing deltas)
   const actionableLooseEndsCount = urgentActionableCount + unmappedAccountItems.length;
 
   // Structured Trust & Loose Ends Categories
@@ -4084,10 +4085,8 @@ function applyWaterfallToIntegrity_(baseIntegrity, waterfall) {
     return baseIntegrity;
   }
   const reconIssueCount = isReconciled ? 0 : 1;
-  const prevIssueCount = baseIntegrity.isReconciled ? 0 : 1;
-  const delta = reconIssueCount - prevIssueCount;
-  const urgentActionableCount = Math.max(0, (baseIntegrity.urgentActionableCount || 0) + delta);
-  const actionableLooseEndsCount = Math.max(0, (baseIntegrity.actionableLooseEndsCount || 0) + delta);
+  const urgentActionableCount = Number(baseIntegrity.urgentActionableCount || 0);
+  const actionableLooseEndsCount = Number(baseIntegrity.actionableLooseEndsCount || 0);
   const legitimateCardDues = baseIntegrity.legitimateCardDues || 0;
   const nextGroups = (baseIntegrity.structuredGroups || []).map(g => {
     if (g.key !== 'reconciliation_differences') return g;
