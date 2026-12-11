@@ -1,8 +1,8 @@
-# FINORA
+# FINORA Living World
 
 <p align="left">
   <strong>See Beyond Your Money.</strong><br>
-  <sub>Not just where every rupee went — what it protects, grows, unlocks, and makes possible.</sub>
+  <sub>Understand the past. Navigate the present. Anticipate the future. Live with intention.</sub>
 </p>
 
 <p align="center">
@@ -22,7 +22,7 @@
 
 **Project resources:** [Live project TODO & handover](TODO.md) · [Demo Transaction Log — Google Sheets](https://docs.google.com/spreadsheets/d/1hqta4MgdaTUduJVlqZs2WXzzZZw6JvsYiFGTBceKO0g/edit?usp=sharing) · [Reference workbook guide](files/README.md)
 
-**Release contract: v1.0.0** · Read-only intelligence source release · [Web-app CI: passing](https://github.com/asish312/FINORA-Living-World/actions/runs/48872386518) · [Ingestion CI: passing](https://github.com/asish312/FINORA-Living-World/actions/runs/48834024175)
+**Release contract: v1.0.0** · Feature-frozen, maintenance-first · [Automated verification](https://github.com/asish312/FINORA-Living-World/actions) · [Release acceptance](docs/operations/release-acceptance.md)
 
 > Source development and synthetic regression checks are not production certification. Live acceptance remains open; see [TODO.md](TODO.md).
 
@@ -40,6 +40,21 @@ Most expense trackers flatten all of that into noisy red and green totals — co
 4. **Stay Human** — Connect your cash flow to four balanced life dimensions (**Security**, **Growth**, **Living**, **Giving**) with **FINORA Guardian**, a quiet optional companion that connects deterministic financial evidence to AI interpretation.
 
 ---
+
+## Act II: Six Chapters, One Financial Life
+
+Your month is not a collection of disconnected charts. FINORA connects six questions into one financial story:
+
+| Chapter | The question | How FINORA helps |
+|---|---|---|
+| **The Outcome** | What actually happened? | Income, consumption, debt service, investment and retained cash; the Money Flow Journey connects the pieces. |
+| **The Drivers** | Why did it happen? | Comparable spending windows, categories, merchants, daily rhythm and one-off events. |
+| **The Position** | Where do I stand? | Account positions, credit obligations, liquidity and wealth progression. |
+| **The Future** | What might happen next? | Financial Weather, commitments, Safe Daily and conditional forecasts. |
+| **The Action** | What deserves my attention? | Prioritized review, decision scenarios, intentional living and read-only AI guidance. |
+| **The Proof** | How do I know? | Ledger references, calculation basis, reconciliation, coverage, freshness and explicit uncertainty. |
+
+The interface follows a quiet principle: **show what matters, reveal details when needed, and let the numbers speak.** The optional Guardian is an entry point to intelligence, not a decoration competing for attention.
 
 ## See FINORA in Action
 
@@ -219,8 +234,18 @@ Run with Node.js 22, matching repository CI. Covers synthetic ingestion/authenti
 | 2 — Intelligent minimalism | Adaptive UI source frozen | Actual phone/laptop rendering, interaction and accessibility |
 | 3A–D — Evidence, investigation, prediction and decisions | Read-only core implemented and regression tested | Live provider/ledger validation; advanced historical and portfolio grounding |
 | 3E — Controlled actions | Read-only guidance available; AI-generated writes restricted | Atomicity/idempotency and human-approved write contract |
+| 4 — Production excellence | Maintenance mode; targeted hardening and acceptance | Measured integrity, performance, diagnostics, resilience and maintainability |
+| 5 — Financial companion evolution | Future direction only; not scheduled | Demonstrated user need, consent, evidence and write-safety prerequisites |
 
-**Next milestone: staged release validation, not new decorative features.** Keep the compatibility version at v1.0.0; deploy only after acceptance gates pass. See [Living TODO](TODO.md), [Changelog](CHANGELOG.md), and [Release Acceptance](docs/operations/release-acceptance.md).
+### Phase 4 — keep FINORA dependable
+
+Validate accounting and security, measure performance, diagnose real failures, evaluate intelligence accuracy, and improve recovery and maintainability when actual usage exposes a need. No speculative refactors or visual redesign.
+
+### Phase 5 — evolve only when it earns its place
+
+Proactive insights, consent-based financial working memory, bounded multi-step investigation, prepared human-approved actions and personal financial learning are potential extensions, not promised capabilities. Do not enable autonomous writes or payments. No new phase begins merely because a roadmap exists.
+
+**The development project is feature-frozen. FINORA is meant to be lived with, not endlessly rebuilt.** Fix reproducible correctness, privacy, security, performance or usability issues; add capabilities only when a concrete need warrants the cost. Keep v1.0.0 compatibility. Production rollout still requires the owner to complete the [release acceptance gates](docs/operations/release-acceptance.md). See [Living TODO](TODO.md) and [Changelog](CHANGELOG.md).
 
 ---
 
