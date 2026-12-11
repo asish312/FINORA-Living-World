@@ -27,8 +27,14 @@ It uses a deep-space visual language, layered glass surfaces, subtle ambient mot
 | **Accounts / Wealth** | Account positions, liquidity, net-worth storyline, credit-card obligations and reconciliation, savings-sweep planning and verification, Household Pulse |
 | **Plan / Decision Theatre** | Decision queue, scenario presets, 12-month simulator, 90-day cash projection, commitment timing and five-shock financial stress test |
 | **Trust / Data Health** | Parse pipeline, source-to-transaction reconciliation, duplicate/conflict handling, review queue, audit and data-quality signals |
-| **FINORA AI** | Proactive executive brief, multi-turn questions, chart explanations, evidence-linked transaction references and practical next steps |
+| **FINORA AI** | On-demand Financial Brief, scoped questions and supported chart interpretations using server evidence, numeric fact references and read-only handoffs |
 | **Reports** | Executive story report, print/PDF output and privacy masking |
+
+## Adaptive experience (Phase 2)
+
+The compact header prioritizes period, Readiness and Safe Daily. Personalized arrival is once per browser session: 105 ms per character, 3.2-second hold after typing and 850 ms fade, without shifting the dashboard. Desktop actions align right, with a shared filter/action row at wide widths. Mobile status compresses to health/sync/retry/review indicators; full freshness details remain in Data Health.
+
+Use Manrope for headings, Inter for data/interface and JetBrains Mono for technical metadata. Transparent/glass surfaces and contextual navigation reduce chrome. Evidence classifications and calculation detail remain accessible through disclosure controls. Guardian defaults beside quick-add, supports free drag within safe bounds, glows on hover, returns after 60 seconds of eligible inactivity and honors reduced motion. These are implementation defaults; actual device acceptance is open.
 
 ## Signature visualisations
 
@@ -56,9 +62,9 @@ These visualisations are core product capabilities. Do not remove the Sankey or 
 
 - A financial claim should lead back to its evidence and audit context.
 - Verified ledger facts, calculated metrics, forecast estimates and assumptions must be labelled distinctly.
-- AI can explain, summarise and propose evidence-backed enrichment. It cannot silently change canonical financial facts.
+- AI can interpret scoped server-owned evidence, compare spending, explain conditional forecasts and hypothetical scenarios, and suggest read-only navigation. It cannot silently change canonical financial facts; model-generated financial edit proposals are currently suspended. Existing manual workflows remain available.
 - Ambiguous records stay in review. A candidate duplicate is not a confirmed duplicate.
-- Privacy masking and owner-only access are part of the experience, not add-ons.
+- Privacy masking and owner-only access are part of the experience. Server-side income privacy blocks external AI; display masking does not. See [Architecture](architecture.md) for evidence limitations and [Release acceptance](operations/release-acceptance.md) for actual device checks.
 
 ## Responsive and operational requirements
 
