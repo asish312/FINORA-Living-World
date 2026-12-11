@@ -1,4 +1,11 @@
 # Private financial workbooks and exports
+*.xlsx
+*.xls
+*.xlsm
+*.xlsb
+*.csv
+*.tsv
+*.ods
 
 # Local automation / deployment configuration
 .clasp.json

@@ -29,7 +29,9 @@ FINORA captures bank SMS/email notifications, extracts transaction facts, reconc
 
 The engine expects the core Transaction Log, Source Log, Change Log, Rules, Config and Categories sheets with their established schemas. Preserve the canonical Transaction Log column order. Do not add columns without a deliberate schema migration and matching code/test/documentation changes.
 
-The workbook is private and is not included in this repository. Use a protected backup and a synthetic workbook for tests.
+The production workbook is private and is not included in this repository. For structure and synthetic examples, see the [Demo Transaction Log reference Google Sheet](https://docs.google.com/spreadsheets/d/1hqta4MgdaTUduJVlqZs2WXzzZZw6JvsYiFGTBceKO0g/edit?usp=sharing). The reference is optional and mutable; do not use it as a production workbook or as a substitute for the versioned code schema and isolated preflight tests. Use a protected backup and a private synthetic workbook for testing. Keep shared reference data synthetic and access view-only.
+
+The v1.0.0 physical contract is Transaction Log A:AC (optional AD:AM auxiliary fields and existing AN:AQ extensions), Source Log A:V, Change Log A:J, Rules A:M (optional N:W), Config A:I (optional J Text Pattern), Categories A:B (additional metadata is workbook-owned), and Rejected & Archive Log with the established transaction layout. Preserve physical positions, formulas, and existing workbook-owned extensions. `PFIS_VALIDATE()` checks the configured workbook and `PFIS_RUN_ALL_PREFLIGHT_TESTS()` exercises an isolated synthetic workbook; neither requires the shared reference URL.
 
 ## Safe installation order
 

@@ -163,6 +163,8 @@ See [Architecture](docs/architecture.md), [Accounting Model](docs/finance/accoun
 
 ## Quick Start & Verification
 
+**Sample workbook:** [Demo Transaction Log — Google Sheets reference](https://docs.google.com/spreadsheets/d/1hqta4MgdaTUduJVlqZs2WXzzZZw6JvsYiFGTBceKO0g/edit?usp=sharing). This owner-provided synthetic reference is for inspecting the expected sheet layout and example workflow only. It is not the production ledger, a runtime dependency, or an automated test fixture. The versioned engine schema and synthetic preflight tests remain authoritative. Make your own private copy for experiments; never point production `SPREADSHEET_ID` at the shared reference.
+
 ### 1. Clone & Run Local Automated Checks (Zero Google Sheet Required)
 ```bash
 git clone https://github.com/asish312/finora-beyond-money.git
