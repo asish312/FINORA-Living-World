@@ -4433,6 +4433,65 @@
       }
       .stream-word, .brief-reveal-step { opacity: 1 !important; filter: none !important; transform: none !important; animation: none !important; }
     }
+
+    /* Phase 2: living orbital launcher and mobile-first financial story. */
+    #btnSettingsMobile { display:none; }
+    #btnCopoverReset { white-space:normal; }
+    #btnCopilot { touch-action:none; user-select:none; }
+    #finoraCompanionWrap.has-custom-pos { right:auto; bottom:auto; }
+    #finoraCompanionWrap.is-dragging #btnCopilot { cursor:grabbing; transform:none; }
+    #btnCopilot #auroraOrbFallback {
+      width:34px; height:34px; overflow:visible;
+      background:radial-gradient(circle at 30% 26%,#d8ffff 0%,#56c8d2 14%,#387eaa 35%,#313166 62%,#111a31 90%);
+      box-shadow:0 0 9px rgba(87,238,230,.75),0 0 21px rgba(135,120,255,.5),inset -4px -5px 9px rgba(6,13,30,.7);
+    }
+    #btnCopilot .aurora-orb-core { background:radial-gradient(circle at 32% 26%,rgba(203,255,250,.32),rgba(14,24,54,.24) 60%,rgba(5,12,27,.75)); }
+    #btnCopilot .aurora-orb-glow { inset:-5px; filter:blur(5px); opacity:.8; }
+    .finora-orbit-plane { position:absolute; inset:-5px; transform:rotate(-25deg) scaleY(.54); pointer-events:none; z-index:4; }
+    .finora-orbit-track { position:absolute; inset:0; border-radius:50%; border:1px solid rgba(151,230,255,.68); animation:finoraPlanetOrbit 8s linear infinite; }
+    .finora-orbit-track::after { content:""; position:absolute; top:-2px; left:calc(50% - 2px); width:5px;height:5px;border-radius:50%;background:#f4ffff;box-shadow:0 0 6px #62f9df,0 0 10px #9d8dff; }
+    .finora-orb-star { position:absolute; z-index:5; color:#d9fff8; text-shadow:0 0 5px #67f8dd,0 0 9px #a997ff; font-size:10px;line-height:1;pointer-events:none; animation:finoraStarGlow 3.6s ease-in-out infinite; }
+    .finora-orb-star.a { top:-4px;right:-2px; }
+    .finora-orb-star.b { bottom:-3px;left:-1px;font-size:7px;animation-delay:1.4s; }
+    @keyframes finoraPlanetOrbit { to { transform:rotate(360deg); } }
+    @keyframes finoraStarGlow { 0%,100% { opacity:.45;transform:scale(.85); } 50% { opacity:1;transform:scale(1.12); } }
+    #btnCopilot[data-orb-state="processing"] .finora-orbit-track { animation-duration:1.8s; }
+    [data-live-motion="false"] #btnCopilot *,
+    [data-companion-reduced-motion="true"] #btnCopilot *,
+    body.finora-page-hidden #btnCopilot * { animation:none !important; }
+    .finora-story-equation { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%; }
+    .finora-story-node { display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;text-align:left;padding:9px;border-radius:10px;border:1px solid var(--border);background:var(--surface-elev);color:var(--text);cursor:pointer; }
+    .finora-story-node strong { font-size:clamp(12px,1.5vw,17px);overflow-wrap:anywhere; }
+    .finora-story-node small { font-size:10px;color:var(--muted);line-height:1.35; }
+    .finora-story-node:focus-visible { outline:2px solid var(--accent);outline-offset:2px; }
+    .finora-story-anchor .calc-trail { overflow-wrap:anywhere; }
+    [data-theme="dark"][data-surface="slate"] { --bg:#303136;--surface:rgba(63,65,72,.74);--surface-solid:#393b42;--surface-elev:rgba(73,75,83,.82);--surface-alt:rgba(81,84,93,.75);--glass:rgba(17,18,21,.96);--border:rgba(255,255,255,.13);--border-hi:rgba(255,255,255,.25);--obsidian-graphite:#25262b; }
+    [data-theme="dark"][data-surface="slate"] body { background-color:#303136;background-image:radial-gradient(ellipse at 75% 15%,rgba(160,154,255,.09),transparent 70%); }
+    [data-theme="dark"][data-surface="slate"] .desktop-sidebar,
+    [data-theme="dark"][data-surface="slate"] .topbar,
+    [data-theme="dark"][data-surface="slate"] .bottom-nav { background:rgba(15,16,19,.97); }
+    [data-theme="dark"][data-surface="slate"] :is(.card,.story-chapter-card,.story-header-strip,.kpi-spark-card,.mfj-card,.health-gauge-card,.key-insights-card,.chapter4-card,.freedom-card,.wealth-eq-card) { background:var(--surface);border-color:var(--border); }
+    @media (max-width:1023px) {
+      #btnSettingsMobile { display:inline-flex; }
+      .topbar-row { flex-wrap:wrap; }
+      .topbar-actions { flex-wrap:wrap;max-width:100%;min-width:0; }
+      .story-header-main-row { display:grid;grid-template-columns:minmax(0,1fr);align-items:start; }
+      .story-header-chips { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%; }
+      .story-header-chips .hdr-stat-chip { min-width:0;white-space:normal;justify-content:flex-start; }
+      .story-header-chips .dot { flex-shrink:0; }
+      .story-header-title,.story-header-left,.story-header-comp { min-width:0;overflow-wrap:anywhere; }
+      .story-header-title .boot-sync-pill { max-width:100%;white-space:normal;flex-wrap:wrap; }
+      .finora-story-equation { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .finora-story-anchor > div { min-width:0!important;width:100%; }
+      .finora-buffer-risk > div { flex:1 1 100%!important; }
+      .finora-buffer-risk > button { white-space:normal;max-width:100%; }
+      #btnCopilot { min-height:48px; }
+      #btnCopilot .finora-ai-label { font-size:11px; }
+    }
+    @media (max-width:360px) {
+      .story-header-chips { grid-template-columns:minmax(0,1fr); }
+      .topbar-actions { gap:4px; }
+    }
   </style>
 </head>
 <body>
@@ -4506,6 +4565,7 @@
           <button class="icon-btn active" id="btnMask" aria-label="Toggle privacy mask">
             <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
           </button>
+          <button type="button" class="icon-btn" id="btnSettingsMobile" aria-label="Open App Settings" title="App Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/></svg></button>
           <button class="icon-btn" id="btnRefresh" aria-label="Reload data">
             <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </button>
@@ -4536,6 +4596,7 @@
       <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open Panda Companion and Chat" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
         <span class="companion-orb-nest" id="companionOrbNest" aria-hidden="true"></span>
         <span class="aurora-orb" id="auroraOrbFallback" aria-hidden="true">
+          <span class="finora-orbit-plane"><span class="finora-orbit-track"></span></span><span class="finora-orb-star a">✦</span><span class="finora-orb-star b">✦</span>
           <span class="aurora-orb-glow"></span>
           <span class="aurora-orb-core"></span>
           <span class="orb-insight-ring"></span>
@@ -4786,6 +4847,7 @@
     function applyLiveMotionState() {
       const liveOn = isLiveMotionEnabled();
       document.documentElement.setAttribute('data-live-motion', liveOn ? 'true' : 'false');
+      if (COSMIC_BG_CONTROLLER) COSMIC_BG_CONTROLLER.sync();
       if (window.FINORA_LIVING_ENGINE) window.FINORA_LIVING_ENGINE.syncMotionState();
       if (window.FINORA_BOOT_CONSTRUCTOR) window.FINORA_BOOT_CONSTRUCTOR.syncMotion();
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.syncFloatingState();
@@ -4953,6 +5015,16 @@
       document.body.classList.toggle('has-open-overlay', sheetOpen || fsOpen || cmdOpen);
     }
 
+    function getAmbientDensity() {
+      const saved = state.ambientDensity || safeStorageGet('pfis_ambient_density');
+      return ['off','subtle','balanced','immersive'].includes(saved) ? saved : 'subtle';
+    }
+    function setAmbientDensity(value) {
+      if (!['off','subtle','balanced','immersive'].includes(value)) return;
+      state.ambientDensity = value;
+      safeStorageSet('pfis_ambient_density',value);
+      if (COSMIC_BG_CONTROLLER) COSMIC_BG_CONTROLLER.reseed();
+    }
     let COSMIC_BG_CONTROLLER = null;
     function initCosmicAmbientBg() {
       applyFinancialRhythmTheme();
@@ -4977,7 +5049,8 @@
 
       function seedStars() {
         const isMobile = window.innerWidth < 768;
-        const count = isMobile ? 20 : 44;
+        const density = getAmbientDensity();
+        const count = ({off:[0,0],subtle:[20,44],balanced:[40,90],immersive:[65,150]})[density][isMobile ? 0 : 1];
         const pal = getPalette();
         stars = [];
         for (let i = 0; i < count; i++) {
@@ -5004,7 +5077,7 @@
       }
 
       function canRun() {
-        return state.theme === 'dark' && !prefersReducedMotion() && document.visibilityState !== 'hidden';
+        return state.theme === 'dark' && isLiveMotionEnabled() && getAmbientDensity() !== 'off' && document.visibilityState !== 'hidden';
       }
 
       function draw(ts) {
@@ -5068,7 +5141,7 @@
         rTimer = setTimeout(() => { resize(); seedStars(); }, 180);
       });
 
-      COSMIC_BG_CONTROLLER = { sync };
+      COSMIC_BG_CONTROLLER = { sync, reseed: () => { seedStars(); sync(); } };
       sync();
     }
 
@@ -5129,7 +5202,7 @@
     }
 
     function applySurfaceTheme(surface) {
-      const valid = ['cosmic', 'obsidian', 'graphite'].includes(surface) ? surface : 'cosmic';
+      const valid = ['cosmic', 'obsidian', 'graphite', 'slate'].includes(surface) ? surface : 'cosmic';
       state.surfaceTheme = valid;
       document.documentElement.setAttribute('data-surface', valid);
       safeStorageSet('pfis_surface_theme', valid);
@@ -5149,6 +5222,7 @@
       document.getElementById('btnAlertsPill').addEventListener('click', () => toggleTrustView());
       document.getElementById('btnCopilot').addEventListener('click', ev => {
         ev.stopPropagation();
+        if (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.wasRecentlyDragged()) { ev.preventDefault(); return; }
         openAskPfisSheet(false);
       });
       document.getElementById('btnReport').addEventListener('click', () => openExecutiveReportSheet());
@@ -5170,6 +5244,8 @@
       });
       document.getElementById('btnRefresh').addEventListener('click', () => loadBootstrap(state.period, state.viewMode));
       document.getElementById('btnSettings').addEventListener('click', openSettingsSheet);
+      const mobileSettings = document.getElementById('btnSettingsMobile');
+      if (mobileSettings) mobileSettings.addEventListener('click', openSettingsSheet);
       document.getElementById('btnFab').addEventListener('click', openCreateSheet);
       document.getElementById('btnCloseSheet').addEventListener('click', closeSheet);
       document.getElementById('sheetBackdrop').addEventListener('click', e => {
@@ -6396,18 +6472,11 @@
               hydrateFullHistoryInBackground(seq, period || res.data.period, viewMode || res.data.viewMode);
             }
           };
-          if (stageWrap && isLiveMotionEnabled()) {
-            setTimeout(() => {
-              if (window.FINORA_COMPANION_CTRL) {
-                window.FINORA_COMPANION_CTRL.handoffLoadingToDock(stageWrap, finishBoot);
-              } else {
-                stageWrap.classList.add('is-exiting');
-                setTimeout(finishBoot, 60);
-              }
-            }, 30);
-          } else {
-            finishBoot();
+          // Financial content is ready now; animation must not delay its rendering.
+          if (stageWrap && window.FINORA_COMPANION_CTRL) {
+            window.FINORA_COMPANION_CTRL.handoffLoadingToDock(stageWrap, () => {});
           }
+          finishBoot();
         })
         .withFailureHandler(err => {
           if (seq !== state.bootSeq) return;
@@ -9948,15 +10017,25 @@
       const latestTxn = activeTxns.length ? activeTxns[0] : null;
       const hasDebt = (k.debtService || 0) > 0;
 
+      // Show the cash equation visually, using the existing deterministic KPI basis.
+      const cashNode = (label, amount, detail, metric, cls, isPrivate) =>
+        '<button type="button" class="finora-story-node" onclick="openWhyNumberSheet(\'' + metric + '\')"><small>' + esc(label) + '</small><strong class="num ' + cls + '">' + esc(isPrivate ? 'Private' : fmtAmt(amount)) + '</strong><small>' + esc(detail) + '</small></button>';
+      const cashBridgeHtml = '<div class="finora-story-equation">' +
+        cashNode('Money in',k.eligibleIncome,'Income received','eligibleIncome','c-income',hideInc) +
+        cashNode('− Spent',Number.isFinite(k.netConsumption) && Number.isFinite(k.debtService) ? k.netConsumption+k.debtService : k.netConsumption,'Consumption + EMIs','netConsumption','',false) +
+        cashNode('− Invested',k.eligibleInvestments,'SIPs and investments','eligibleInvestments','c-invest',false) +
+        cashNode('= Cash left for period',k.operatingSurplus,'After spending and investing · not bank balance','operatingSurplus',!hideInc && !state.masked && k.operatingSurplus<0?'c-expense':'',hideInc) +
+        '</div>';
       // CHAPTER 1 FOOTER ANCHOR: Reconciled Cash Equation + Latest Money Moment + Evidence Rail
       const ch1AnchorHtml = `
-        <div class="ch1-anchor-bar">
+        <div class="ch1-anchor-bar finora-story-anchor" style="flex-wrap:wrap;">
           <div style="display:flex;flex-direction:column;gap:4px;min-width:220px;flex:1;">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <span class="chapter-num-pill"><span class="num-tag">CH 1</span> WHAT HAPPENED · VERIFIED FACTS</span>
               <span class="prov-badge fact">Verified Ledger</span>
               ${k.cardSettlements > 0 ? '<span class="badge sky">CC Settlements ' + fmtAmt(k.cardSettlements) + ' (excl. from spend)</span>' : ''}
             </div>
+            ${cashBridgeHtml}
             ${!hideInc
               ? `<div class="calc-trail" style="margin-top:2px;"><span class="calc-trail-tag">Equation:</span><span>${fmtAmt(k.eligibleIncome)} Income − ${fmtAmt(k.netConsumption)} Operating Spend${hasDebt ? (' − ' + fmtAmt(k.debtService) + ' EMIs') : ''} − ${fmtAmt(k.eligibleInvestments)} SIPs = <strong>${fmtAmt(k.operatingSurplus)}</strong> Remaining Cash (Retained before SIPs: ${fmtAmt(k.retainedCash)}).</span></div>`
               : `<div class="calc-trail" style="margin-top:2px;"><span class="calc-trail-tag">Basis:</span><span>Operating Spend ${fmtAmt(k.netConsumption)}${hasDebt ? (' · Debt Service ' + fmtAmt(k.debtService)) : ''} · SIPs ${fmtAmt(k.eligibleInvestments)} (Income privacy active).</span></div>`
@@ -10349,11 +10428,11 @@
             </div>
           </details>
 
+          ${ch1AnchorHtml}
+
           ${aiBriefCardHtml}
 
           ${buildVisualOverviewHeroHtml(a, fc, dq, hideInc)}
-
-          ${ch1AnchorHtml}
 
           ${buildOverviewDailyPulsePreviewHtml(a)}
 
@@ -14788,13 +14867,14 @@
         <div class="kv" style="flex-direction:column;align-items:stretch;gap:7px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span>Appearance Theme</span>
-            <span class="c-muted" style="font-size:10.5px;">${state.theme === 'light' ? 'Light' : (state.surfaceTheme === 'obsidian' ? 'Obsidian Black' : (state.surfaceTheme === 'graphite' ? 'Graphite Gray' : 'Cosmic Dark'))}</span>
+            <span class="c-muted" style="font-size:10.5px;">${state.theme === 'light' ? 'Light' : (state.surfaceTheme === 'obsidian' ? 'Obsidian Black' : (state.surfaceTheme === 'graphite' ? 'Graphite Gray' : (state.surfaceTheme === 'slate' ? 'Executive Slate' : 'Cosmic Dark')))}</span>
           </div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
             ${[
               { id: 'cosmic', lbl: 'Cosmic Dark', swatch: '#070B1A', fn: "applySurfaceTheme('cosmic'); applyTheme('dark');" },
               { id: 'obsidian', lbl: 'Obsidian Black', swatch: '#000000', fn: "applySurfaceTheme('obsidian'); applyTheme('dark');" },
               { id: 'graphite', lbl: 'Graphite Gray', swatch: '#22262F', fn: "applySurfaceTheme('graphite'); applyTheme('dark');" },
+              { id: 'slate', lbl: 'Executive Slate', swatch: '#303136', fn: "applySurfaceTheme('slate'); applyTheme('dark');" },
               { id: 'light', lbl: 'Light', swatch: '#F3F6FB', fn: "applyTheme('light');" }
             ].map(opt => {
               const isAct = opt.id === 'light' ? state.theme === 'light' : (state.theme === 'dark' && (state.surfaceTheme || 'cosmic') === opt.id);
@@ -14823,6 +14903,14 @@
             ${isLiveMotionEnabled() ? 'Live Motion On' : 'Static Calm Mode'}
           </button>
         </div>
+        <div class="kv" style="flex-direction:column;align-items:stretch;gap:7px;">
+          <span>Ambient particle density</span>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${['off','subtle','balanced','immersive'].map(v => '<button type="button" class="pill ' + (getAmbientDensity()===v?'active':'') + '" onclick="setAmbientDensity(\'' + v + '\'); openSettingsSheet();">' + v.charAt(0).toUpperCase()+v.slice(1) + '</button>').join('')}
+          </div>
+          <small class="c-muted">Dark themes only; respects Live Motion and system reduced-motion preferences.</small>
+        </div>
+        <div class="kv"><span>Panda position</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>
         <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
         <div class="kv"><span>Living Companion &amp; Panda</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
         <div class="kv"><span>Reporting Period</span><strong>${esc(state.period)}</strong></div>
@@ -17353,12 +17441,12 @@
 
       // P5 #5: Buffer-Risk Banner with one-tap "See the 3 transactions that fix this."
       const bufferBannerHtml = isBufferAtRisk ? `
-        <div class="alert-banner-card err" style="flex-wrap:wrap;">
+        <div class="alert-banner-card err finora-buffer-risk" style="flex-wrap:wrap;">
           <div style="min-width:0;flex:1;">
             <strong class="c-expense">Projected Cash Buffer Risk${activeRipple && activeRipple.breachesBuffer ? ' (Active Scenario)' : ''}</strong>
             <div class="c-muted">Liquid balance dips to <strong class="num c-expense">${fmtAmt(riskLowVal)}</strong> on ${esc(riskLowDate)} (${fmtAmt(riskGap)} below ${fmtAmt(minBuf)} buffer).</div>
           </div>
-          <button type="button" class="pill active" style="background:var(--expense);color:#070B14;border-color:var(--expense);" onclick="openBufferFixDrawer(${riskGap}, '${escJsAttr(riskLowDate)}', ${riskLowVal})">See the 3 transactions that fix this →</button>
+          <button type="button" class="pill active" style="background:var(--expense);color:#070B14;border-color:var(--expense);" onclick="openBufferFixDrawer(${riskGap}, '${escJsAttr(riskLowDate)}', ${riskLowVal})">Explore possible adjustments →</button>
         </div>
       ` : '';
 
@@ -21240,24 +21328,51 @@
         }
       }
 
+      function dockStorageKey() {
+        return 'pfis_companion_dock_v2_' + (window.innerWidth < 1024 ? 'mobile' : 'desktop');
+      }
+
+      function dockBounds(wrap) {
+        const r = wrap.getBoundingClientRect();
+        const vw = window.innerWidth || 1280;
+        const vh = window.innerHeight || 800;
+        const nav = document.querySelector('.bottom-nav');
+        const header = document.querySelector('.topbar');
+        const navRect = nav && nav.getBoundingClientRect ? nav.getBoundingClientRect() : null;
+        const hdrRect = header && header.getBoundingClientRect ? header.getBoundingClientRect() : null;
+        const mobile = vw < 1024;
+        const bottom = mobile && navRect && navRect.height > 0 ? navRect.top : vh;
+        const minY = Math.max(10, Math.min(bottom - r.height - 70, hdrRect ? hdrRect.bottom + 8 : 10));
+        return { minX:10, maxX:Math.max(10,vw-r.width-10), minY, maxY:Math.max(minY,bottom-r.height-70) };
+      }
+
+      function placeDock(wrap, x, y) {
+        const bounds = dockBounds(wrap);
+        wrap.classList.add('has-custom-pos');
+        wrap.style.left = Math.round(Math.max(bounds.minX,Math.min(bounds.maxX,x))) + 'px';
+        wrap.style.top = Math.round(Math.max(bounds.minY,Math.min(bounds.maxY,y))) + 'px';
+        positionFloatingOverlays();
+      }
+
       function applySavedDockPos() {
-        // Option A (Executive Minimal): keep sleek glass pill anchored beside + FAB
         const wrap = document.getElementById('finoraCompanionWrap');
         if (!wrap) return;
         wrap.classList.remove('has-custom-pos');
         wrap.style.left = '';
         wrap.style.top = '';
+        try {
+          const pos = JSON.parse(safeStorageGet(dockStorageKey()) || 'null');
+          if (pos && Number.isFinite(pos.y) && (pos.side === 'left' || pos.side === 'right')) {
+            const b = dockBounds(wrap);
+            placeDock(wrap,pos.side === 'left' ? b.minX : b.maxX,b.minY + Math.max(0,Math.min(1,pos.y))*(b.maxY-b.minY));
+          }
+        } catch (e) {}
+        positionFloatingOverlays();
       }
 
       function resetDockPos() {
-        try { localStorage.removeItem(POS_KEY); } catch (e) {}
-        const wrap = document.getElementById('finoraCompanionWrap');
-        if (wrap) {
-          wrap.classList.remove('has-custom-pos');
-          wrap.style.left = '';
-          wrap.style.top = '';
-        }
-        positionFloatingOverlays();
+        try { localStorage.removeItem(dockStorageKey()); } catch (e) {}
+        applySavedDockPos();
       }
 
       function positionFloatingOverlays() {
@@ -21284,7 +21399,7 @@
       }
 
       function wasRecentlyDragged() {
-        return (Date.now() - recentlyDraggedAt) < 350;
+        return recentlyDraggedAt > 0 && (Date.now() - recentlyDraggedAt) < 350;
       }
 
       function getPersonalityMood(toneVal) {
@@ -22069,6 +22184,7 @@
       }
 
       function onVisibilityChange() {
+        if (document.body && document.body.classList) document.body.classList.toggle("finora-page-hidden",document.visibilityState==="hidden");
         if (document.visibilityState === 'hidden') {
           if (blinkTimer) { clearInterval(blinkTimer); blinkTimer = null; }
         } else {
@@ -22151,7 +22267,45 @@
       }
 
       function initDockDrag() {
-        // Option A keeps docked glass pill stationary next to + FAB
+        const wrap = document.getElementById('finoraCompanionWrap');
+        const btn = document.getElementById('btnCopilot');
+        if (!wrap || !btn || !btn.addEventListener || wrap.__finoraDockBound) return;
+        wrap.__finoraDockBound = true;
+        applySavedDockPos();
+        btn.addEventListener('pointerdown', ev => {
+          if (destroyed || ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+          const r = wrap.getBoundingClientRect();
+          dragState = { id:ev.pointerId, x:ev.clientX, y:ev.clientY, left:r.left, top:r.top, moved:false };
+          if (btn.setPointerCapture) try { btn.setPointerCapture(ev.pointerId); } catch (e) {}
+        });
+        btn.addEventListener('pointermove', ev => {
+          const d = dragState;
+          if (!d || d.id !== ev.pointerId) return;
+          const dx=ev.clientX-d.x, dy=ev.clientY-d.y;
+          if (!d.moved && Math.hypot(dx,dy)<8) return;
+          d.moved=true;
+          wrap.classList.add('is-dragging');
+          if (ev.cancelable) ev.preventDefault();
+          placeDock(wrap,d.left+dx,d.top+dy);
+        });
+        const finish = ev => {
+          const d=dragState;
+          if (!d || d.id!==ev.pointerId) return;
+          dragState=null;
+          wrap.classList.remove('is-dragging');
+          if (d.moved) {
+            recentlyDraggedAt=Date.now();
+            const r=wrap.getBoundingClientRect(), b=dockBounds(wrap);
+            const side=r.left+r.width/2<(window.innerWidth||1280)/2?'left':'right';
+            const y=Math.max(0,Math.min(1,(r.top-b.minY)/Math.max(1,b.maxY-b.minY)));
+            safeStorageSet(dockStorageKey(),JSON.stringify({side,y}));
+            placeDock(wrap,side==='left'?b.minX:b.maxX,r.top);
+          }
+          if (btn.releasePointerCapture) try { btn.releasePointerCapture(ev.pointerId); } catch (e) {}
+        };
+        btn.addEventListener('pointerup',finish);
+        btn.addEventListener('pointercancel',finish);
+        btn.addEventListener('lostpointercapture',finish);
       }
 
       function init() {
