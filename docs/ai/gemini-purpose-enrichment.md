@@ -1,6 +1,6 @@
 # FINORA v1.0.0 — Optional Gemini Purpose Enrichment
 
-This is an optional workflow. It is not required for transaction capture, and blank Purpose/User Notes is valid.
+This is an optional, separately configured workbook workflow, not the web-app Phase 3 intelligence API. No new queue or scheduled trigger was created by the current source release. Web-app model-generated edits are suspended pending write-safety acceptance. Blank Purpose/User Notes is valid. Do not enable automatic application until the relevant [release acceptance](../operations/release-acceptance.md) write-safety gates pass.
 
 ## Design
 
