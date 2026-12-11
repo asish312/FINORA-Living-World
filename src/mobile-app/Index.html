@@ -14210,6 +14210,7 @@
       state.activeChartContext = {
         chartKey: 'account_' + acc.accountCode,
         accountCode: acc.accountCode,
+        period:state.period,viewMode:state.viewMode,filterAccount:state.filterAccount||'',
         chartTitle: acc.label + ' (' + acc.group + ')',
         summary: acc.label + ' balance is ' + fmtAmt(acc.currentBalance) + ' with ' + fmtAmt(acc.actualSpending) + ' actual spending.',
         evidenceTxns: evTxns
@@ -14239,7 +14240,7 @@
 
       google.script.run
         .withSuccessHandler(res => {
-          setFinoraOrbState('responding', 'Chart story grounded in ledger IDs');
+          setFinoraOrbState('responding', 'Scoped ledger interpretation');
           const targetMsg = state.askThread.find(m => m.msgId === msgId);
           if (!targetMsg) return;
           if(requestedScope!==assistantScopeKey() || !isAiEnabled()) { targetMsg.data.model='Local chart snapshot · Context changed'; return; }
@@ -15971,6 +15972,7 @@
 
       state.activeChartContext = {
         chartKey: chartKey,
+        period:state.period,viewMode:state.viewMode,filterAccount:state.filterAccount||'',
         chartTitle: chartTitle,
         summary: localStory.twoSentenceStory,
         evidenceTxns: evidenceTxns
@@ -16039,7 +16041,7 @@
           if (state.activeSheetKind === 'ask') renderAskThread(false);
         })
         .withFailureHandler(() => {
-          setFinoraOrbState('idle', 'Verified Ledger Story');
+          setFinoraOrbState('idle', 'Local chart snapshot');
           const targetMsg = state.askThread.find(m => m.msgId === msgId);
           if (targetMsg) {
             targetMsg.data.model = 'Local chart snapshot';
@@ -16714,9 +16716,9 @@
             recommendation: (brief && brief.priorityActions && brief.priorityActions[0] && brief.priorityActions[0].detail)
               ? brief.priorityActions[0].detail
               : 'Pick any story branch below to zoom straight into the real transactions and projections.',
-            dataBasis: 'Live Brief + Verified ' + pLbl + ' Ledger',
-            confidence: 'High',
-            assumptions: 'Seeded directly from your verified FINORA Brief & active analytics — tap a branch below or ask anything.',
+            dataBasis: brief && brief.evidenceBasis ? 'AI Interpretation + local analytics' : 'Local financial snapshot',
+            confidence: 'Estimate',
+            assumptions: brief && brief.assumptions ? brief.assumptions : 'Based on loaded local analytics; not a fresh server investigation.',
             suggestedAction: topCat
               ? { type: 'filter_category', label: 'Inspect ' + topCat.category + ' Txns', target: topCat.category, value: 0 }
               : { type: 'navigate', label: 'Explore Money Insights', target: 'analytics', value: 0 },
@@ -17029,7 +17031,7 @@
                 '<strong class="c-expense" style="font-size:11px;">Gemini Connection Notice</strong>' +
                 '<button type="button" class="pill active" style="padding:3px 10px;font-size:10px;" onclick="retryLastAskQuestion(\'' + escJsAttr(d.retryQuestion || state.lastAskQuestion || '') + '\')">↻ Retry Gemini</button>' +
               '</div>' +
-              '<div class="c-muted" style="font-size:10.5px;">' + esc(d.errorDetail) + ' — answered deterministically from your verified ledger below.</div>' +
+              '<div class="c-muted" style="font-size:10.5px;">' + esc(d.errorDetail) + ' — local analysis shown below; not a fresh evidence read.</div>' +
             '</div>'
           : '';
 
@@ -17130,8 +17132,9 @@
           const pending = document.getElementById('askPendingBubble');
           if (pending) pending.remove();
           if (!res || !res.success || !res.data) {
-            setFinoraOrbState('idle', 'Ledger Fallback · Verified locally');
+            setFinoraOrbState('idle', 'Local financial snapshot');
             const fallbackAns = Object.assign({}, buildDeterministicCopilotFallback(question), {
+              dataBasis:'Local financial snapshot',confidence:'Estimate',
               errorDetail: (res && res.error) ? res.error : 'Gemini did not return a structured reply',
               retryQuestion: question
             });
@@ -17156,6 +17159,7 @@
           if (pending) pending.remove();
           setFinoraOrbState('idle', 'Offline Ledger Mode');
           const fallbackAns = Object.assign({}, buildDeterministicCopilotFallback(question), {
+            dataBasis:'Local financial snapshot',confidence:'Estimate',
             errorDetail: (err && err.message) ? err.message : 'Unable to reach Gemini right now',
             retryQuestion: question
           });
@@ -17169,7 +17173,7 @@
           viewMode: state.viewMode,
           activeTab: state.tab,
           question: question,
-          accountCode: (state.activeChartContext && state.activeChartContext.accountCode) || state.filterAccount || ''
+          accountCode: (state.activeChartContext && state.activeChartContext.period===state.period && state.activeChartContext.viewMode===state.viewMode && state.activeChartContext.filterAccount===(state.filterAccount||'') && state.activeChartContext.accountCode) || state.filterAccount || ''
         });
     }
 
