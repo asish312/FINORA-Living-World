@@ -38,6 +38,14 @@ function testSyntax() {
   }
 
   const indexHtml = read('src/mobile-app/Index.html');
+  assert.ok(indexHtml.includes("const FINORA_UI_BUILD = '2026-12-12-guide-nav-1'") && read('src/mobile-app/AIAdvisor.gs').includes("build:'2026-12-12-guide-nav-1'"), 'Build markers match');
+  const nav = indexHtml.slice(indexHtml.indexOf('function runCinematicPageFade('), indexHtml.indexOf('function switchTab('));
+  assert.ok(nav.includes('renderCallback();') && !nav.includes('setTimeout'), 'Navigation has no decorative timeout');
+  assert.ok(indexHtml.includes('.view-animate.dir-tab     { animation: none; }') && indexHtml.includes("if (dir !== 'tab' && isLiveMotionEnabled())"), 'Routine tabs do not stagger or fade');
+  assert.ok(indexHtml.includes('renderPromptJourneyHtml(false)') && indexHtml.includes('renderPromptJourneyHtml(true)'), 'Guide and Assistant share prompts');
+  const draft = indexHtml.slice(indexHtml.indexOf('function openPromptJourneyDraft('), indexHtml.indexOf('function renderGuideTab()'));
+  assert.ok(draft.includes('input.value = question') && !draft.includes('submitAskPfis('), 'Curated prompts require explicit Send');
+  assert.ok(indexHtml.includes('.PFIS_MOBILE_SYSTEM_CHECK('), 'Settings uses authenticated diagnostics');
   // Simulate Apps Script HtmlService template scriptlet parsing (all <? ... ?> blocks must be closed and valid JS)
   const scriptletRe = /<\?(!?=)?([\s\S]*?)\?>/g;
   const matchedTags = [...indexHtml.matchAll(scriptletRe)];

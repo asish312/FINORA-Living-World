@@ -3843,7 +3843,7 @@
     }
     .view-animate.dir-forward { animation: viewGlideForward 280ms var(--ease-out) both; }
     .view-animate.dir-back    { animation: viewGlideBack 280ms var(--ease-out) both; }
-    .view-animate.dir-tab     { animation: viewCinematicFadeIn 290ms var(--ease-out) both; }
+    .view-animate.dir-tab     { animation: none; }
     [data-live-motion="true"] .view-animate > .stagger-in {
       animation: viewCardCascade 310ms var(--ease-out) both;
       animation-delay: calc(var(--stagger-i, 0) * 34ms);
@@ -6025,18 +6025,9 @@
     }
 
     function runCinematicPageFade(renderCallback, shouldAnimate) {
+      // Never hold navigation for decorative motion.
       cancelPendingPageTransition();
-      const mv = document.getElementById('mainView');
-      if (!shouldAnimate || !isLiveMotionEnabled() || !mv || !mv.firstElementChild) {
-        renderCallback();
-        return;
-      }
-      mv.classList.add('is-page-fading-out');
-      state.pageTransitionTimer = setTimeout(() => {
-        state.pageTransitionTimer = null;
-        mv.classList.remove('is-page-fading-out');
-        renderCallback();
-      }, 115);
+      renderCallback();
     }
 
     function switchTab(tab, fromNavClick) {
@@ -6058,7 +6049,9 @@
       }
 
       const doCommit = () => {
+        const started = performance.now();
         renderActiveTab();
+        state.lastNavigationRender = { tab: state.tab, ms: Math.round(performance.now() - started) };
         if (!state.isRestoringHistory && state.bootstrap) {
           pushNavHistory({
             trail: state.navTrail.length ? state.navTrail : [{ label: getTabDisplayName(tab), tab: tab, cardKey: '' }],
@@ -6985,10 +6978,12 @@
           if (animWrap) {
             const dir = state.navDir || 'tab';
             animWrap.classList.add('dir-' + dir);
-            Array.from(animWrap.children).slice(0, 8).forEach((child, idx) => {
-              child.style.setProperty('--stagger-i', String(idx));
-              child.classList.add('stagger-in');
-            });
+            if (dir !== 'tab' && isLiveMotionEnabled()) {
+              Array.from(animWrap.children).slice(0, 8).forEach((child, idx) => {
+                child.style.setProperty('--stagger-i', String(idx));
+                child.classList.add('stagger-in');
+              });
+            }
           }
           state.navDir = 'tab';
         }
@@ -15141,6 +15136,38 @@
         });
     }
 
+    const FINORA_UI_BUILD = '2026-12-12-guide-nav-1';
+
+    function runFinoraSystemCheck() {
+      const el = document.getElementById('finoraSystemCheck');
+      if (!el) return;
+      const btn = document.getElementById('finoraSystemCheckBtn');
+      if (btn) btn.disabled = true;
+      el.textContent = 'Checking the deployed server and selected ledger…';
+      const scope = assistantScopeKey();
+      function finish(message) {
+        if (document.getElementById('finoraSystemCheck') !== el) return;
+        if (btn) btn.disabled = false;
+        el.textContent = scope === assistantScopeKey() ? message : 'Selection changed. Run the check again.';
+      }
+      google.script.run.withSuccessHandler(res => {
+        if (!res || !res.success || !res.data) { finish('Server check unavailable. Confirm matching Apps Script files and deployment.'); return; }
+        const d = res.data;
+        finish([
+          'Server build: ' + d.build,
+          'UI / AI server marker match: ' + (d.build === FINORA_UI_BUILD ? 'Yes' : 'Mismatch — redeploy matching files'),
+          'Commit (owner recorded): ' + (d.commit || 'Not recorded'),
+          'Deployment date (owner recorded): ' + (d.deployedAt || 'Not recorded'),
+          'Fresh scoped ledger: ' + d.ledgerStatus,
+          'Forecast: ' + d.forecastStatus,
+          'Gemini: ' + d.geminiStatus,
+          'Agent permissions: read-only',
+          'Checked: ' + d.checkedAt
+        ].join('\n'));
+      }).withFailureHandler(() => finish('Server check unavailable. The deployed backend may be older.'))
+        .PFIS_MOBILE_SYSTEM_CHECK({sessionTicket:SESSION_TICKET,period:state.period,viewMode:state.viewMode,accountCode:state.filterAccount||''});
+    }
+
     function openSettingsSheet() {
       const b = state.bootstrap || {};
       const p = b.privacy || {};
@@ -15160,7 +15187,14 @@
           </div>
         </div>
         <div class="kv">
-          <span>Release Version</span><span class="badge teal">FINORA v1.0.0 (Production)</span></div>
+          <span>Release Version</span><span class="badge teal">FINORA v1.0.0</span></div>
+        <details class="story-box" style="margin:8px 0;">
+          <summary style="cursor:pointer;font-weight:700;">System Intelligence &amp; Build</summary>
+          <div class="c-muted" style="font-size:11px;margin:6px 0;">UI build: ${esc(FINORA_UI_BUILD)} · Compatibility v1.0.0. Source match is not production certification.</div>
+          <div class="c-muted" style="font-size:11px;">Last tab render (JS only): ${state.lastNavigationRender ? esc(state.lastNavigationRender.tab + ' · ' + state.lastNavigationRender.ms + ' ms') : 'Not measured yet'}</div>
+          <button id="finoraSystemCheckBtn" type="button" class="pill" style="margin:7px 0;" onclick="runFinoraSystemCheck()">Run read-only check</button>
+          <div id="finoraSystemCheck" role="status" aria-live="polite" class="c-muted" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;">Checks fresh scoped ledger availability and Gemini configuration; does not call Gemini or change data.</div>
+        </details>
         <div class="kv" style="flex-direction:column;align-items:stretch;gap:7px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span>Appearance Theme</span>
@@ -16932,6 +16966,7 @@
                   </div>
                 ` : ''}
                 <div class="ai-prompt-grid">${cardsHtml}</div>
+                <details style="width:100%;"><summary style="cursor:pointer;font-size:12px;">Explore more questions</summary>${renderPromptJourneyHtml(true)}</details>
                 <div class="assistant-tools"><button type="button" class="ai-hdr-pill" onclick="openAssistantSubsheet('philosophy')">Your priorities</button><button type="button" class="ai-hdr-pill" onclick="openAssistantSubsheet('context')">Manage context</button></div>
               </div>
             </div>
@@ -20729,6 +20764,85 @@
       renderGuideTab();
     }
 
+    // Shared self-service question catalog; no automatic provider requests.
+    const FINORA_PROMPT_JOURNEY = [
+  {
+    "title": "Outcome · Understand this month",
+    "note": "Start with your selected period and accounting mode.",
+    "questions": [
+      "Summarize my income, consumption, investments and retained cash. Explain the calculation basis.",
+      "How much did I actually consume, excluding own-account transfers and card settlements?"
+    ]
+  },
+  {
+    "title": "Drivers · Discover what changed",
+    "note": "Compare equivalent elapsed days, not partial months against full months.",
+    "questions": [
+      "Compare my spending with the same period last month. Show both totals, the difference and biggest category and merchant drivers.",
+      "Which categories, merchants and days explain most of my spending this period? Cite relevant transactions.",
+      "Which spending changes deserve a closer look? Separate observations from assumptions."
+    ]
+  },
+  {
+    "title": "Position · Know where I stand",
+    "note": "Use Accounts for detailed balances and holdings.",
+    "questions": [
+      "Explain my operating surplus and the most important risks supported by the selected ledger.",
+      "What does my investment activity tell me this period? Do not infer market returns or unavailable balances."
+    ]
+  },
+  {
+    "title": "Future · See what comes next",
+    "note": "Forecasts require current period, All Accounts and sufficient INR configuration.",
+    "questions": [
+      "What commitments are coming up and what is my projected lowest cash balance over the next 30 days? State assumptions.",
+      "Explain my projected operating buffer and upcoming cash-flow risks. What information is missing?"
+    ]
+  },
+  {
+    "title": "Action · Explore a decision",
+    "note": "Edit the example amount before sending. Scenarios never make payments.",
+    "questions": [
+      "What happens if I spend ₹35000 today versus waiting 15 or 30 days? Compare the same 30-day horizon.",
+      "Which evidence-backed next steps should I prioritize for Security, Growth, Living and Giving?",
+      "Take me to the section where I can review unresolved transactions without making changes."
+    ]
+  },
+  {
+    "title": "Proof · Trust but verify",
+    "note": "Evidence is bounded; citations do not establish every conclusion.",
+    "questions": [
+      "Which ledger records support your conclusion? Distinguish recorded facts, calculations and forecast estimates.",
+      "What review signals or evidence limitations affect my selected period? Do not assume everything is verified."
+    ]
+  }
+];
+
+    function renderPromptJourneyHtml(compact) {
+      const enabled = isAiEnabled();
+      return '<div class="card" style="display:flex;flex-direction:column;gap:8px;text-align:left;">' +
+        '<div><strong style="font-size:14px;">Ask FINORA · Your financial journey</strong><div class="c-muted" style="font-size:11px;">Pick a question, edit it if needed, then send.</div></div>' +
+        '<div class="c-muted" style="font-size:10.5px;">Questions follow your selected period, accounting mode and account. AI interpretation is not verification. Forecasts are estimates. No automatic financial edits.</div>' +
+        (!enabled ? '<div class="c-muted">Assistant disabled. Enable it in Settings if permitted; use the Guide and charts meanwhile.</div>' : '') +
+        FINORA_PROMPT_JOURNEY.map((group,i) => '<details' + (!compact && i===0?' open':'') + ' style="border-top:1px solid var(--border-hi);padding-top:7px;"><summary style="cursor:pointer;font-size:12px;font-weight:700;">' + esc(group.title) + '</summary><div class="c-muted" style="font-size:10.5px;margin:5px 0;">' + esc(group.note) + '</div><div style="display:grid;gap:5px;">' +
+          group.questions.map((q,j) => '<button type="button" class="guide-dest-row" style="text-align:left;white-space:normal;line-height:1.4;" onclick="openPromptJourneyDraft(' + i + ',' + j + ')"' + (enabled?'':' disabled') + '><span style="flex:1;">' + esc(q) + '</span><span aria-hidden="true">↗</span></button>').join('') + '</div></details>').join('') + '</div>';
+    }
+
+    function openPromptJourneyDraft(groupIndex, questionIndex) {
+      if (!isAiEnabled() || state.askBusy) {
+        showToast('info', 'Assistant unavailable', 'Enable the assistant or finish the current question first.');
+        return;
+      }
+      const group = FINORA_PROMPT_JOURNEY[groupIndex];
+      const question = group && group.questions[questionIndex];
+      if (!question) return;
+      cancelAskAutoType();
+      state.activeChartContext = null;
+      openAskPfisSheet(true);
+      const input = document.getElementById('askPfisInput');
+      if (input) { input.value = question; input.focus(); }
+    }
+
     function renderGuideTab() {
       const a = getActiveAnalytics() || {};
       const k = a.kpis || {};
@@ -20986,6 +21100,7 @@
             </div>
           </div>
 
+          ${renderPromptJourneyHtml(false)}
           <div class="card" style="display:flex;flex-direction:column;gap:10px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <div>
@@ -21091,22 +21206,7 @@
             </div>
           </div>
 
-          ${isAiEnabled() ? `
-            <div class="card" style="display:flex;flex-direction:column;gap:9px;border-color:rgba(53,214,176,0.28);">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                <div>
-                  <strong style="font-family:var(--font-display);font-size:13.5px;">🐼 Ask Panda — Watch Your Question Come Alive</strong>
-                  <div class="c-muted" style="font-size:10.5px;">Tap any story question below and watch Panda type &amp; walk through your real numbers</div>
-                </div>
-                <button type="button" class="pill active" style="padding:4px 11px;font-size:10.5px;" onclick="openAskPfisSheet(false)">Open Panda Chat →</button>
-              </div>
-              <div class="ask-chips">
-                <button type="button" class="ask-chip" onclick="askPfisQuick('Tell me my ${escJsAttr(pLbl)} money story from start to finish.', { autoType: true })">📖 Tell my ${esc(pLbl)} story</button>
-                <button type="button" class="ask-chip" onclick="askPfisQuick('What changed most in my spending compared to my usual rhythm?', { autoType: true })">🔍 What moved my spend?</button>
-                <button type="button" class="ask-chip" onclick="askPfisQuick('Walk me through my next 30 days and upcoming bills safely.', { autoType: true })">🛡 Next 30 days check</button>
-              </div>
-            </div>
-          ` : ''}
+
         </div>
       `;
     }

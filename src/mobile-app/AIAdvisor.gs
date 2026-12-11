@@ -970,3 +970,34 @@ function testAiAdvisor() {
     status: brief && brief.status || 500 };
 }
 	
+
+// Authenticated source marker and availability diagnostic. No provider call or ledger values.
+function PFIS_MOBILE_SYSTEM_CHECK(request) {
+  const reqId = Utilities.getUuid().slice(0,8);
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+    const privacy = getMobilePrivacySettings_();
+    const cfg = getGeminiConfig_();
+    const props = PropertiesService.getScriptProperties();
+    const commit = String(props.getProperty('FINORA_DEPLOYED_COMMIT') || '');
+    const deployedAt = String(props.getProperty('FINORA_DEPLOYED_AT') || '');
+    const result = PFIS_MOBILE_GET_INTELLIGENCE({sessionTicket:req.sessionTicket,period:req.period,viewMode:req.viewMode,accountCode:req.accountCode===undefined?'':req.accountCode});
+    const e = result && result.success && result.data;
+    const after = getMobilePrivacySettings_();
+    if (after.hideIncome !== privacy.hideIncome || after.aiEnabled !== privacy.aiEnabled)
+      return buildResponse_(false,409,null,reqId,[],'Privacy settings changed. Retry.');
+    const forecast = e && e.intelligence && e.intelligence.context && e.intelligence.context.forecastStatus;
+    return buildResponse_(true,200,{
+      build:'2026-12-12-guide-nav-1',
+      commit:/^[a-f0-9]{7,40}$/i.test(commit)?commit:'',
+      deployedAt:/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(deployedAt)?deployedAt:'',
+      ledgerStatus:e&&e.status==='available'?'available (scoped read)':'unavailable or restricted',
+      forecastStatus:forecast==='estimate_from_config_and_ledger'?'estimate available':'unavailable or restricted',
+      geminiStatus:!privacy.aiEnabled?'disabled':privacy.hideIncome?'blocked by income privacy':cfg.apiKey?'configured; connection not tested':'not configured',
+      checkedAt:new Date().toISOString()
+    },reqId,[],null);
+  } catch(err) {
+    return buildResponse_(false,500,null,reqId,[],'System diagnostic unavailable.');
+  }
+}

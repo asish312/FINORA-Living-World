@@ -72,6 +72,10 @@ Sometimes you want an answer, not another chart. FINORA's optional Guardian is t
 
 FINORA uses your recorded transactions and available financial context to help you understand the answer. It distinguishes calculations from estimates, and leaves the decisions to you. The Guardian stays out of the way when you are not using it.
 
+### Learn by asking
+
+The FINORA Guide and Assistant Home share an editable question library organized around the six story chapters. Pick a question, adjust it and send it yourself. App Settings includes a read-only system check for UI/AI server source markers, scoped ledger availability, forecast readiness and Gemini configuration (not connectivity). Navigation timing is local JavaScript time, not end-to-end latency. Optional deployment commit and timestamp are owner-recorded Script Properties; see TODO.
+
 ### See the story behind the numbers
 
 The illustrations below explain how FINORA connects money flows, spending patterns, planned savings and data quality. They use synthetic examples and are conceptual guides, not screenshots of the current application.
