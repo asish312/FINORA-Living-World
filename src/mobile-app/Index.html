@@ -14218,7 +14218,7 @@
       const requestedScope=assistantScopeKey();
       state.askPromptsHidden = true;
       const msgId = 'acc_msg_' + Date.now();
-      state.askThread.push({ role: 'user', text: 'Summarize my ' + acc.label + ' account activity & health' });
+      state.askThread.push({ role: 'user', scope:requestedScope, text: 'Summarize my ' + acc.label + ' account activity & health' });
       state.askThread.push({
         role: 'assistant',
         msgId: msgId,
@@ -15984,7 +15984,7 @@
 
       const requestedScope=assistantScopeKey();
       const msgId = 'chart_msg_' + Date.now();
-      state.askThread.push({ role: 'user', text: 'Explain my ' + chartTitle + ' (' + formatPeriodLongLabel(state.period) + ')' });
+      state.askThread.push({ role: 'user', scope:requestedScope, text: 'Explain my ' + chartTitle + ' (' + formatPeriodLongLabel(state.period) + ')' });
       state.askThread.push({
         role: 'assistant',
         msgId: msgId,
@@ -17094,7 +17094,8 @@
 
       setFinoraOrbState('processing', 'Reading scoped ledger evidence...');
 
-      state.askThread.push({ role: 'user', text: question });
+      const priorQuestions=state.askThread.filter(m=>m.role==='user'&&m.scope===scope).slice(-3).map(m=>String(m.text||'').slice(0,180));
+      state.askThread.push({ role: 'user', scope:scope, text: question });
       showAssistantConversation();
       renderAskThread(true);
 
@@ -17173,6 +17174,7 @@
           viewMode: state.viewMode,
           activeTab: state.tab,
           question: question,
+          priorQuestions: priorQuestions,
           accountCode: (state.activeChartContext && state.activeChartContext.period===state.period && state.activeChartContext.viewMode===state.viewMode && state.activeChartContext.filterAccount===(state.filterAccount||'') && state.activeChartContext.accountCode) || state.filterAccount || ''
         });
     }
