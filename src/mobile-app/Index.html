@@ -4591,12 +4591,12 @@
     }
   
     /* Phase 2: transparent chrome, calm typography and temporary arrival. */
-    .topbar, [data-theme="dark"] .topbar, [data-theme="dark"][data-surface="slate"] .topbar {
+    .topbar, [data-theme="dark"] .topbar, [data-theme="dark"][data-surface="slate"] .topbar, [data-theme="dark"][data-surface="obsidian"] .topbar, [data-theme="dark"][data-surface="graphite"] .topbar {
       background: rgba(7,11,20,.30); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
     }
     [data-theme="light"] .topbar { background:rgba(255,255,255,.56); }
     .story-header-strip { background:transparent; padding:10px 12px; gap:5px; }
-    [data-theme="dark"][data-surface="slate"] .story-header-strip { background:transparent; }
+    [data-theme="dark"][data-surface="slate"] .story-header-strip, [data-theme="dark"][data-surface="obsidian"] .story-header-strip, [data-theme="dark"][data-surface="graphite"] .story-header-strip { background:transparent; }
     .story-header-title { font-weight:600; font-size:clamp(17px,1.65vw,23px); }
     .story-header-left { position:relative; }
     .story-header-date { font-weight:400; letter-spacing:0; }
@@ -4606,6 +4606,9 @@
     .finora-arrival-layer { position:absolute;inset:0;z-index:2;display:flex;align-items:center;pointer-events:none;background:var(--surface-solid);border-radius:7px;opacity:1;transition:opacity 320ms ease; }
     .finora-arrival-layer.arrival-leaving { opacity:0; }
     .finora-arrival-layer .finora-welcome-line { margin:0;font-size:clamp(15px,1.65vw,23px);font-weight:600; }
+    #btnAlertsPill { flex-wrap:wrap; justify-content:center; gap:3px 6px; height:auto; min-height:32px; }
+    #btnAlertsPill #freshnessLabel { font-size:10px; font-weight:400; color:var(--muted); white-space:normal; }
+    @media(min-width:1024px) { .topbar .brand { display:none; } }
     .phase2-proof { padding:0;background:transparent;border:0; }
     [data-theme="light"] .phase2-proof { background:transparent; }
     .phase2-proof .prov-strip-summary { justify-content:flex-start; gap:8px; font-size:10px; }
@@ -4671,7 +4674,7 @@
       <div class="topbar-row">
         <div class="brand" id="btnSettings" role="button" tabindex="0">
           <div class="brand-title">FINORA</div>
-          <div class="brand-tagline">See Beyond Your Money.</div><div class="brand-sub" id="freshnessLabel">Initializing...</div>
+          <div class="brand-tagline">See Beyond Your Money.</div>
         </div>
         <div class="topbar-actions">
           <button class="alert-pill-btn clean mobile-guide-btn" id="btnGuideTop" aria-label="Open FINORA Guide" onclick="toggleGuideView()" style="border-color:var(--ai-border);background:var(--ai-soft);color:#C4B5FD;">
@@ -4681,7 +4684,7 @@
             <span>Report</span>
           </button>
           <button class="alert-pill-btn clean" id="btnAlertsPill" aria-label="Open Data Integrity Centre">
-            <span id="reconBadgeText">Health · OK</span>
+            <span id="reconBadgeText">Checking data</span><span class="brand-sub" id="freshnessLabel">Initializing…</span>
           </button>
           <button class="icon-btn" id="btnSearch" aria-label="Search ledger">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -5498,7 +5501,7 @@
       applyDesktopSidebarState();
       setTimeout(() => {
         updateSidebarGlideIndicator();
-        if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.repositionDock();
+        if(window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.repositionDock) window.FINORA_COMPANION_CTRL.repositionDock();
         Object.keys(state.charts).forEach(k => {
           try { if (state.charts[k]) state.charts[k].resize(); } catch (e) {}
         });
@@ -6526,9 +6529,11 @@
         const snapshotAt = meta && (meta.snapshotAt || meta.generatedAt);
         const syncTime = snapshotAt ? (snapshotAt.slice(11,16) + ' IST') : '';
         if (data.isPartialHistory) {
-          freshEl.textContent = (syncTime ? ('Last sync ' + syncTime + ' · ') : '') + (meta && meta.cacheHit ? 'Cached overview · Syncing full history…' : 'Overview live · Syncing full history…');
+          freshEl.textContent = (syncTime ? ('Last sync ' + syncTime + ' · ') : '') + (meta && meta.cacheHit ? 'Cached · Syncing…' : 'Syncing history…');
+          freshEl.title = 'Full history is still synchronizing';
         } else {
-          freshEl.textContent = (syncTime ? ('Last sync ' + syncTime + ' · ') : 'Last sync · ') + (data.transactions ? data.transactions.length : 0) + ' txns';
+          freshEl.textContent = syncTime ? ('Last sync ' + syncTime) : 'Sync complete';
+          freshEl.title = (data.transactions ? data.transactions.length : 0) + ' txns';
         }
       }
       return reviewItemsNow;
@@ -6567,7 +6572,8 @@
           state.historySyncing = false;
           const freshEl = document.getElementById('freshnessLabel');
           if (freshEl && state.bootstrap && state.bootstrap.isPartialHistory) {
-            freshEl.textContent = 'Overview live · Tap ↻ for full history';
+            freshEl.textContent = 'History incomplete · Refresh';
+            freshEl.title = 'Full history could not be synchronized';
           }
         })
         .PFIS_MOBILE_GET_BOOTSTRAP({
@@ -6796,7 +6802,7 @@
         badgeText.textContent = unmappedOnlyCount + ' Unmapped';
         pillBtn.classList.add('clean');
       } else {
-        badgeText.textContent = 'Health · OK';
+        badgeText.textContent = 'Data OK';
         pillBtn.classList.add('clean');
       }
       const sideTrust = document.getElementById('sideTrustBadge');
@@ -7918,7 +7924,7 @@
         <div class="daily-briefing-bar ai-only-el">
           <div style="flex:1;min-width:220px;">
             <div class="daily-briefing-text" id="homeDailyGreetingText">✦ ${esc(maskText(briefingLine))}</div>
-            <div class="c-muted" style="font-size:10.5px;margin-top:2px;">Tap Generate AI Brief for a narrative synthesis grounded in your verified ledger.</div>
+            
           </div>
           <button type="button" class="pill active" onclick="requestAiBriefIfNeeded(true)">✦ Generate AI Brief</button>
         </div>
@@ -9705,8 +9711,7 @@
               <div style="font-family:var(--font-display);font-size:14px;font-weight:700;line-height:1.2;">Financial Health</div>
               <div class="c-muted" style="font-size:10px;">Readiness &amp; balance indicator · <span class="prov-badge calc" style="padding:0 5px;font-size:8px;">Calculated</span></div>
             </div>
-            <span class="badge ${hs.status === 'ok' ? 'ok' : (hs.status === 'warn' ? 'warn' : 'err')}">${esc(hs.grade)}</span>
-          </div>
+            </div>
           <div>
             <div class="health-gauge-body" onclick="openHealthScoreSheet()">
               <div class="health-ring-box">
@@ -21607,7 +21612,7 @@
             restored=true;
           }
         } catch(e) {}
-        if(!restored) {
+        if(!restored && typeof wrap.getBoundingClientRect==='function') {
           const r=wrap.getBoundingClientRect();
           if(r&&r.width>0&&r.height>0) placeDock(wrap,r.left,r.top);
         }
@@ -21700,6 +21705,7 @@
         document.documentElement.removeAttribute('data-companion-loading');
         if (stageWrap) stageWrap.classList.add('is-exiting');
         setTimeout(done, isLiveMotionEnabled() ? 90 : 0);
+        setTimeout(applySavedDockPos, isLiveMotionEnabled() ? 280 : 0);
       }
 
       // ------------------------------------------------------------------
@@ -22648,7 +22654,7 @@
         setPersonality,
         cyclePersonality,
         getPersonalityMood,
-        _test: { buildPandaSvg, pickSurprise, isIdlePromptSuppressed, evaluateIdleTick, markActivity, clampDockCoords }
+        _test: { buildPandaSvg, pickSurprise, isIdlePromptSuppressed, evaluateIdleTick, markActivity, clampDockCoords, dockBounds }
       };
     })();
 
