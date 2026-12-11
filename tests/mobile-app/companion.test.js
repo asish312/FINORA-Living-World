@@ -41,7 +41,7 @@ function testSyntax() {
   // Simulate Apps Script HtmlService template scriptlet parsing (all <? ... ?> blocks must be closed and valid JS)
   const scriptletRe = /<\?(!?=)?([\s\S]*?)\?>/g;
   const matchedTags = [...indexHtml.matchAll(scriptletRe)];
-  assert.strictEqual(matchedTags.length, 2, 'Expected exactly 2 Apps Script template scriptlets in Index.html');
+  assert.strictEqual(matchedTags.length, 3, 'Expected three Apps Script template scriptlets in Index.html');
   for (const m of matchedTags) {
     new vm.Script('(' + m[2].trim() + ')', { filename: 'Index.html#scriptlet' });
   }
@@ -58,6 +58,16 @@ function testSyntax() {
   const unresolvedHelpers = [...new Set(gsCalls.filter(c => !gsDefs.has(c)))];
   assert.deepStrictEqual(unresolvedHelpers, [], 'Undefined GS helper function(s) referenced: ' + unresolvedHelpers.join(', '));
 
+  const welcomeSandbox={Session:{getActiveUser:()=>({getEmail:()=> 'sample.person123@example.invalid'})}};
+  vm.createContext(welcomeSandbox);
+  vm.runInContext(read('src/mobile-app/code.gs'),welcomeSandbox);
+  assert.strictEqual(welcomeSandbox.getWelcomeDisplayName_(),'Sample');
+  assert.strictEqual(welcomeSandbox.deriveWelcomeName_('alex123@example.invalid'),'Alex');
+  assert.strictEqual(welcomeSandbox.deriveWelcomeName_('finance@example.invalid'),'');
+  assert.strictEqual(welcomeSandbox.deriveWelcomeName_('12345@example.invalid'),'');
+  assert.strictEqual(welcomeSandbox.deriveWelcomeName_('<script>@example.invalid'),'');
+  welcomeSandbox.Session.getActiveUser=()=>({getEmail:()=>''});
+  assert.strictEqual(welcomeSandbox.getWelcomeDisplayName_(),'');
   console.log('[PASS] Syntax & Apps Script template validation across all .gs and .html scripts');
 }
 
@@ -1107,6 +1117,13 @@ function runFullScriptScenario(opts) {
   assert.ok(rawHtmlForLivingChecks().includes('function executeAssistantLocalAction(key)'),'Deterministic discovery CTA must have an actual action');
   assert.ok(rawHtmlForLivingChecks().includes('function renderAssistantGuardian()'),'Chat and dock must share guardian visual language');
   assert.ok(rawHtmlForLivingChecks().includes('let overlayScrollLock = null'),'Modal scroll lock must preserve background position');
+  assert.strictEqual(vm.runInContext('buildWelcomeGreeting("Alex",9,false)',sandbox),'Good morning, Alex.');
+  assert.strictEqual(vm.runInContext('buildWelcomeGreeting("Alex",14,false)',sandbox),'Good afternoon, Alex.');
+  assert.strictEqual(vm.runInContext('buildWelcomeGreeting("Alex",18,false)',sandbox),'Good evening, Alex.');
+  assert.strictEqual(vm.runInContext('buildWelcomeGreeting("Alex",23,false)',sandbox),'Welcome back, Alex.');
+  assert.strictEqual(vm.runInContext('buildWelcomeGreeting("Alex",9,true)',sandbox),'Good morning.');
+  assert.strictEqual(vm.runInContext('buildWelcomeGreeting("",23,false)',sandbox),'Welcome back.');
+  assert.ok(rawHtmlForLivingChecks().includes('runWelcomeGreetingOnce(welcomeGreeting)'),'Successful Overview must render personalized welcome without delaying boot');
   assert.strictEqual(vm.runInContext('getPandaPresence({forecast:{shortfallRisk:true}}).kind',sandbox),'risk');
   assert.strictEqual(vm.runInContext('getPandaPresence({dataIntegrity:{urgentActionableCount:1}}).kind',sandbox),'review');
   assert.strictEqual(vm.runInContext('getPandaPresence({}).kind',sandbox),'quiet');

@@ -16,6 +16,7 @@ function doGet(e) {
 
     const template = HtmlService.createTemplateFromFile('Index');
     template.sessionTicket = issueSessionTicket_();
+    template.welcomeDisplayName = getWelcomeDisplayName_();
     template.companionBootConfig = JSON.stringify(
       typeof getCompanionBootSettingsSafe_ === 'function'
         ? getCompanionBootSettingsSafe_()
@@ -45,4 +46,23 @@ function doGet(e) {
       .setTitle('FINORA — Error')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
   }
+}
+
+
+// Only the authenticated active account is used. Never infer identity from the
+// effective execution owner, which may be different from the signed-in user.
+// Email aliases are not verified personal names; use a conservative nickname.
+function deriveWelcomeName_(email) {
+  const value = String(email || '').trim();
+  const at = value.indexOf('@');
+  if (at < 1 || at !== value.lastIndexOf('@') || at === value.length - 1) return '';
+  const local = value.slice(0, at).split('+')[0];
+  const first = local.split(/[._-]/)[0].replace(/\d+$/, '');
+  if (!/^[\p{L}]{2,24}$/u.test(first)) return '';
+  if (/^(admin|administrator|support|info|contact|finance|accounts|office|user|test|hello|team|mail|noreply|no|service|billing|sales|help)$/i.test(first)) return '';
+  return first.charAt(0).toLocaleUpperCase() + first.slice(1).toLocaleLowerCase();
+}
+function getWelcomeDisplayName_() {
+  try { return deriveWelcomeName_(Session.getActiveUser().getEmail()); }
+  catch (e) { return ''; }
 }

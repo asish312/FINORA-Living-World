@@ -4546,6 +4546,14 @@
       .ai-dock-composer input { font-size:16px; }
       .ai-dock-send { width:44px;height:44px; }
     }
+    /* Personal arrival: the ledger remains usable while the greeting types. */
+    .finora-welcome-line { min-width:0;margin:2px 0 6px;font-family:var(--font-display);font-size:clamp(19px,2.1vw,28px);font-weight:700;line-height:1.24;letter-spacing:-.035em;color:var(--text);display:grid;overflow-wrap:anywhere; }
+    .finora-welcome-line > span { grid-area:1/1;min-width:0; }
+    .finora-welcome-reserve { visibility:hidden;pointer-events:none; }
+    .finora-welcome-text { color:var(--text);background:linear-gradient(100deg,var(--text) 12%,var(--accent) 75%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent; }
+    .finora-welcome-subtitle { font-size:11px;line-height:1.4;color:var(--muted);margin:0 0 8px; }
+    @media (forced-colors:active) { .finora-welcome-text { background:none;-webkit-text-fill-color:CanvasText;color:CanvasText; } }
+    @media(max-width:480px) { .finora-welcome-line { font-size:22px; } }
     .finora-story-equation { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%; }
     .finora-story-equation.has-debt { grid-template-columns:repeat(5,minmax(0,1fr)); }
     .finora-story-node { display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;text-align:left;padding:9px;border-radius:10px;border:1px solid var(--border);background:var(--surface-elev);color:var(--text);cursor:pointer; }
@@ -4773,6 +4781,7 @@
     </div>
   </div>
 
+  <div id="finoraWelcomeIdentity" hidden data-name="<?= typeof welcomeDisplayName !== 'undefined' ? welcomeDisplayName : '' ?>"></div>
   <div id="finoraCompanionBootJson" hidden data-boot="<?= typeof companionBootConfig !== 'undefined' ? companionBootConfig : '{}' ?>"></div>
   <script>
     const SESSION_TICKET = '<?= sessionTicket ?>';
@@ -4872,6 +4881,7 @@
       historySyncing: false,
       pageTransitionTimer: null,
       greetingTypedSession: false,
+      welcomeTypedSession: false,
       activeChartContext: null,
       philosophyOverride: null,
       orbState: 'idle',
@@ -7321,7 +7331,7 @@
     }
 
     function buildDailyBriefingLine(a, fc, dq) {
-      const greeting = getTimeGreeting();
+      const greeting = 'Your financial pulse';
       const attCount = (a && a.story && a.story.attentionItems) ? a.story.attentionItems.length : 0;
       const parts = [];
       if (attCount > 0) {
@@ -7714,10 +7724,11 @@
       el.innerHTML = esc(prefix) + (showCaret ? '<span class="tw-caret" aria-hidden="true"></span>' : '');
 
       function step() {
-        if (finished || el.isConnected === false || (el.id && !document.getElementById(el.id))) {
+        if (finished || el.isConnected === false || (el.id && document.getElementById(el.id) !== el)) {
           if (timerId) { clearTimeout(timerId); timerId = null; }
           return;
         }
+        if (el.id === 'finoraWelcomeText' && (!isLiveMotionEnabled() || document.visibilityState === 'hidden')) { finishNow(); return; }
         idx += stepChars;
         if (idx >= safeStr.length) {
           finishNow();
@@ -10137,6 +10148,26 @@
         '</div>';
     }
 
+    function buildWelcomeGreeting(name, hour, masked) {
+      const safe = !masked && /^[\p{L}]{2,24}$/u.test(String(name || '')) ? String(name) : '';
+      const salutation = hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : hour >= 17 && hour < 21 ? 'Good evening' : 'Welcome back';
+      return salutation + (safe ? ', ' + safe : '') + '.';
+    }
+    function getWelcomeGreeting() {
+      const identity=document.getElementById('finoraWelcomeIdentity');
+      const name=identity ? identity.getAttribute('data-name') : '';
+      return buildWelcomeGreeting(name,getIstClockParts().hour,state.masked);
+    }
+    function runWelcomeGreetingOnce(text) {
+      const el=document.getElementById('finoraWelcomeText');
+      if(!el) return;
+      if(state.welcomeTypedSession || state.masked || !isLiveMotionEnabled() || document.visibilityState==='hidden') {
+        el.textContent=text; state.welcomeTypedSession=true; return;
+      }
+      state.welcomeTypedSession=true;
+      typewriteIntoElement(el,text,{stepChars:1,tickMs:64,showCaret:true,title:'Tap to reveal greeting'});
+    }
+
     function renderHomeTab() {
       const a = getActiveAnalytics();
       if (!a) {
@@ -10526,6 +10557,7 @@
       `;
 
       const istParts = getIstClockParts();
+      const welcomeGreeting = getWelcomeGreeting();
       const html = `
         <div class="view-animate" style="display:flex;flex-direction:column;gap:11px;">
           <div class="story-header-strip">
@@ -10539,6 +10571,8 @@
             </div>
             <div class="story-header-main-row">
               <div class="story-header-left">
+                <h2 class="finora-welcome-line" aria-label="${escAttr(welcomeGreeting)}"><span class="finora-welcome-reserve" aria-hidden="true">${esc(welcomeGreeting)}</span><span class="finora-welcome-text" id="finoraWelcomeText" aria-hidden="true">${esc(welcomeGreeting)}</span></h2>
+                <p class="finora-welcome-subtitle">See beyond your money.</p>
                 <div class="story-header-comp">${esc(cm.label || 'Current Period')} · <span id="storyRhythmLabel">${esc(getFinancialRhythmLabel())}</span></div>
                 <div class="story-header-title">
                   <span>${esc(periodLong)} · Your Financial Story</span>
@@ -10600,7 +10634,7 @@
       document.getElementById('mainView').innerHTML = html;
       startLiveStoryClock();
       syncPandaMoodToFinancialStory(a, fc, dq);
-      runTypewriterGreetingOnce('homeDailyGreetingText', buildDailyBriefingLine(a, fc, dq));
+      runWelcomeGreetingOnce(welcomeGreeting);
       // AI is optional and requested explicitly; never competes with initial financial rendering.
       initMoneyFlowJourneyOverlay();
 
