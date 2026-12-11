@@ -9,10 +9,10 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 
 ## Resume here
 
-1. Read this file and inspect current main, recent diffs and test status.
-2. Confirm the Phase 0 deployment gates below. Phase 1 read-only audit may proceed while the owner completes these gates; no production cutover is implied.
-3. Start Phase 1 with architecture and data-flow inventory, not a rewrite. Propose the smallest high-impact changes based on evidence.
-4. Work in bounded batches. Verify each code change before check-in; report exact files, commit, tests, remaining limits and any owner action. Update this checklist with the actual outcome.
+1. Read this file and inspect main, recent diffs and CI.
+2. Follow [Release acceptance](docs/operations/release-acceptance.md) in staging. No production cutover is implied.
+3. Freeze feature expansion; address demonstrated acceptance blockers only.
+4. Record actual test evidence, deployment versions and owner approval here. Controlled AI writes remain disabled pending cross-project safety.
 
 ## Non-negotiable architecture and product invariants
 
@@ -65,7 +65,7 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [ ] Cross-project write coordination and rejected-row filtering in web app: address in Phase 1 audit.
 - Historical parser recovery, automatic internal-transfer pairing, full module split and additional performance work are deferred unless evidence warrants. See [detailed ingestion backlog](docs/operations/transaction-engine-modernization.md); it contains historical findings and is not the active phase tracker.
 
-## Phase 1 — Practical web app modernization (source fixes in progress; acceptance open)
+## Phase 1 — Practical web app modernization (source batches complete; acceptance open)
 
 **Goal:** make the existing web app reliable, responsive, secure, maintainable and ready for future agentic operations, without losing the existing experience.
 
@@ -80,15 +80,15 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [ ] Make APIs and configuration clear enough for later agents; no premature autonomous actions or large rewrite.
 - [ ] Run mobile regression suite, syntax checks and synthetic Apps Script verification; check ingestion regression compatibility; record rollout/rollback instructions and owner acceptance.
 
-**First deliverable:** short evidence-based architecture audit with a prioritized minimal-change plan. See the Phase 1 audit and acceptance notes below; do not start Phase 2 until the remaining gates pass.
+**Status:** see completed source batches below; unchecked items track outstanding verification.
 
 ## Phase 2 — Intelligent minimalism & financial intelligence (source work; acceptance open)
 
 ### Adaptive interface batch — 2026-12-12
 
-- [x] Compact Overview: time/period context, session-scoped four-second welcome that fades without layout shifts, contextual navigation, smaller evidence and equation disclosure, simplified branding and chapter labels.
+- [x] Compact Overview: time/period context, session-scoped slow welcome (105 ms/character, 3.2-second hold, 850 ms fade) that fades without layout shifts, contextual navigation, smaller evidence and equation disclosure, simplified branding and chapter labels.
 - [x] Manrope/Inter/JetBrains Mono typography; transparent story header and translucent topbar across dark surfaces/light mode; compact data status preserves synchronization and integrity meanings.
-- [x] One shared companion docking clamp uses visible viewport, scrollbar, sidebar, header, mobile navigation and quick-add collision; 20px safe margins, 56px launcher, saved edge placement and resize/sidebar revalidation. Existing Reset dock and optional motion remain.
+- [x] One shared companion docking clamp uses visible viewport, scrollbar, sidebar, header, mobile navigation and quick-add collision; 20px safe margins, 56px launcher, free drag, quick-add home, 60-second idle return and resize/sidebar revalidation. Existing Reset dock and optional motion remain.
 - [x] Add source regression assertions for desktop/mobile/zoom bounds, typography, disclosure and session arrival; no financial computation, ingestion or schema change.
 - [ ] Verify latest CI, then deploy web app only to staging; test actual Chrome/Safari mobile and desktop, both drag edges, refresh, resize, expanded/collapsed sidebar, masked mode, reduced motion, all themes and proof drilldowns. Confirm welcome never obstructs controls or replays on refresh in same tab. Browser visual acceptance remains owner-controlled.
 - [ ] Complete remaining Phase 1 deployment/security/accounting acceptance; do not infer Phase 0/1 or full Phase 2 acceptance from UI source commits.
@@ -101,14 +101,14 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [ ] Validate calculations and recommendations against deterministic financial logic; preserve user control and meaningful visual explanations.
 - [ ] Test usefulness, correctness and trust before expanding AI capabilities.
 
-## Phase 3 — Agentic FINORA (read-only foundation kickoff)
+## Phase 3 — Agentic FINORA (read-only source release; acceptance open)
 
 **Sequence:** carry forward unfinished Phase 2 financial-intelligence backlog as the first gate of Phase 3A. No new write capabilities before prior acceptance and evidence validation. Freeze decorative UI; fix only verified usability regressions.
 
 ### Phase 3A — evidence and intelligence contract
 
 - [x] Initial source audit: `AIAdvisor.gs` has brief, ask and chart explanation endpoints; `MobileDataService.gs` has canonical analytics, forecast, search and integrity builders; `Index.html` has client snapshot, chart evidence and deterministic fallback. Reuse these instead of adding a parallel intelligence engine.
-- [ ] Audit server-side canonical evidence sourcing: current AI endpoints consume client-supplied snapshot/chart context and citation validation checks membership in that supplied data, not independent server verification. Specify bounded server-owned evidence lookup, requested period/view/account, snapshot identity, freshness, partial coverage, provenance and privacy before modifying AI behavior.
+- [x] Replace client-supplied evidence with bounded server-owned scope, observation identity, coverage and privacy. Live validation remains open.
 - [ ] Validate evidence scope and numeric semantics against existing analytics; test missing/stale data, mismatched periods, invented IDs, hide-income behavior, untrusted text and AI disabled. Do not trust model confidence labels as verification.
 - [x] Add a small read-only investigation path using existing deterministic builders, with bounded queries and clear missing-data responses. No new dependency, trigger, sheet, or autonomous write. Keep existing assistant and UI; use synthetic fixtures only.
 - [ ] Later Phase 3B: prioritized evidence-backed opportunities and risk signals; Phase 3C: explicit human-approved prepared actions only after cross-project write safety and owner acceptance gates are resolved.
@@ -129,7 +129,9 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [Accounting model](docs/finance/accounting-model.md) · [FINORA philosophy](docs/finora-philosophy.md) · [Mobile experience](docs/mobile-experience.md)
 - [Gemini workbook guide](docs/operations/gemini-workbook-guide.md) · [Ingestion backlog](docs/operations/transaction-engine-modernization.md)
 
-## Session log
+## Session log (historical)
+
+Earlier statuses and design choices are retained for traceability; the current release notes and top-level status supersede them.
 
 | Date (IST) | Milestone | Verification / next action |
 |---|---|---|
@@ -205,3 +207,7 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [x] Updated architecture and API/deployment boundaries in [docs/architecture.md](docs/architecture.md). Runtime commits: 2af49cf, d0c92f4, 9f928ad, 6c08203, 7ea1876; regression tests ffb376b and 4c239e2.
 - [ ] Production acceptance: deploy matching MobileDataService.gs, AIAdvisor.gs, Index.html to staging; check real headers/raw values (including historic rows), actual owner authorization, forecasts against Config and cards, real Gemini placeholder compliance/latency/fallback, mobile and desktop. Numeric reference validation does not prove narrative accuracy; no atomic cross-project consistency or bank verification claimed. Existing phase 0/1 acceptance remains open.
 - [ ] Remaining agentic extensions: fully grounded historical/portfolio/health-specific analyses and richer server-authorized tools as demonstrated by actual use; controlled prepared writes only after cross-project consistency and idempotency gates. Do not equate this read-only source release with all original Phase 3 capabilities or production sign-off. Freeze feature expansion until acceptance evidence.
+
+### Documentation consolidation — 2026-12-12
+
+- README, changelog, onboarding, deployment, mobile, privacy, operator and enrichment guides updated. Added [Release acceptance](docs/operations/release-acceptance.md). Historical screenshots retained and labelled. No runtime or tests changed. Independent Gemini review and staging remain open.
