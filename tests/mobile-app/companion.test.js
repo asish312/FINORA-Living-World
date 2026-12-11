@@ -300,6 +300,23 @@ function testBackendParsers() {
     sandbox.getMobilePrivacySettings_=aiOriginal.privacy;sandbox.getGeminiConfig_=aiOriginal.config;sandbox.callGeminiJson_=aiOriginal.call;
   }
   console.log('[PASS] Phase 3A.4 grounded AI endpoints, citation boundaries, privacy and fail-closed paths');
+  const diagnosticAuth=sandbox.assertOwnerAccess_, diagnosticCfg=sandbox.getGeminiConfig_, diagnosticPrivacy=sandbox.getMobilePrivacySettings_, diagnosticBrief=sandbox.PFIS_MOBILE_GET_AI_BRIEF, diagnosticTicket=sandbox.issueSessionTicket_;
+  try {
+    let reads=0;
+    sandbox.assertOwnerAccess_=()=>{throw Error('Unauthorized');};
+    sandbox.getGeminiConfig_=()=>{reads++;return {apiKey:'synthetic-secret'};};
+    assert.throws(()=>sandbox.testAiAdvisor(),/Unauthorized/);assert.strictEqual(reads,0);
+    sandbox.assertOwnerAccess_=()=>{};
+    sandbox.getMobilePrivacySettings_=()=>({hideIncome:true,aiEnabled:true});
+    sandbox.issueSessionTicket_=()=>{throw Error('must not issue ticket');};
+    assert.strictEqual(sandbox.testAiAdvisor().tested,false);
+    sandbox.getMobilePrivacySettings_=()=>({hideIncome:false,aiEnabled:true});
+    sandbox.issueSessionTicket_=()=>'synthetic-ticket';
+    sandbox.PFIS_MOBILE_GET_AI_BRIEF=()=>({success:true,status:200,data:{headline:'PRIVATE FINANCIAL DATA'}});
+    const report=sandbox.testAiAdvisor();
+    assert.strictEqual(report.success,true);assert.ok(!JSON.stringify(report).includes('PRIVATE FINANCIAL DATA'));assert.ok(!JSON.stringify(report).includes('synthetic-secret'));
+  } finally {sandbox.assertOwnerAccess_=diagnosticAuth;sandbox.getGeminiConfig_=diagnosticCfg;sandbox.getMobilePrivacySettings_=diagnosticPrivacy;sandbox.PFIS_MOBILE_GET_AI_BRIEF=diagnosticBrief;sandbox.issueSessionTicket_=diagnosticTicket;}
+
 
 
   // 1. Default config & clamping
