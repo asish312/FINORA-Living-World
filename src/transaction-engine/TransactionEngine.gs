@@ -270,8 +270,11 @@ function pfisRouteRequest(input, method, options) {
   PFIS_RUNTIME_CONFIG_CACHE = null;
   PFIS_RUNTIME_HOLIDAY_CALENDAR_CACHE = null;
 
+  // No rejected or failed authentication may enter the private workbook audit path.
+  let authorized = false;
   try {
     pfisPerfMeasure('authorization', function () { return pfisAuthorize(params, action, routeOpts); });
+    authorized = true;
 
     const hasReviewIntent = Object.prototype.hasOwnProperty.call(params, 'isReviewNeeded');
     if (Object.prototype.hasOwnProperty.call(params, 'deviceLocked')) {
@@ -373,6 +376,16 @@ function pfisRouteRequest(input, method, options) {
       lock.releaseLock();
     }
   } catch (error) {
+    if (!authorized) {
+      // Fail closed even if the authorization service itself failed. Do not log
+      // caller-controlled source evidence, identifiers, tokens or errors to Sheets.
+      console.warn('PFIS authorization rejected or unavailable');
+      return {
+        success: false, error: 'UNAUTHORIZED', message: 'Unauthorized request.',
+        requestId: requestId, errorLoggedToSheet: false,
+        sourceLogLogged: false, changeLogLogged: false
+      };
+    }
     console.error('PFIS request error', requestId, error && error.stack ? error.stack : error);
     let errorLog = { sourceLogLogged: false, changeLogLogged: false };
     try {
