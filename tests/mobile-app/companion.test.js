@@ -121,6 +121,76 @@ function testBackendParsers() {
   vm.createContext(sandbox);
   vm.runInContext(mdsCode + '\n' + aiAdvisorCode, sandbox);
 
+  // Phase 3A: server-owned evidence scope, privacy, accounting and failure modes.
+  const tx=(id,amount,type,category,extra={})=>Object.assign({
+    transactionId:id,signedAmount:amount,txnType:type,category:category,categoryKey:category.toLowerCase(),
+    merchantDisplay:'Synthetic merchant',accountCode:'TEST-A',currency:'INR',dateStr:'2026-12-05',
+    period:'2026-12',budgetMonth:'2026-12',incomeMonth:'2026-12',sortTs:10,
+    datePrecision:'DATE_ONLY',timeStr:'00:00:00',purpose:'private note',referenceNo:'private reference'
+  },extra);
+  const rows=[
+    tx('T1',1000,'income','Salary'),tx('T2',-200,'expense','Food'),
+    tx('T3',-100,'card_payment','Credit Card Payments'),tx('T4',-150,'investment','Investment & Savings'),
+    tx('T5',-50,'expense','Debt Service'),tx('T6',-60,'transfer','Transfers'),
+    tx('T7',20,'refund','Food'),tx('T8',-900,'expense','Food',{isExcluded:true}),
+    tx('T9',-40,'expense','Food',{accountCode:'TEST-B',needsReview:true}),
+    tx('T10',-30,'expense','Food',{period:'2026-11',dateStr:'2026-11-30',budgetMonth:'2026-12',incomeMonth:'2026-11'})
+  ];
+  const scope=sandbox.normalizeIntelligenceScope_({period:'2026-12',viewMode:'budget_month',accountCode:'TEST-A',limit:2});
+  const build=(data=rows,sc=scope,privacy={hideIncome:false},warnings=[])=>sandbox.buildIntelligenceEvidence_(data,sc,privacy,'2026-12-12T01:00:00+05:30','synthetic-snapshot',warnings);
+  const evidence=build();
+  assert.strictEqual(evidence.status,'available');
+  assert.strictEqual(evidence.metrics.netConsumption,210);
+  assert.strictEqual(evidence.metrics.operatingSurplus,590);
+  assert.strictEqual(evidence.metrics.cardSettlements,100);
+  assert.strictEqual(evidence.metrics.internalTransfers,60);
+  assert.strictEqual(evidence.metrics.transactionCount,8);
+  assert.strictEqual(evidence.coverage.excludedVisibleRows,1);
+  assert.strictEqual(evidence.coverage.evidenceTruncated,true);
+  assert.strictEqual(evidence.coverage.periodComplete,false);
+  assert.strictEqual(evidence.evidence.length,2);
+  assert.strictEqual(evidence.evidence[0].time,null);
+  assert.ok(!JSON.stringify(evidence).includes('private note')&&!JSON.stringify(evidence).includes('private reference'));
+  const hidden=build(rows,Object.assign({},scope,{limit:50}),{hideIncome:true});
+  assert.strictEqual(hidden.metrics.eligibleIncome,null);
+  assert.strictEqual(hidden.metrics.operatingSurplus,null);
+  assert.ok(!hidden.evidence.some(t=>t.id==='T1'));
+  assert.strictEqual(hidden.coverage.eligibleVisibleRows,7);
+  const dateMode=build(rows,Object.assign({},scope,{viewMode:'datetime'}));
+  assert.strictEqual(dateMode.metrics.netConsumption,180);
+  const incomeMode=build(rows,Object.assign({},scope,{viewMode:'income_month'}));
+  assert.strictEqual(incomeMode.metrics.netConsumption,180);
+  const other=build(rows,Object.assign({},scope,{accountCode:'TEST-B'}));
+  assert.strictEqual(other.coverage.reviewRequiredVisibleRows,1);
+  assert.strictEqual(other.evidence[0].reviewStatus,'NEEDS_REVIEW');
+  assert.strictEqual(build(rows,Object.assign({},scope,{period:'2020-01'})).status,'no_records');
+  assert.strictEqual(build(rows,Object.assign({},scope,{accountCode:'unknown'})).metrics,null);
+  assert.strictEqual(build(rows.concat(tx('T11',-10,'expense','Food',{currency:'USD'}))).status,'mixed_currency');
+  const dup=build(rows.concat(tx('T2',-10,'expense','Food')));
+  assert.strictEqual(dup.status,'incomplete');assert.strictEqual(dup.metrics,null);assert.strictEqual(dup.evidence.length,0);
+  assert.strictEqual(build(rows.concat(tx('',-1,'expense','Food'))).status,'incomplete');
+  assert.strictEqual(build(rows.concat(tx('T11',NaN,'expense','Food'))).status,'incomplete');
+  assert.strictEqual(build(rows,scope,{hideIncome:false},['degraded read']).metrics,null);
+  for(const req of [{period:'2026-13'},{period:'2026-12',viewMode:'invalid'},{period:'2026-12',limit:51},{period:'2026-12',limit:'2'},{period:'2026-12',accountCode:{}}]) assert.strictEqual(sandbox.normalizeIntelligenceScope_(req),null);
+  // Exercise the real public endpoint with controlled workbook/auth mocks; no live data.
+  const originalAuth=sandbox.verifyRequestAuth_,originalOpen=sandbox.openPfisSpreadsheet_,originalRead=sandbox.readTransactions_;
+  let readCount=0;
+  try {
+    sandbox.verifyRequestAuth_=req=>{if(req.sessionTicket!=='test-ticket')throw Error('unauthorized');};
+    sandbox.openPfisSpreadsheet_=()=>({});
+    sandbox.readTransactions_=()=>{readCount++;return rows;};
+    const req={sessionTicket:'test-ticket',period:'2026-12',viewMode:'budget_month',accountCode:'TEST-A',limit:2,snapshot:{eligibleIncome:999999},transactions:[tx('FAKE',999999,'income','Salary')]};
+    assert.strictEqual(sandbox.PFIS_MOBILE_INVESTIGATE_LEDGER({period:'2026-12'}).success,false);
+    assert.strictEqual(sandbox.PFIS_MOBILE_INVESTIGATE_LEDGER(Object.assign({},req,{limit:99})).status,400);
+    assert.strictEqual(readCount,0);
+    const response=sandbox.PFIS_MOBILE_INVESTIGATE_LEDGER(req);
+    assert.strictEqual(response.success,true);assert.strictEqual(response.data.metrics.eligibleIncome,1000);
+    assert.strictEqual(readCount,1);assert.ok(!JSON.stringify(response).includes('FAKE'));
+  } finally {
+    sandbox.verifyRequestAuth_=originalAuth;sandbox.openPfisSpreadsheet_=originalOpen;sandbox.readTransactions_=originalRead;
+  }
+  console.log('[PASS] Phase 3A server-owned evidence, scope, privacy, accounting & authorization');
+
   // 1. Default config & clamping
   const cfgDefault = sandbox.parseCompanionConfigFromContext_([]);
   assert.strictEqual(cfgDefault.enabled, true);
