@@ -7,12 +7,10 @@
  * - Auto-detects Gemini API token from Script Properties (GEMINI_API_KEY, PFIS_GEMINI_API_KEY,
  *   GOOGLE_AI_API_KEY, GOOGLE_API_KEY, GEMINI_TOKEN).
  * - Proactive Executive Brief (Facts vs Calculated Metrics vs Practical Guidance).
- * - Multi-turn conversational FINORA AI with chartContext retention,
- *   recent transactions, Security/Growth/Living/Giving trade-offs & cited ledger IDs.
- * - Caches Executive Briefs in CacheService; strictly read-only on transactions.
+ * - Phase 3A: scoped server-owned ledger evidence for brief, ask and supported chart topics.
+ * - No client financial snapshots, prior assistant claims, model-generated writes or server brief caching.
  */
 
-const PFIS_AI_CACHE_TTL_SEC = 3600; // 1 hour
 const PFIS_AI_DEFAULT_MODEL = 'gemini-2.5-flash';
 
 const PFIS_PERMANENT_LIFE_OUTCOMES = [
@@ -493,7 +491,7 @@ function PFIS_MOBILE_SAVE_AI_CONTEXT(request) {
 }
 
 /**
- * Proactive Executive Brief powered by FINORA AI (life-centred financial intelligence, cached).
+ * Scoped ledger interpretation: fresh evidence for each request, no unverified client financial context.
  */
 function getAiLedgerEvidence_(req, privacy, ss) {
   const scope=normalizeIntelligenceScope_({period:req.period,viewMode:req.viewMode,
@@ -588,6 +586,10 @@ function runGroundedLedgerAi_(request, kind) {
     if(!after.aiEnabled||after.hideIncome!==privacy.hideIncome)
       return buildResponse_(false,409,null,reqId,warnings,'Privacy settings changed. Retry with the current scope.');
     const citations=aiEvidenceCitations_(parsed.citedTransactionIds,e);
+    const supplied=Array.isArray(parsed.citedTransactionIds)?parsed.citedTransactionIds:[];
+    const allowed=new Set(e.evidence.map(t=>t.id));
+    if(supplied.some(id=>typeof id!=='string'||!allowed.has(id)))
+      return buildResponse_(false,422,null,reqId,warnings,'AI cited evidence outside the requested scope. Use local analysis or retry.');
     const common={model:gemCfg.model,dataBasis:'AI Interpretation · Server ledger evidence',confidence:'Estimate',
       assumptions:assumptions,evidenceBasis:basis,citedTransactionIds:citations};
     let result;
