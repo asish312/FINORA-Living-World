@@ -697,6 +697,26 @@ function testFrontendCompanion() {
   assert.ok(leftEdge.left>=252 && leftEdge.top>=92,'Desktop dock must avoid sidebar and header');
   assert.ok(rightEdge.left+56<=1244,'Desktop dock must avoid scrollbar and preserve 20px margin');
   assert.ok(rightEdge.top+56<=720,'Dock must not cover quick add');
+  const home=ctrl._test.dockHomeCoords(dock);
+  assert.strictEqual(home.left,1124,'Guardian home should sit 16px left of quick add');
+  assert.ok(Math.abs(home.top+28-756)<=8,'Guardian should align with quick add center');
+  const button=elements.btnCopilot;
+  ctrl.resetDockPos();
+  const emit=(event,props={})=>(button._listeners[event]||[]).forEach(fn=>fn(Object.assign({pointerId:1,pointerType:'mouse',button:0,isPrimary:true,clientX:home.left+28,clientY:home.top+28,cancelable:true,preventDefault(){}},props)));
+  emit('pointerdown');
+  emit('pointermove',{clientX:home.left+28-400,clientY:home.top+28-250});
+  emit('pointerup');
+  assert.strictEqual(parseFloat(dock.style.left),home.left-400,'Drag should stay exactly where released, no edge snap');
+  assert.strictEqual(parseFloat(dock.style.top),home.top-250);
+  assert.strictEqual(ctrl.wasRecentlyDragged(),true,'Drag must suppress accidental chat opening');
+  assert.strictEqual(ctrl._test.maybeReturnDockHome(Date.now()+10000),false,'Do not return before idle delay');
+  emit('pointerenter');
+  assert.strictEqual(ctrl._test.maybeReturnDockHome(Date.now()+65000),false,'Never relocate while pointer is hovering');
+  emit('pointerleave');
+  assert.strictEqual(ctrl._test.maybeReturnDockHome(Date.now()+65000),true,'Return home after assistant inactivity');
+  assert.strictEqual(parseFloat(dock.style.left),home.left);
+  assert.strictEqual(parseFloat(dock.style.top),home.top);
+
   sandbox.window.innerWidth=360; sandbox.window.innerHeight=640;
   originalRoot.clientWidth=360; originalRoot.clientHeight=640;
   sandbox.document.querySelector=sel=>sel==='.bottom-nav'?{getBoundingClientRect:()=>({height:64,top:576})}:null;
