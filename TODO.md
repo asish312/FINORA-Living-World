@@ -2,7 +2,7 @@
 
 **Product:** FINORA — See Beyond Your Money.  
 **Last verified:** 2026-12-11 (IST)  
-**Current focus:** Phase 1 — audit the existing web application; ingestion feature freeze is in effect.  
+**Current focus:** Phase 2 — intelligent minimalism & adaptive experience (source batch); Phase 0/1 live acceptance remains open.  
 **Release contract:** engine, parser and schema remain v1.0.0.
 
 This is the single active cross-phase checklist. Read it at the beginning of each development session, update it in the same commit as completed work, and record test evidence and blockers. Keep detailed specifications in their existing docs; do not duplicate them here. Checked items mean verified source work, not an unobserved live deployment. Keep completed milestones concise; archive this file only when the owner decides the project no longer needs it.
@@ -82,7 +82,18 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 
 **First deliverable:** short evidence-based architecture audit with a prioritized minimal-change plan. See the Phase 1 audit and acceptance notes below; do not start Phase 2 until the remaining gates pass.
 
-## Phase 2 — Financial intelligence (planned)
+## Phase 2 — Intelligent minimalism & financial intelligence (source work; acceptance open)
+
+### Adaptive interface batch — 2026-12-12
+
+- [x] Compact Overview: time/period context, session-scoped four-second welcome that fades without layout shifts, contextual navigation, smaller evidence and equation disclosure, simplified branding and chapter labels.
+- [x] Manrope/Inter/JetBrains Mono typography; transparent story header and translucent topbar across dark surfaces/light mode; compact data status preserves synchronization and integrity meanings.
+- [x] One shared companion docking clamp uses visible viewport, scrollbar, sidebar, header, mobile navigation and quick-add collision; 20px safe margins, 56px launcher, saved edge placement and resize/sidebar revalidation. Existing Reset dock and optional motion remain.
+- [x] Add source regression assertions for desktop/mobile/zoom bounds, typography, disclosure and session arrival; no financial computation, ingestion or schema change.
+- [ ] Verify latest CI, then deploy web app only to staging; test actual Chrome/Safari mobile and desktop, both drag edges, refresh, resize, expanded/collapsed sidebar, masked mode, reduced motion, all themes and proof drilldowns. Confirm welcome never obstructs controls or replays on refresh in same tab. Browser visual acceptance remains owner-controlled.
+- [ ] Complete remaining Phase 1 deployment/security/accounting acceptance; do not infer Phase 0/1 or full Phase 2 acceptance from UI source commits.
+
+### Financial intelligence backlog (unchanged)
 
 - [ ] Define verified facts versus calculated metrics, forecasts, assumptions and AI interpretation.
 - [ ] Improve evidence-grounded insights about outcomes, drivers, financial position, commitments and next actions; cite ledger records and expose uncertainty.
@@ -138,3 +149,5 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - Assistant panel refinement: same dimensional guardian in conversation header and processing state, no large duplicate mascot, compact controls with priorities/context on Home, no duplicate composer shortcuts. Kept explicit user approval for proposed actions. Full CI and real browser testing remain pending.
 
 - Personalized arrival: authenticated active-user email is reduced server-side to a conservative nickname (no full email in the client, cache, AI prompt or logs); missing/role-based aliases fall back to generic welcome. IST time-aware greeting in Overview after successful data load, once per page load with 64ms character reveal, stable reserved layout, mask/reduced-motion support, no added API calls. Template and greeting regression assertions added. Full CI and live browser/deployment acceptance remain pending; deploy matching code.gs and Index.html together.
+
+- Phase 2 adaptive interface source: [033531a](https://github.com/asish312/FINORA-Living-World/commit/033531a81cd6b9a6f181852ba2295700012c463d), [a67b5db](https://github.com/asish312/FINORA-Living-World/commit/a67b5dba1dbc329d0349bd816f6a2e02bedc7b3e), [93ab606](https://github.com/asish312/FINORA-Living-World/commit/93ab6069f5dae4b6e9a38b1151564241ae811471). CI and real browser acceptance not yet confirmed. Release version remains v1.0.0.
