@@ -5917,7 +5917,8 @@ function readTransactions_(ss, warnings, strictEvidence) {
   const cNotes = findCol_(idx, ['user notes', 'notes', 'purpose'], 7, colCount);
   const cType = findCol_(idx, ['type', 'txn type', 'transaction type'], 8, colCount);
   const cInst = findCol_(idx, ['instrument', 'payment instrument'], 9, colCount);
-  const cEffAcc = findCol_(idx, ['effective account'], colCount > 41 ? 41 : -1, colCount);
+  // Optional workbook extensions are header-driven; AP may contain unrelated metadata.
+  const cEffAcc = findCol_(idx, ['effective account'], -1, colCount);
   const cAccCode = findCol_(idx, ['account', 'account code'], 10, colCount);
   const cCardName = findCol_(idx, ['card name', 'card'], 11, colCount);
   const cIsRec = findCol_(idx, ['is recurring', 'recurring'], 12, colCount);
