@@ -4041,6 +4041,39 @@ function pfisResolveConfig(parsed, rawEvidence) {
   const cardContextCompact = cardContextKey.replace(/\s+/g, '');
   const explicitAliasCompact = pfisCleanText(parsed.accountAlias).toLowerCase().replace(/[^a-z0-9]/g, '');
   const configs = pfisGetConfigRows();
+  // For card purchases, a card-specific suffix in original evidence is stronger
+  // than the AI-extracted alias or generic merchant/product hints. Only use
+  // unconditional, bank- and type-specific numeric Config mappings here.
+  const cardSuffix = rawText.match(/\b(?:credit\s+card|card)\s*(?:ending|ends?\s+in|no\.?|number|#)\s*[:.-]?\s*(?:[xX*]{2,}\s*)?(\d{4})\b/i);
+  const suffixRows = typeKey === 'creditcard' && bankKey &&
+    pfisNormalizeType(parsed.type) === 'expense' && cardSuffix &&
+    identifier === pfisNormalizeAccountIdentifier(cardSuffix[1]) ? configs.filter(function (cfg) {
+      return !!pfisCleanText(cfg.account) &&
+        pfisNormalizeBank(cfg.bank) === bankKey &&
+        pfisNormalizeAccountType(cfg.accountType) === typeKey &&
+        !pfisCleanText(cfg.merchantContains) && !pfisCleanText(cfg.textPattern) &&
+        pfisNormalizeConfiguredSuffix(cfg.accountCardSuffix) === identifier &&
+        /^(?:[x*]{2,}\d{4}|\d{4,8})$/i.test(pfisCleanText(cfg.accountCardSuffix).replace(/[\s-]/g, ''));
+    }) : [];
+  if (suffixRows.length) {
+    const signatures = pfisUnique(suffixRows.map(function (cfg) {
+      return JSON.stringify([pfisCleanText(cfg.account), pfisCleanText(cfg.cardName),
+        pfisCleanText(cfg.instrument), pfisTruthy(cfg.isInternal)]);
+    }));
+    // A contradictory account explicitly present in the original message is
+    // not the same as a stale parser alias. Preserve it for human review.
+    const rawIdentity = pfisGetEvidenceAccountIdentity(rawEvidence, '', '');
+    const cfg = suffixRows[0];
+    if (signatures.length !== 1 || rawIdentity.ambiguous ||
+        (rawIdentity.explicit && pfisNormalizeMerchant(rawIdentity.value) !== pfisNormalizeMerchant(cfg.account))) {
+      return { account: '', cardName: '', instrument: defaults.instrument, isInternal: false,
+        ambiguous: true, unresolved: false, identityConflict: true };
+    }
+    return { account: pfisCleanText(cfg.account), cardName: pfisCleanText(cfg.cardName),
+      instrument: pfisCleanText(cfg.instrument) || defaults.instrument, isInternal: false,
+      ambiguous: false, unresolved: false, rowNumber: cfg.rowNumber,
+      identityEvidence: true };
+  }
   const explicitAccountIdentity = pfisGetEvidenceAccountIdentity(rawEvidence, '', parsed.accountAlias);
   if (explicitAccountIdentity.ambiguous) {
     return { account: '', cardName: '', instrument: defaults.instrument,
@@ -4141,6 +4174,7 @@ function pfisResolveConfig(parsed, rawEvidence) {
 function pfisResolveCanonicalAccount(ruleResult, configResult) {
   const configuredAccount = pfisCleanText(configResult && configResult.account);
   const ruleAccount = pfisCleanText(ruleResult && ruleResult.accountOverride);
+  if (configResult && configResult.identityConflict) return '';
   if (configuredAccount && configResult && configResult.identityEvidence) return configuredAccount;
   return ruleAccount || configuredAccount;
 }
