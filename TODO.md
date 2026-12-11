@@ -2,7 +2,7 @@
 
 **Product:** FINORA — See Beyond Your Money.  
 **Last verified:** 2026-12-12 (IST)  
-**Current focus:** Phase 3 read-only intelligence source release — ready for staged acceptance; UI source frozen. Phase 0/1/2/3 live acceptance and write-safety gates remain open.  
+**Current focus:** Feature development closed; Phase 4 maintenance and staged release acceptance only. Phase 5 is a future, need-driven direction. Live acceptance and cross-project write-safety gates remain open.  
 **Release contract:** engine, parser and schema remain v1.0.0.
 
 This is the single active cross-phase checklist. Read it at the beginning of each development session, update it in the same commit as completed work, and record test evidence and blockers. Keep detailed specifications in their existing docs; do not duplicate them here. Checked items mean verified source work, not an unobserved live deployment. Keep completed milestones concise; archive this file only when the owner decides the project no longer needs it.
@@ -59,7 +59,7 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 
 ### Residual integrity risks (not completed)
 
-- [ ] Literal-text formula interpretation in raw evidence and other untrusted spreadsheet writes: reproduce and test safely before a targeted fix.
+- [x] Targeted literal-text protection added at ingestion/source/audit/archive and update write boundaries; synthetic test passed. Real Sheets round-trip and remaining write paths still require staging validation.
 - [ ] Permissive schema warnings for unrecognized/renamed headers: assess strictness with real contract and legacy compatibility.
 - [ ] Rule tie signatures omit some outcome-affecting fields (purpose/calendar/budget behavior): confirm conflict cases before changing logic.
 - [ ] Cross-project write coordination and rejected-row filtering in web app: address in Phase 1 audit.
@@ -211,3 +211,10 @@ Earlier statuses and design choices are retained for traceability; the current r
 ### Documentation consolidation — 2026-12-12
 
 - README, changelog, onboarding, deployment, mobile, privacy, operator and enrichment guides updated. Added [Release acceptance](docs/operations/release-acceptance.md). Historical screenshots retained and labelled. No runtime or tests changed. Independent Gemini review and staging remain open.
+
+### Final source closure — 2026-12-12
+
+- Feature development closed. Phase 4 is maintenance: system integrity, measured performance, self-diagnostics, intelligence evaluation, resilience and maintainability only as demonstrated issues warrant. Phase 5 (proactive insights, consent-based memory, multi-step investigation, human-approved prepared actions and financial learning) is an unscheduled future direction, not an active implementation phase.
+- README now presents Outcome → Drivers → Position → Future → Action → Proof, while preserving the four life dimensions and v1.0.0. No decorative UI expansion or speculative refactoring.
+- Targeted final hardening: literal spreadsheet write protection at ingestion/source/audit/archive/update boundaries (47fc3cf); owner-authorized, privacy-safe Gemini diagnostic (a91551d); named Effective Account extension rather than guessing AP column identity (529842f). New synthetic tests cover each. No spreadsheet migration or financial formula change.
+- Remaining gates: actual formula-literal round-trip, all live workbook/owner/AI/device acceptance, and coordinated write safety. Keep AI-generated financial edits suspended. Do not confuse source closure with production certification; deploy only after [release acceptance](docs/operations/release-acceptance.md). Subsequent changes are issue-driven, regression-tested and recorded here.
