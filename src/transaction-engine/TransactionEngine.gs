@@ -2055,7 +2055,7 @@ function pfisAppendTransaction(transaction, auditSummary) {
 
   const row = pfisRowFromObject(transaction, PFIS_TX_FIELDS);
   const targetRow = pfisGetNextAvailableRow(targetSheet, 1);
-  targetSheet.getRange(targetRow, 1, 1, PFIS_TX_FIELDS.length).setValues([row]);
+  targetSheet.getRange(targetRow, 1, 1, PFIS_TX_FIELDS.length).setValues([row.map(pfisLiteralSheetValue_)]);
 
   if (!isDuplicate) {
     pfisInvalidateTransactionCache();
@@ -2104,7 +2104,7 @@ function pfisAppendSourceRow(source) {
   const sheet = pfisGetRequiredSheet(PFIS_SHEETS.sources);
   const row = pfisRowFromObject(source, PFIS_SOURCE_FIELDS);
   const target = pfisGetNextAvailableRow(sheet, 1);
-  sheet.getRange(target, 1, 1, PFIS_SOURCE_FIELDS.length).setValues([row]);
+  sheet.getRange(target, 1, 1, PFIS_SOURCE_FIELDS.length).setValues([row.map(pfisLiteralSheetValue_)]);
   pfisInvalidateSourceCache();
   return target;
 }
@@ -2115,7 +2115,7 @@ function pfisFinalizeSource(rowNumber, status, notes, processingError) {
     // Ingested At is the original append timestamp and must not be overwritten
     // when processing finishes or recovers. Parse Status is the state transition.
     sheet.getRange(rowNumber, 9).setValue(status);
-    sheet.getRange(rowNumber, 18).setValue(processingError || '');
+    sheet.getRange(rowNumber, 18).setValue(pfisLiteralSheetValue_(processingError || ''));
     const existingNotes = pfisParseProcessingMeta(sheet.getRange(rowNumber, 20).getValue());
     let finalNotes = notes || '';
     if (existingNotes && Object.keys(existingNotes).length) {
@@ -2123,7 +2123,7 @@ function pfisFinalizeSource(rowNumber, status, notes, processingError) {
       existingNotes.finalNotes = finalNotes;
       finalNotes = JSON.stringify(existingNotes);
     }
-    sheet.getRange(rowNumber, 20).setValue(finalNotes);
+    sheet.getRange(rowNumber, 20).setValue(pfisLiteralSheetValue_(finalNotes));
     pfisInvalidateSourceCache();
   });
 }
@@ -2143,7 +2143,7 @@ function pfisAppendChangeOnceInternal(eventKey, change) {
   }, change || {});
   record.changeId = changeId;
   const target = pfisGetNextAvailableRow(sheet, 1);
-  sheet.getRange(target, 1, 1, PFIS_CHANGE_FIELDS.length).setValues([pfisRowFromObject(record, PFIS_CHANGE_FIELDS)]);
+  sheet.getRange(target, 1, 1, PFIS_CHANGE_FIELDS.length).setValues([pfisRowFromObject(record, PFIS_CHANGE_FIELDS).map(pfisLiteralSheetValue_)]);
   return target;
 }
 
@@ -2180,7 +2180,7 @@ function pfisAppendChangeOnceBatch(events) {
   });
   if (!pending.length) return [];
   const startRow = pfisGetNextAvailableBlock(sheet, 1, pending.length, PFIS_CHANGE_FIELDS.length);
-  sheet.getRange(startRow, 1, pending.length, PFIS_CHANGE_FIELDS.length).setValues(pending);
+  sheet.getRange(startRow, 1, pending.length, PFIS_CHANGE_FIELDS.length).setValues(pending.map(function(row) { return row.map(pfisLiteralSheetValue_); }));
   return pending.map(function (_, index) { return startRow + index; });
 }
 
@@ -2551,7 +2551,7 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
   } else {
     archiveRow = pfisGetNextAvailableRow(archiveSheet, 1);
   }
-  archiveSheet.getRange(archiveRow, 1, 1, archiveWidth).setValues([archivedValues]);
+  archiveSheet.getRange(archiveRow, 1, 1, archiveWidth).setValues([archivedValues.map(pfisLiteralSheetValue_)]);
   pfisWriteLegacyTransactionAux(archiveRow, record,
     'Human-confirmed duplicate of ' + duplicateOf + ': ' + reason, archiveSheet);
 
@@ -2698,7 +2698,7 @@ function pfisArchiveRejectedTransaction(transactionId, reason, actor, requestId)
   const archivedValues = new Array(archiveWidth).fill('');
   originalValues.forEach(function (value, index) { archivedValues[index] = value; });
   pfisRowFromObject(record, PFIS_TX_FIELDS).forEach(function (value, index) { archivedValues[index] = value; });
-  archiveSheet.getRange(archiveRow, 1, 1, archiveWidth).setValues([archivedValues]);
+  archiveSheet.getRange(archiveRow, 1, 1, archiveWidth).setValues([archivedValues.map(pfisLiteralSheetValue_)]);
   pfisWriteLegacyTransactionAux(archiveRow, record, 'Human-rejected transaction: ' + reason, archiveSheet);
 
   const sourceSheet = pfisGetRequiredSheet(PFIS_SHEETS.sources);
@@ -2717,7 +2717,7 @@ function pfisArchiveRejectedTransaction(transactionId, reason, actor, requestId)
       : (oldNotes ? oldNotes + ' | ' : '') + marker + ' | reason=' + reason;
     sourceSheet.getRange(sourceRow, 9).setValue('REJECTED');
     sourceSheet.getRange(sourceRow, 19).setValue(true);
-    sourceSheet.getRange(sourceRow, 20).setValue(nextNotes);
+    sourceSheet.getRange(sourceRow, 20).setValue(pfisLiteralSheetValue_(nextNotes));
     sourceAuditEvents.push({
       eventKey: 'rejected-source:' + transactionId + ':' + pfisString(source.sourceId),
       change: {
@@ -2911,7 +2911,7 @@ function pfisArchiveLegacyConfirmedDuplicate_(candidate, requestId) {
     const archivedValues = new Array(archiveWidth).fill('');
     originalValues.forEach(function (value, index) { archivedValues[index] = value; });
     pfisRowFromObject(record, PFIS_TX_FIELDS).forEach(function (value, index) { archivedValues[index] = value; });
-    archiveSheet.getRange(archiveRow, 1, 1, archiveWidth).setValues([archivedValues]);
+    archiveSheet.getRange(archiveRow, 1, 1, archiveWidth).setValues([archivedValues.map(pfisLiteralSheetValue_)]);
     pfisWriteLegacyTransactionAux(archiveRow, record,
       'Migrated previously human-confirmed duplicate; surviving Transaction ID ' + duplicateOf, archiveSheet);
   }
@@ -2932,7 +2932,7 @@ function pfisArchiveLegacyConfirmedDuplicate_(candidate, requestId) {
     sourceSheet.getRange(sourceRow, 16).setValue(duplicateOf);
     sourceSheet.getRange(sourceRow, 9).setValue('DUPLICATE_SUPPRESSED');
     sourceSheet.getRange(sourceRow, 19).setValue(true);
-    sourceSheet.getRange(sourceRow, 20).setValue(nextNotes);
+    sourceSheet.getRange(sourceRow, 20).setValue(pfisLiteralSheetValue_(nextNotes));
     sourceEvents.push({
       eventKey: 'legacy-duplicate-source:' + transactionId + ':' + pfisString(source.sourceId),
       change: {
@@ -3078,7 +3078,7 @@ function pfisResolveTransactionException(params, requestId) {
     [15, needsReview], [20, reviewStatus], [21, remainingReason],
     [22, needsReview ? '' : actor], [23, needsReview ? '' : now], [27, newFlag], [29, now]
   ];
-  updates.forEach(function (item) { sheet.getRange(rowNumber, item[0]).setValue(item[1]); });
+  updates.forEach(function (item) { sheet.getRange(rowNumber, item[0]).setValue(pfisLiteralSheetValue_(item[1])); });
   const auditReason = 'Human confirmed distinct transaction: ' + reason + (remainingReason ? '. Remaining review: ' + remainingReason : '');
   pfisAppendChangeOnceBatch([
     { field: 'Validation Flag', oldValue: currentFlag, newValue: newFlag },
@@ -3232,7 +3232,7 @@ function pfisReclassifyTransactionFromEvidence(params, requestId) {
   }
 
   changed.forEach(function (field) {
-    sheet.getRange(rowNumber, PFIS_TX_FIELDS.indexOf(field) + 1).setValue(next[field]);
+    sheet.getRange(rowNumber, PFIS_TX_FIELDS.indexOf(field) + 1).setValue(pfisLiteralSheetValue_(next[field]));
   });
   const auditEvents = changed.map(function (field) {
     const oldValue = current[field] instanceof Date ? current[field].toISOString() : pfisString(current[field]);
@@ -3374,7 +3374,7 @@ function pfisUpdateTransaction(params, requestId) {
   changed.forEach(function (field) {
     const oldValue = current[field] === null || current[field] === undefined ? '' : current[field];
     const newValue = patch[field];
-    sheet.getRange(rowNumber, PFIS_TX_FIELDS.indexOf(field) + 1).setValue(newValue);
+    sheet.getRange(rowNumber, PFIS_TX_FIELDS.indexOf(field) + 1).setValue(pfisLiteralSheetValue_(newValue));
     updateAuditEvents.push({
       eventKey: 'update:' + transactionId + ':' + requestId + ':' + field,
       change: {
@@ -3621,7 +3621,7 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
     if (col < 1 || item[1] === '' || item[1] === undefined || item[1] === null) return;
     const oldValue = sheet.getRange(rowNumber, col).getValue();
     if (pfisString(oldValue)) return;
-    sheet.getRange(rowNumber, col).setValue(item[1]);
+    sheet.getRange(rowNumber, col).setValue(pfisLiteralSheetValue_(item[1]));
     pfisAppendChangeOnce('reconcile-fill:' + transactionId + ':' + item[0], {
       transactionId: transactionId, targetTable: PFIS_SHEETS.transactions,
       actor: 'system_reconciliation', field: item[0], oldValue: '', newValue: String(item[1]),
@@ -4936,6 +4936,12 @@ function pfisFindRowByValue(sheet, column, value) {
   return -1;
 }
 
+// Apps Script treats leading '=' in setValue/setValues as executable formulas.
+// Preserve untrusted text as literal input at the write boundary, not in hashes or matching.
+function pfisLiteralSheetValue_(value) {
+  return typeof value === 'string' && /^\s*=/.test(value) ? "'" + value : value;
+}
+
 function pfisRowFromObject(object, fields) {
   return fields.map(function (field) {
     const value = object[field];
@@ -5627,7 +5633,7 @@ function pfisWriteLegacyTransactionAux(rowNumber, transaction, auditEvent, targe
     if (output[auditIndex] !== combined) { output[auditIndex] = combined; changed = true; }
   }
 
-  if (changed) range.setValues([output]);
+  if (changed) range.setValues([output.map(function(value,i) { return formulas[i] || pfisLiteralSheetValue_(value); })]);
 }
 
 /**
