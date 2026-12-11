@@ -32,12 +32,12 @@ Procedure:
 2. Replace the existing files with their matching source files. Keep the HTML filename as `Index` in the Apps Script editor so the template lookup resolves.
 3. Confirm spreadsheet access and owner authorisation.
 4. Run the mobile verification suite against a synthetic workbook.
-5. Check overview, ledger, reviews, account views, reconciliation, reports, AI Advisor and chart interactions.
-6. Deploy a new Web App version only after validation.
+5. Check overview, ledger, reviews, account views, reconciliation, reports, Guardian docking and chart interactions. Use the [release acceptance checklist](operations/release-acceptance.md) for full device, integrity and AI tests. Optional Gemini uses server-held `GEMINI_API_KEY` with `PFIS_AI_ENABLED`; `PFIS_HIDE_INCOME` blocks external calls. Validate actual strict intelligence headers and configured forecasts on staging.
+6. Deploy a new Web App version only after validation. Keep all four mobile source files matched, record the deployed commit/version and retain the previous deployment for rollback. Do not redeploy the ingestion project solely for a mobile change.
 
 ## Compatibility notes
 
 - Repository paths are not Apps Script runtime modules. Apps Script does not automatically import source from the repository folder hierarchy.
 - Existing function names and API actions with the historical PFIS prefix are retained for compatibility.
-- This organisational cleanup preserves the production/parser/schema contract at v1.0.0.
+- Phases 0–3 preserve the engine/parser/schema compatibility contract at v1.0.0. The current read-only source release is not production acceptance.
 - A source commit does not update a deployed Web App version. Deployment is an explicit separate action.
