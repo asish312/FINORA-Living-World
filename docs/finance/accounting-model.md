@@ -14,17 +14,21 @@ The canonical transaction ledger is the fact source. Debits/outflows are negativ
 | Net Consumption | Eligible operating purchase/consumption outflows |
 | Investments | Eligible investment contributions |
 | Card Settlements | Payments against card liabilities, reported separately |
-| Net Cash Flow | Actual Income less Net Consumption less Investments |
+| Retained Cash | Eligible Income less Net Consumption and Debt Service, before investments |
+| Operating Surplus | Eligible Income less Net Consumption, Debt Service and eligible Investments |
 | Other Genuine Outflows | Separately defined outflows outside the current operating KPI |
 | Budget Income | Income assigned to a budget period, not necessarily received in that calendar month |
 
-The current formula contract is:
+The mobile accounting engine's current deterministic formula contract is:
 
 ```
-Net Cash Flow = Actual Income - Net Consumption - Investments
+Retained Cash = Eligible Income - Net Consumption - Debt Service
+Operating Surplus = Retained Cash - Eligible Investments
 ```
 
-Card settlements are excluded from this formula when the underlying card purchases are already counted in consumption. Do not silently change the KPI by adding or subtracting other outflows; document the scope first.
+These are allocation-period metrics, not actual bank balance changes. A separate workbook report may use a different explicitly documented cash-flow definition. Do not equate the measures.
+
+Card settlements are excluded from these formulas when the underlying card purchases are already counted in consumption. Do not silently change the KPI by adding or subtracting other outflows; document the scope first.
 
 ## Event treatment
 
@@ -34,8 +38,8 @@ Card settlements are excluded from this formula when the underlying card purchas
 | Credit-card bill payment | Liability settlement, not a second purchase |
 | Investment/SIP | Investment allocation, separate from ordinary consumption |
 | Transfer between owned accounts | Neither income nor consumption |
-| Refund/cashback | Separate inflow treatment; do not silently net unrelated purchases |
-| Loan/debt service | Separate measure unless the KPI explicitly includes it |
+| Refund/cashback | Separately tracked; mobile net consumption nets classified refunds against gross consumption, floored at zero |
+| Loan/debt service | Separate measure included in retained cash and operating surplus |
 | Planned savings sweep | Intention only, not actual savings |
 | Verified savings sweep | Transfer supported by matching debit and credit ledger legs |
 
