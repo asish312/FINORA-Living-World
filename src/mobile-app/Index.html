@@ -14203,15 +14203,18 @@
       const acc = (ai.all || []).find(x => normK(x.accountCode || x.label) === normK(accountCode));
       if (!acc) return;
       const chartTitle = acc.label + ' (' + acc.group + ')';
+      
       const evTxns = (acc.recentTxns || []).slice(0, 6).map(t => ({
         id: t.transactionId, date: t.date, merchant: t.merchant, category: t.category, amount: t.signedAmount, type: t.txnType
       }));
       state.activeChartContext = {
         chartKey: 'account_' + acc.accountCode,
+        accountCode: acc.accountCode,
         chartTitle: acc.label + ' (' + acc.group + ')',
         summary: acc.label + ' balance is ' + fmtAmt(acc.currentBalance) + ' with ' + fmtAmt(acc.actualSpending) + ' actual spending.',
         evidenceTxns: evTxns
       };
+      const requestedScope=assistantScopeKey();
       state.askPromptsHidden = true;
       const msgId = 'acc_msg_' + Date.now();
       state.askThread.push({ role: 'user', text: 'Summarize my ' + acc.label + ' account activity & health' });
@@ -14223,8 +14226,8 @@
           verdict: acc.label + ' currently holds ' + fmtAmt(acc.currentBalance) + ' (' + acc.reconciliationStatus + ') with ' + fmtAmt(acc.actualSpending) + ' tracked actual spending across ' + acc.txnCount + ' transactions.',
           bullets: (acc.categories || []).slice(0, 3).map(c => c.category + ': ' + fmtAmt(c.amount) + ' (' + c.sharePct + '%)'),
           recommendation: 'Ask any follow-up question below about this account or its upcoming bills.',
-          dataBasis: 'Verified Ledger · ' + acc.label,
-          assumptions: 'Derived from Config balances and Transaction Log.',
+          dataBasis: 'Local chart snapshot · ' + acc.label,
+          assumptions: 'Local loaded Config and Transaction Log snapshot; not a new server investigation.',
           confidence: 'High',
           citedTransactionIds: evTxns.map(e => e.id).slice(0, 5),
           suggestedAction: null,
@@ -14239,8 +14242,9 @@
           setFinoraOrbState('responding', 'Chart story grounded in ledger IDs');
           const targetMsg = state.askThread.find(m => m.msgId === msgId);
           if (!targetMsg) return;
+          if(requestedScope!==assistantScopeKey() || !isAiEnabled()) { targetMsg.data.model='Local chart snapshot · Context changed'; return; }
           if (!res || !res.success || !res.data) {
-            targetMsg.data.model = 'Verified Ledger Story';
+            targetMsg.data.model = 'Local chart snapshot';
             if (state.activeSheetKind === 'ask') renderAskThread(true);
             return;
           }
@@ -14250,10 +14254,11 @@
             verdict: d.twoSentenceStory || d.whatItShows || targetMsg.data.verdict,
             bullets: Array.isArray(d.yourPattern) ? d.yourPattern : targetMsg.data.bullets,
             recommendation: d.takeaway || targetMsg.data.recommendation,
-            dataBasis: 'Verified Ledger · ' + acc.label,
-            assumptions: 'Grounded in verified ledger transactions for ' + acc.label + '.',
-            confidence: 'High',
-            citedTransactionIds: (Array.isArray(d.citedTransactionIds) && d.citedTransactionIds.length) ? d.citedTransactionIds : targetMsg.data.citedTransactionIds,
+            dataBasis: d.dataBasis || 'AI Interpretation',
+            assumptions: d.assumptions || 'Scoped ledger context, not an account balance verification.',
+            confidence: d.confidence || 'Estimate',
+            evidenceBasis:d.evidenceBasis,
+            citedTransactionIds: Array.isArray(d.citedTransactionIds) ? d.citedTransactionIds : [],
             suggestedAction: null,
             followUpQuestions: (Array.isArray(d.followUpQuestions) && d.followUpQuestions.length) ? d.followUpQuestions : targetMsg.data.followUpQuestions
           };
@@ -14261,22 +14266,14 @@
         })
         .withFailureHandler(() => {
           const targetMsg = state.askThread.find(m => m.msgId === msgId);
-          if (targetMsg) { targetMsg.data.model = 'Verified Ledger Story'; if (state.activeSheetKind === 'ask') renderAskThread(true); }
+          if (targetMsg) { targetMsg.data.model = 'Local chart snapshot'; if (state.activeSheetKind === 'ask') renderAskThread(true); }
         })
         .PFIS_MOBILE_EXPLAIN_CHART({
           sessionTicket: SESSION_TICKET,
           period: state.period,
-          chartKey: 'account_' + acc.accountCode,
-          chartTitle: acc.label + ' (' + acc.group + ')',
-          chartData: {
-            label: acc.label, institution: acc.institution, group: acc.group,
-            currentBalance: acc.currentBalance, actualSpending: acc.actualSpending,
-            totalIncoming: acc.totalIncoming, transfersAndPayments: acc.transfersAndPayments,
-            creditLimit: acc.creditLimit, utilizationPct: acc.utilizationPct,
-            reconciliationStatus: acc.reconciliationStatus,
-            monthlyTrend: acc.monthlyTrend, topCategories: acc.categories, topMerchants: acc.merchants,
-            evidenceTxns: evTxns
-          }
+          viewMode: state.viewMode,
+          accountCode: acc.accountCode,
+          chartKey: 'account_' + acc.accountCode
         });
     }
 
@@ -15744,7 +15741,7 @@
       }
 
       const stageMessages = [
-        'Comparing 6-month baseline & active priorities...',
+        'Reading the selected ledger scope...',
         'Composing your Money-with-Meaning narrative brief...'
       ];
       let stageIdx = 0;
@@ -15762,6 +15759,7 @@
         .withSuccessHandler(res => {
           clearInterval(stageTimer);
           state.aiBriefLoading[key] = false;
+          if(key!==getAiBriefCacheKey() || !isAiEnabled()) {setFinoraOrbState('idle');return;}
           if (!res || !res.success || !res.data) {
             setFinoraOrbState('idle');
             if (forceRefresh) showToast('warn', 'Panda Brief Fallback', (res && res.error) || 'Using verified ledger story.');
@@ -15782,7 +15780,7 @@
           }
           if (forceRefresh) {
             state.aiBriefStreamed[key] = false;
-            showToast('ok', 'Panda Brief Updated', 'Refreshed with PFIS_Context via ' + (res.data.model || 'Gemini') + '.', { duration: 3500 });
+            showToast('ok', 'Financial Brief Updated', 'Fresh scoped ledger interpretation via ' + (res.data.model || 'Gemini') + '.', { duration: 3500 });
           }
           if (state.tab === 'home' || state.tab === 'flow') {
             patchHomeAiBriefSlot(res.data.source === 'gemini');
@@ -15800,7 +15798,7 @@
           period: state.period,
           viewMode: state.viewMode,
           forceRefresh: Boolean(forceRefresh),
-          snapshot: buildCompactAiSnapshot()
+          accountCode: state.filterAccount || ''
         });
     }
 
@@ -15968,8 +15966,8 @@
     function explainChart(chartKey, chartTitle) {
       if (!isAiEnabled()) return;
       const localStory = buildDeterministicChartStory(chartKey, chartTitle);
-      const chartPayload = buildChartPayloadForExplain(chartKey);
-      const evidenceTxns = chartPayload.evidenceTxns || [];
+      const evidenceTxns = getEvidenceTxnsForChart(chartKey);
+      
 
       state.activeChartContext = {
         chartKey: chartKey,
@@ -15982,6 +15980,7 @@
       }
       state.askPromptsHidden = true;
 
+      const requestedScope=assistantScopeKey();
       const msgId = 'chart_msg_' + Date.now();
       state.askThread.push({ role: 'user', text: 'Explain my ' + chartTitle + ' (' + formatPeriodLongLabel(state.period) + ')' });
       state.askThread.push({
@@ -15992,8 +15991,8 @@
           verdict: localStory.twoSentenceStory,
           bullets: localStory.yourPattern || [],
           recommendation: localStory.takeaway || '',
-          dataBasis: 'Verified Ledger · ' + chartTitle,
-          assumptions: 'Grounded in ' + evidenceTxns.length + ' verified ledger rows for ' + state.period + '. Ask any follow-up below!',
+          dataBasis: 'Local chart snapshot · ' + chartTitle,
+          assumptions: 'Local loaded chart snapshot; '+evidenceTxns.length+' selected rows. Fresh server interpretation may differ.',
           confidence: 'High',
           citedTransactionIds: localStory.citedTransactionIds || [],
           suggestedAction: null,
@@ -16009,15 +16008,14 @@
         .withSuccessHandler(res => {
           const targetMsg = state.askThread.find(m => m.msgId === msgId);
           if (!targetMsg) return;
+          if(requestedScope!==assistantScopeKey() || !isAiEnabled()) { targetMsg.data.model='Local chart snapshot · Context changed'; return; }
           if (!res || !res.success || !res.data) {
-            targetMsg.data.model = 'Verified Ledger Story';
+            targetMsg.data.model = 'Local chart snapshot';
             if (state.activeSheetKind === 'ask') renderAskThread(true);
             return;
           }
           const d = res.data;
-          const cited = (Array.isArray(d.citedTransactionIds) && d.citedTransactionIds.length)
-            ? d.citedTransactionIds
-            : (localStory.citedTransactionIds || []);
+          const cited = Array.isArray(d.citedTransactionIds) ? d.citedTransactionIds : [];
           const fqs = (Array.isArray(d.followUpQuestions) && d.followUpQuestions.length)
             ? d.followUpQuestions
             : (d.followUpQuestion ? [d.followUpQuestion, 'How does this affect my active priorities?'] : ['How does this affect my active priorities?']);
@@ -16027,9 +16025,10 @@
             verdict: d.twoSentenceStory || d.whatItShows || localStory.twoSentenceStory,
             bullets: Array.isArray(d.yourPattern) ? d.yourPattern : (localStory.yourPattern || []),
             recommendation: d.takeaway || localStory.takeaway || '',
-            dataBasis: 'Verified Ledger · ' + chartTitle,
-            assumptions: 'Grounded in ' + cited.length + ' cited ledger transactions for ' + state.period + '. Reply below to dig deeper.',
-            confidence: 'High',
+            dataBasis: d.dataBasis || 'AI Interpretation',
+            assumptions: d.assumptions || 'Scoped ledger context; exact chart values not verified.',
+            confidence: d.confidence || 'Estimate',
+            evidenceBasis:d.evidenceBasis,
             citedTransactionIds: cited,
             suggestedAction: null,
             followUpQuestions: fqs
@@ -16043,16 +16042,16 @@
           setFinoraOrbState('idle', 'Verified Ledger Story');
           const targetMsg = state.askThread.find(m => m.msgId === msgId);
           if (targetMsg) {
-            targetMsg.data.model = 'Verified Ledger Story';
+            targetMsg.data.model = 'Local chart snapshot';
             if (state.activeSheetKind === 'ask') renderAskThread(true);
           }
         })
         .PFIS_MOBILE_EXPLAIN_CHART({
           sessionTicket: SESSION_TICKET,
           period: state.period,
-          chartKey: chartKey,
-          chartTitle: chartTitle,
-          chartData: chartPayload
+          viewMode: state.viewMode,
+          accountCode: state.filterAccount || '',
+          chartKey: chartKey
         });
     }
 
@@ -16797,7 +16796,7 @@
       if(scroller) scroller.scrollTop=scroller.scrollHeight;
     }
     function assistantScopeKey() {
-      return [state.period,state.viewMode,state.filterAccount||''].join('|');
+      return [state.period,state.viewMode,state.filterAccount||'',state.bootSeq,state.masked?'masked':'open',state.bootstrap&&state.bootstrap.privacy&&state.bootstrap.privacy.hideIncome?'private':'income',state.activeChartContext&&state.activeChartContext.chartKey||''].join('|');
     }
     function openAssistantSubsheet(kind,id,ev) {
       state.assistantReturn=true;
@@ -17091,12 +17090,7 @@
       if (inp) inp.value = '';
       if (btn) { btn.disabled = true; btn.textContent = '…'; }
 
-      setFinoraOrbState('processing', 'Reading verified ledger & weighing priorities...');
-
-      const historyPayload = state.askThread.slice(-6).map(m => ({
-        role: m.role,
-        text: m.role === 'user' ? m.text : ((m.data && m.data.verdict) || '')
-      }));
+      setFinoraOrbState('processing', 'Reading scoped ledger evidence...');
 
       state.askThread.push({ role: 'user', text: question });
       showAssistantConversation();
@@ -17114,7 +17108,7 @@
           : renderAuroraOrbHtml('', 'processing', 'orbGradProc')) +
         '<div style="min-width:0;flex:1;">' +
           '<div style="font-size:11.5px;font-weight:700;color:var(--text);">Checking the ledger</div>' +
-          '<div class="c-muted" id="askProcStageText" style="font-size:10.5px;">Reading transactions, balances, active priorities &amp; PFIS_Context...</div>' +
+          '<div class="c-muted" id="askProcStageText" style="font-size:10.5px;">Reading server-owned ledger evidence for your selected scope...</div>' +
         '</div>';
       if (threadEl) threadEl.appendChild(loaderDiv);
       const scroller = document.getElementById('askScrollArea') || document.getElementById('sheetBody');
@@ -17146,7 +17140,7 @@
             renderAskThread(false);
             return;
           }
-          setFinoraOrbState('responding', 'Grounded response ready');
+          setFinoraOrbState('responding', 'Ledger interpretation ready');
           state.lastAskResult = res.data;
           state.askThread.push({ role: 'assistant', data: res.data });
           renderAskThread(false);
@@ -17175,9 +17169,7 @@
           viewMode: state.viewMode,
           activeTab: state.tab,
           question: question,
-          conversationHistory: historyPayload,
-          chartContext: state.activeChartContext || null,
-          snapshot: buildCompactAiSnapshot()
+          accountCode: (state.activeChartContext && state.activeChartContext.accountCode) || state.filterAccount || ''
         });
     }
 
