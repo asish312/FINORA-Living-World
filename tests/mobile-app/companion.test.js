@@ -190,6 +190,56 @@ function testBackendParsers() {
     sandbox.verifyRequestAuth_=originalAuth;sandbox.openPfisSpreadsheet_=originalOpen;sandbox.readTransactions_=originalRead;
   }
   console.log('[PASS] Phase 3A server-owned evidence, scope, privacy, accounting & authorization');
+  // All three actual Gemini RPCs use only the server ledger and explicit selectors.
+  const aiOriginal={auth:sandbox.verifyRequestAuth_,open:sandbox.openPfisSpreadsheet_,read:sandbox.readTransactions_,privacy:sandbox.getMobilePrivacySettings_,config:sandbox.getGeminiConfig_,call:sandbox.callGeminiJson_};
+  let aiCalls=0, ledgerReads=0, sent='', aiPrivacy={hideIncome:false,aiEnabled:true};
+  let modelReply={headline:'Ledger observation',verdict:'Ledger observation',twoSentenceStory:'Ledger observation. Scope is limited.',citedTransactionIds:['T2','T2'],whatHappened:['Observed expense'],dataBasis:'Verified Ledger',confidence:'High',proposedEdits:[{target:'UPDATE_TXN',transactionId:'T2'}]};
+  try {
+    sandbox.verifyRequestAuth_=req=>{if(req.sessionTicket!=='test-ticket')throw Error('unauthorized');};
+    sandbox.openPfisSpreadsheet_=()=>({});
+    sandbox.readTransactions_=()=>{ledgerReads++;return rows;};
+    sandbox.getMobilePrivacySettings_=()=>aiPrivacy;
+    sandbox.getGeminiConfig_=()=>({apiKey:'synthetic-key',model:'test-model'});
+    sandbox.callGeminiJson_=(cfg,system,prompt)=>{aiCalls++;sent=prompt;return JSON.stringify(modelReply);};
+    const req={sessionTicket:'test-ticket',period:'2026-12',viewMode:'budget_month',accountCode:'TEST-A',question:'Explain my spending',
+      chartKey:'sankey',snapshot:{fake:'CLIENT_SECRET',eligibleIncome:999999},chartData:{fake:'CHART_SECRET'},conversationHistory:[{text:'HISTORY_SECRET'}],chartContext:{summary:'CONTEXT_SECRET'}};
+    for(const fn of ['PFIS_MOBILE_GET_AI_BRIEF','PFIS_MOBILE_ASK_AI','PFIS_MOBILE_EXPLAIN_CHART']){
+      const out=sandbox[fn](req);
+      assert.strictEqual(out.success,true,fn+': '+out.error);
+      assert.strictEqual(out.data.dataBasis,'AI Interpretation · Server ledger evidence');
+      assert.strictEqual(out.data.confidence,'Estimate');
+      assert.strictEqual(out.data.evidenceBasis.scope.accountCode,'TEST-A');
+      assert.strictEqual(out.data.citedTransactionIds.join(','),'T2');
+      assert.ok(sent.includes('"eligibleIncome":1000'));
+      for(const secret of ['CLIENT_SECRET','CHART_SECRET','HISTORY_SECRET','CONTEXT_SECRET','private note','private reference','999999'])assert.ok(!sent.includes(secret),secret+' must not be sent to model');
+      if(fn==='PFIS_MOBILE_ASK_AI')assert.strictEqual(out.data.proposedEdits.length,0);
+    }
+    assert.strictEqual(ledgerReads,3);assert.strictEqual(aiCalls,3);
+    modelReply.citedTransactionIds=['T9']; // real row, outside selected account
+    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).status,422);
+    modelReply.citedTransactionIds=['FAKE'];
+    assert.strictEqual(sandbox.PFIS_MOBILE_EXPLAIN_CHART(req).status,422);
+    modelReply.citedTransactionIds=[];
+    assert.strictEqual(sandbox.PFIS_MOBILE_EXPLAIN_CHART(req).data.citedTransactionIds.length,0);
+    const before=aiCalls;
+    assert.strictEqual(sandbox.PFIS_MOBILE_EXPLAIN_CHART(Object.assign({},req,{chartKey:'forecast'})).status,422);
+    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(Object.assign({},req,{accountCode:'unknown'})).status,422);
+    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(Object.assign({},req,{period:'invalid'})).status,400);
+    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(Object.assign({},req,{sessionTicket:''})).success,false);
+    aiPrivacy={hideIncome:true,aiEnabled:true};
+    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).status,403);
+    aiPrivacy={hideIncome:false,aiEnabled:false};
+    assert.strictEqual(sandbox.PFIS_MOBILE_GET_AI_BRIEF(req).status,403);
+    assert.strictEqual(aiCalls,before,'Invalid scopes, disabled AI and privacy mode cannot call provider');
+    aiPrivacy={hideIncome:false,aiEnabled:true};
+    sandbox.callGeminiJson_=()=>{aiPrivacy={hideIncome:true,aiEnabled:true};return JSON.stringify(modelReply);};
+    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).status,409);
+  } finally {
+    sandbox.verifyRequestAuth_=aiOriginal.auth;sandbox.openPfisSpreadsheet_=aiOriginal.open;sandbox.readTransactions_=aiOriginal.read;
+    sandbox.getMobilePrivacySettings_=aiOriginal.privacy;sandbox.getGeminiConfig_=aiOriginal.config;sandbox.callGeminiJson_=aiOriginal.call;
+  }
+  console.log('[PASS] Phase 3A.4 grounded AI endpoints, citation boundaries, privacy and fail-closed paths');
+
 
   // 1. Default config & clamping
   const cfgDefault = sandbox.parseCompanionConfigFromContext_([]);
