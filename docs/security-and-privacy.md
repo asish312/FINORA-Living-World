@@ -29,7 +29,11 @@ Removing a sensitive file from the latest branch snapshot does not erase it from
 
 - Preserve raw source evidence only in the private workbook.
 - Provide AI only the minimum context necessary.
-- AI-generated enrichment remains a proposal until a human approves it.
+- Web-app Gemini uses bounded server-owned evidence, calculated fact references, scoped transaction IDs, limited saved preferences and recent user questions. Browser-supplied financial snapshots, prior AI claims and raw bank messages are not authoritative inputs.
+- AI-enabled requests may transmit selected private ledger amounts, merchants, categories, account codes, preferences and questions to the configured Gemini provider. Enable only with informed consent; do not enter secrets into chat or stored preferences.
+- Server-side `PFIS_HIDE_INCOME` blocks external AI calls and restricts the independent intelligence response. Display mask (`PFIS_MASK_DEFAULT`) is not a server/provider privacy control.
+- Unknown numeric fact references and out-of-scope citations are rejected, but this does not verify every qualitative claim.
+- Model-generated financial edits in the web app are suspended. Existing manual workflows and separately configured enrichment queues retain their explicit human-review requirements; no automatic approval.
 - Do not expose raw bank messages or full identifiers in mobile summaries, logs or public examples.
 - Keep financial changes in the deterministic validation and audit path.
 
@@ -41,3 +45,4 @@ Removing a sensitive file from the latest branch snapshot does not erase it from
 4. Verify owner authorisation and session handling.
 5. Run relevant synthetic tests.
 6. Inspect logs and error messages for source-text or identifier leakage.
+7. Test stale privacy/scope changes during AI calls and cross-project concurrency. Separate Apps Script locks do not establish atomic writes. See [release acceptance](operations/release-acceptance.md).
