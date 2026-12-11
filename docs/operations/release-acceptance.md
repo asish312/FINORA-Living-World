@@ -1,6 +1,6 @@
 # FINORA — Release acceptance (v1.0.0)
 
-Source release: Phases 0–3 read-only core. Production acceptance is **open**. Use this checklist with [TODO.md](../../TODO.md), [Deployment](../deployment.md) and the [Phase 1 verification guide](phase1-web-app-verification.md). Record actual results in TODO, not in duplicate checklists. No test should touch the production ledger without explicit owner approval.
+Source release: Phases 0–3 read-only core, final targeted hardening. Feature development is closed; Phase 4 is issue-driven maintenance. Production acceptance is **open**. Use this checklist with [TODO.md](../../TODO.md), [Deployment](../deployment.md) and the [Phase 1 verification guide](phase1-web-app-verification.md). Record actual results in TODO, not in duplicate checklists. No test should touch the production ledger without explicit owner approval.
 
 ## Gate 1 — Source and staging
 
@@ -13,7 +13,7 @@ Source release: Phases 0–3 read-only core. Production acceptance is **open**. 
 
 - Check canonical headers, signed amounts, currency, date precision, Budget Month/Income Month and historical rows. Test authentic SMS/email capture and replay, paired sources, distinct repeats, review and wrong/missing token rejection.
 - Compare ledger, accounts and all three accounting modes against expected synthetic totals; exclude rejected/ambiguous rows and avoid double-counting card payments/transfers.
-- Test permitted manual edits, review/archive/restore, formula protection, literal strings, queue replay and stale expected values. Separate script locks do not protect cross-project writes; durable idempotency, partial-write recovery and coordinated writes remain open.
+- Test permitted manual edits, review/archive/restore, formula protection, literal strings (including original evidence beginning with =, ensuring exact value round-trip and no executable formula), queue replay and stale expected values. Verify optional Effective Account is recognized by header and unrelated extension metadata does not override the account. Separate script locks do not protect cross-project writes; durable idempotency, partial-write recovery and coordinated writes remain open.
 
 ## Gate 3 — Experience
 
@@ -26,7 +26,7 @@ Source release: Phases 0–3 read-only core. Production acceptance is **open**. 
 - Verify authorized fresh scoped ledger reads; malformed header/amount/date, duplicate IDs, mixed currencies, missing data and cross-account/period citations fail safely. Validate actual sheet headers before enabling AI.
 - Exercise all five intelligence RPCs documented in Architecture. Test category/merchant/daily drivers, equivalent MTD comparison, review signals and saved preferences against synthetic expected results.
 - Confirm forecast gating for all-account current INR scope with suitable Config/card data. Compare forecast assumptions and milestones to existing Plan calculations; independently calculate immediate/15/30-day purchase cases over the same 30-day horizon. Projections are estimates.
-- Test actual Gemini output (not just mocks): correct numeric fact references, unknown keys, unreferenced digits, out-of-scope IDs, malicious ledger text, provider errors, missing key, AI disabled, latency and fallback. Check qualitative claims separately; membership in evidence does not establish every conclusion.
+- Verify the owner-only Gemini diagnostic returns status without private narrative or credentials. Test actual Gemini output (not just mocks): correct numeric fact references, unknown keys, unreferenced digits, out-of-scope IDs, malicious ledger text, provider errors, missing key, AI disabled, latency and fallback. Check qualitative claims separately; membership in evidence does not establish every conclusion.
 - Confirm hide-income blocks provider calls and restricts deterministic output; display masking is distinct. Test privacy/period/account changes while a response is pending. No prior AI claims or browser financial snapshots should be sent to the provider.
 - Verify model-generated financial edits remain suspended; read-only handoffs and existing manual actions remain available.
 
