@@ -193,6 +193,24 @@ function testBackendParsers() {
   sessionState.active = 'owner@example.com';
   assert.doesNotThrow(() => sandbox.assertOwnerAccess_(), 'Owner email should be permitted');
 
+  // Phase 1: narrow writes and literal spreadsheet values.
+  assert.strictEqual(sandbox.literalSheetValue_('=SUM(A1:A2)'), "'=SUM(A1:A2)");
+  assert.strictEqual(sandbox.literalSheetValue_(-500), -500);
+  const writes=[];
+  let liveRow=['T1','old','protected',10];
+  let formulaRow=['','','=A1',''];
+  const narrowSheet={getRange:(r,c,h,w)=>({getValues:()=>[liveRow.slice()],getFormulas:()=>[formulaRow.slice()],setValues:vals=>writes.push({c,w,vals})})};
+  sandbox.writeChangedTxnCells_(narrowSheet,2,liveRow.slice(),['T1','=text','protected',20],{1:true,3:true},0);
+  assert.strictEqual(writes.length,2);
+  assert.strictEqual(writes[0].vals[0][0],"'=text");
+  assert.throws(()=>sandbox.writeChangedTxnCells_(narrowSheet,2,liveRow.slice(),['T1','old','new',10],{2:true},0),/formula-owned/);
+  const stale=liveRow.slice(); liveRow[1]='newer';
+  assert.throws(()=>sandbox.writeChangedTxnCells_(narrowSheet,2,stale,['T1','next','protected',10],{1:true},0),/changed during edit/);
+  assert.strictEqual(writes.length,2,'conflict must not write');
+  sessionState.effective='';
+  assert.throws(()=>sandbox.assertOwnerAccess_(),/Unauthorized/);
+  sessionState.effective='owner@example.com';
+
   // 5. Accounting classification, wealth precompute, integrity waterfall & type-flag updates
   const sanitizedConsumption = sandbox.sanitizeTransactionFull_({
     transactionId: 'T-1', dateStr: '2026-12-01', timeStr: '10:00:00', period: '2026-12',

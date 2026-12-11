@@ -466,7 +466,7 @@ function PFIS_MOBILE_SAVE_AI_CONTEXT(request) {
     });
 
     sheet.clearContents();
-    sheet.getRange(1, 1, rows.length, 3).setValues(rows);
+    sheet.getRange(1, 1, rows.length, 3).setValues(rows.map(row=>row.map(literalSheetValue_)));
     sheet.getRange(1, 1, 1, 3).setFontWeight('bold');
     sheet.setFrozenRows(1);
     SpreadsheetApp.flush();

@@ -909,6 +909,8 @@ function PFIS_MOBILE_CREATE_TXN(request) {
 
     SpreadsheetApp.flush();
     pfisLog_('INFO', 'PFIS_MOBILE_CREATE_TXN', reqId, 'Created manual transaction', { txnId: txnId, signedAmt: signedAmt });
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period || validated.date.slice(0, 7),
@@ -1118,12 +1120,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         }
       }
 
-      for (let c = 0; c < colCount; c++) {
-        if (!modifiedCols[c] && rowFormulas[c]) {
-          row[c] = rowFormulas[c];
-        }
-      }
-      sheet.getRange(rowNum, 1, 1, colCount).setValues([row]);
+      writeChangedTxnCells_(sheet,rowNum,values[targetRowIdx],row,modifiedCols,cId);
     }
 
     appendChangeLogRows_(ss, changedFields.map(cf => ({
@@ -1150,6 +1147,8 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
 
     SpreadsheetApp.flush();
     pfisLog_('INFO', 'PFIS_MOBILE_UPDATE_TXN', reqId, 'Updated transaction', { txnId: txnId, changedCount: changedFields.length });
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -1250,10 +1249,7 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
       const nextAudit = (row[cAudit] ? String(row[cAudit]) + ' | ' : '') + nowIso + ' ARCHIVED (' + reason + ')';
       setArchiveCell(cAudit, nextAudit);
     }
-    for (let c = 0; c < colCount; c++) {
-      if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
-    }
-    sheet.getRange(rowNum, 1, 1, colCount).setValues([row]);
+    writeChangedTxnCells_(sheet,rowNum,values[targetRowIdx],row,modifiedCols,cId);
 
     appendRejectedArchiveFullRow_(ss, values[0], row, warnings);
 
@@ -1274,6 +1270,8 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
 
     SpreadsheetApp.flush();
     pfisLog_('INFO', 'PFIS_MOBILE_ARCHIVE_TXN', reqId, 'Archived transaction', { txnId: txnId });
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -1371,10 +1369,7 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     setRestoreCell(cRevBy, actor);
     setRestoreCell(cRevAt, nowIso);
     setRestoreCell(cUpdated, nowIso);
-    for (let c = 0; c < colCount; c++) {
-      if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
-    }
-    sheet.getRange(rowNum, 1, 1, colCount).setValues([row]);
+    writeChangedTxnCells_(sheet,rowNum,values[targetRowIdx],row,modifiedCols,cId);
 
     cleanupRejectedArchiveRow_(ss, txnId, warnings);
 
@@ -1393,6 +1388,8 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
 
     SpreadsheetApp.flush();
     pfisLog_('INFO', 'PFIS_MOBILE_RESTORE_TXN', reqId, 'Restored transaction', { txnId: txnId });
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -1618,6 +1615,8 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
 
     SpreadsheetApp.flush();
     pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_SOURCE', reqId, 'Resolved source', { sourceId: sourceId, action: action, txnId: createdTxnId });
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: targetPeriod,
@@ -1718,6 +1717,8 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
 
     SpreadsheetApp.flush();
     pfisLog_('INFO', 'PFIS_MOBILE_UPSERT_RULE', reqId, 'Appended rule', { ruleId: ruleId, category: validatedCategory });
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -1942,6 +1943,8 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
 
     SpreadsheetApp.flush();
     pfisLog_('INFO', 'PFIS_MOBILE_ADD_ACCOUNT_RECORD', reqId, 'Updated account record', { recordType: recordType, recordId: recordId });
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -5562,6 +5565,8 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
     for (let r = 1; r < values.length; r++) {
       const tid = String(values[r][cId] || '').trim();
       if (!idSet[tid]) continue;
+      // Archived/rejected rows must use the explicit restore workflow.
+      if (String(values[r][cRev] || '').toUpperCase().startsWith('REJECTED') || ['REJECTED','DUPLICATE'].includes(String(values[r][cFlag] || '').toUpperCase())) { warnings.push('Skipped archived transaction '+tid); continue; }
       const rowNum = r + 1;
       const row = values[r].slice();
       const rowFormulas = formulas[r] || [];
@@ -5601,10 +5606,7 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
       }
       if (touched) {
         setBulkCell(cUpd, nowIso);
-        for (let c = 0; c < colCount; c++) {
-          if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
-        }
-        sheet.getRange(rowNum, 1, 1, colCount).setValues([row]);
+        writeChangedTxnCells_(sheet,rowNum,values[r],row,modifiedCols,cId);
         updatedCount++;
       }
     }
@@ -5620,6 +5622,8 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
     SpreadsheetApp.flush();
     pfisLog_('INFO', 'PFIS_MOBILE_BULK_UPDATE_TXNS', reqId, 'Bulk updated transactions', { updatedCount: updatedCount });
 
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -6340,10 +6344,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           setTxCell(cRevBy, actor);
           setTxCell(cRevAt, nowIso);
           setTxCell(cUpd, nowIso);
-          for (let c = 0; c < txColCount; c++) {
-            if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
-          }
-          txSheet.getRange(rowNum, 1, 1, txColCount).setValues([row]);
+          writeChangedTxnCells_(txSheet,rowNum,txValues[txRowIdx],row,modifiedCols,cTxId);
           appendRejectedArchiveFullRow_(ss, txValues[0], row, warnings);
           syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', true, actor, reason, clientReqId, warnings);
           changeItems.push({
@@ -6421,7 +6422,8 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           }
         }
 
-        if (req.confirmReview === true && !['PROVISIONAL','SOURCE_CONFLICT','DUPLICATE_CANDIDATE'].includes(String(row[liveFlagCol] || '').toUpperCase())) {
+        const mayConfirm = req.confirmReview === true && !['PROVISIONAL','SOURCE_CONFLICT','DUPLICATE_CANDIDATE'].includes(String(row[liveFlagCol] || '').toUpperCase());
+        if (mayConfirm) {
           const cRev = findCol_(txIdx, ['review status'], 19, txColCount);
           const cFlag = findCol_(txIdx, ['validation flag'], 26, txColCount);
           const cNeeds = findCol_(txIdx, ['needs review'], 14, txColCount);
@@ -6444,11 +6446,8 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
 
         const cUpd = findCol_(txIdx, ['last updated at'], 28, txColCount);
         if (cUpd !== -1) setTxCell(cUpd, nowIso);
-        for (let c = 0; c < txColCount; c++) {
-          if (!modifiedCols[c] && rowFormulas[c]) row[c] = rowFormulas[c];
-        }
-        txSheet.getRange(rowNum, 1, 1, txColCount).setValues([row]);
-        syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', false, actor, reason, clientReqId, warnings);
+        writeChangedTxnCells_(txSheet,rowNum,txValues[txRowIdx],row,modifiedCols,cTxId);
+        if (mayConfirm) syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', false, actor, reason, clientReqId, warnings);
       }
 
       if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('EXECUTED');
@@ -6463,6 +6462,8 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     SpreadsheetApp.flush();
 
     pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_AI_ACTION', reqId, 'Resolved AI Action Queue item', { queueId: queueId, action: action, txnId: txnId });
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -6576,6 +6577,8 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
     checkAndRecordRequestId_(clientReqId, { updatedCount: updatedCount });
     SpreadsheetApp.flush();
 
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -6791,6 +6794,8 @@ function PFIS_MOBILE_UPSERT_HOLDING(request) {
     checkAndRecordRequestId_(clientReqId, { holdingId: holdingId });
     SpreadsheetApp.flush();
 
+    // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
+    if (lock.hasLock()) lock.releaseLock();
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -7343,6 +7348,38 @@ function updateTypeFlagsOnRow_(sheet, rowNum, idx, row, newType, colCount) {
  * Finds the first logically blank row (ignoring FALSE defaults in known checkbox columns)
  * and writes `row` in a single setValues() call so rows never append below empty checkboxes.
  */
+
+// Sheets interprets leading "=" as a formula even through setValues.
+// Preserve external/user text as text; numeric signed amounts stay numeric.
+function literalSheetValue_(v) {
+  return typeof v === 'string' && /^\s*=/.test(v) ? "'" + v : v;
+}
+
+// Optimistic preflight + narrow writes: do not rewrite untouched evidence/formulas.
+// This reduces cross-project overwrite risk; separate Apps Script locks do NOT
+// make these writes atomic with ingestion. Abort if a touched cell changed.
+function writeChangedTxnCells_(sheet,rowNum,original,next,modified,idCol) {
+  const cols=Object.keys(modified).filter(k=>modified[k]).map(Number).sort((a,b)=>a-b);
+  if (!cols.length) return;
+  const range=sheet.getRange(rowNum,1,1,original.length);
+  const live=range.getValues()[0], formulas=range.getFormulas()[0];
+  const same=(a,b)=>a instanceof Date || b instanceof Date
+    ? a instanceof Date && b instanceof Date && a.getTime()===b.getTime()
+    : a===b;
+  if (idCol<0 || !same(live[idCol],original[idCol])) throw new Error('Transaction row moved. Reload and retry.');
+  cols.forEach(c=>{
+    if (formulas[c]) throw new Error('Cannot edit a formula-owned transaction field.');
+    if (!same(live[c],original[c])) throw new Error('Transaction changed during edit. Reload and retry.');
+  });
+  let start=cols[0],end=start;
+  const write=()=>sheet.getRange(rowNum,start+1,1,end-start+1).setValues([next.slice(start,end+1).map(literalSheetValue_)]);
+  for(let j=1;j<cols.length;j++){
+    if(cols[j]===end+1) end=cols[j];
+    else {write();start=end=cols[j];}
+  }
+  write();
+}
+
 function appendSafeRow_(sheet, row, keyColIndex, ignorableCheckboxCols) {
   const col = Number(keyColIndex) > 0 ? Math.floor(Number(keyColIndex)) : 1;
   const ignoreCols = Array.isArray(ignorableCheckboxCols) ? ignorableCheckboxCols : [];
@@ -7375,7 +7412,7 @@ function appendSafeRow_(sheet, row, keyColIndex, ignorableCheckboxCols) {
   if (targetRow > sheet.getMaxRows()) {
     sheet.insertRowsAfter(sheet.getMaxRows(), targetRow - sheet.getMaxRows());
   }
-  sheet.getRange(targetRow, 1, 1, row.length).setValues([row]);
+  sheet.getRange(targetRow, 1, 1, row.length).setValues([row.map(literalSheetValue_)]);
   return targetRow;
 }
 
@@ -7547,7 +7584,7 @@ function appendChangeLogRows_(ss, items, warnings) {
     if (endRow > sheet.getMaxRows()) {
       sheet.insertRowsAfter(sheet.getMaxRows(), endRow - sheet.getMaxRows());
     }
-    sheet.getRange(targetRow + 1, 1, rows.length - 1, lastCol).setValues(rows.slice(1));
+    sheet.getRange(targetRow + 1, 1, rows.length - 1, lastCol).setValues(rows.slice(1).map(row=>row.map(literalSheetValue_)));
   }
 }
 
