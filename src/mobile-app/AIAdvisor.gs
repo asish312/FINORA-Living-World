@@ -525,7 +525,7 @@ function PFIS_MOBILE_GET_AI_BRIEF(request) {
     const compPrefText = formatCompanionPrefsForPrompt_(ctxData.entries);
     const snapshot = isPlainObject_(req.snapshot) ? req.snapshot : {};
     const txnCount = Number(snapshot.txnCount || 0);
-    const ctxHash = computeSimpleHash_(ctxText + '|' + JSON.stringify(snapshot.kpis || {}));
+    const ctxHash = computeSimpleHash_(ctxText + '|' + JSON.stringify(snapshot) + '|' + hideIncome + '|' + getMobileCacheEpoch_());
     const cacheKey = 'finora_pa_brief_v10_' + period + '_' + viewMode + '_' + txnCount + '_' + ctxHash;
 
     if (!forceRefresh) {
@@ -791,6 +791,7 @@ function PFIS_MOBILE_EXPLAIN_CHART(request) {
   try {
     const req = isPlainObject_(request) ? request : {};
     verifyRequestAuth_(req);
+    if (!getMobilePrivacySettings_().aiEnabled) return buildResponse_(false,403,null,reqId,warnings,'FINORA AI is disabled via PFIS_AI_ENABLED.');
 
     const chartKey = String(req.chartKey || '').trim();
     const chartTitle = String(req.chartTitle || chartKey || 'Financial Chart').trim();
@@ -913,7 +914,8 @@ function callGeminiJson_(gemCfg, systemPrompt, userPrompt, expectJson, maxTokens
     let errMsg = 'Gemini HTTP ' + code;
     try {
       const errObj = JSON.parse(body);
-      if (errObj && errObj.error && errObj.error.message) errMsg += ': ' + errObj.error.message;
+      // Provider response may echo sensitive request material. Keep status only.
+      if (errObj && errObj.error && errObj.error.status) errMsg += ': ' + String(errObj.error.status).replace(/[^A-Z_]/g,'').slice(0,50);
     } catch (e) { /* keep generic */ }
     throw new Error(errMsg);
   }

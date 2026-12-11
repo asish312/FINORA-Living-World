@@ -131,7 +131,7 @@ function assertOwnerAccess_() {
     }
     return;
   }
-  if (effective && active !== effective) {
+  if (!effective || active !== effective) {
     throw new Error('Unauthorized: This PFIS ledger is restricted to the workbook owner.');
   }
 }
@@ -169,7 +169,7 @@ function verifyRequestAuth_(req) {
 // Primary Web App Endpoints (Read & Single-Load Bootstrap)
 // ============================================================================
 
-const PFIS_FAST_CACHE_PREFIX = 'finora_fast_boot_v1_';
+const PFIS_FAST_CACHE_PREFIX = 'finora_fast_boot_v2_';
 const PFIS_FAST_CACHE_TTL_SEC = 300;
 const PFIS_CACHE_EPOCH_KEY = 'finora_boot_epoch_v1';
 
@@ -200,7 +200,7 @@ function getSheetTailSignature_(sheet) {
   }
 }
 
-function computeFastBootstrapCacheKey_(ss, period, viewMode, hideIncome) {
+function computeFastBootstrapCacheKey_(ss, period, viewMode, hideIncome, privacy) {
   const txnSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.transactions));
   const chgSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.changeLog));
   const cfgLr = (ss.getSheetByName(PFIS_SHEET_NAMES.config) || { getLastRow: () => 0 }).getLastRow();
@@ -210,6 +210,7 @@ function computeFastBootstrapCacheKey_(ss, period, viewMode, hideIncome) {
     period || 'cur',
     viewMode || 'budget_month',
     hideIncome ? '1' : '0',
+    privacy ? JSON.stringify(privacy) : '',
     txnSig,
     chgSig,
     cfgLr,
@@ -225,7 +226,7 @@ function readChunkedFastCache_(cacheKey) {
     const cache = CacheService.getUserCache();
     const countRaw = cache.get(cacheKey + '_n');
     const count = parseInt(countRaw, 10);
-    if (!count || count < 1 || count > 8) return null;
+    if (!count || count < 1 || count > 24) return null;
     const keys = [];
     for (let i = 0; i < count; i++) keys.push(cacheKey + '_' + i);
     const parts = cache.getAll(keys);
@@ -243,9 +244,10 @@ function readChunkedFastCache_(cacheKey) {
 function writeChunkedFastCache_(cacheKey, dataObj) {
   try {
     const json = JSON.stringify(dataObj);
-    const chunkSize = 85000;
+    // CacheService limits UTF-8 bytes, not UTF-16 code units. Reserve headroom for Unicode.
+    const chunkSize = 30000;
     const count = Math.ceil(json.length / chunkSize);
-    if (!count || count > 8) return false;
+    if (!count || count > 24) return false;
     const batch = {};
     batch[cacheKey + '_n'] = String(count);
     for (let i = 0; i < count; i++) {
@@ -267,6 +269,7 @@ function writeChunkedFastCache_(cacheKey, dataObj) {
  * @returns {Object} Standard PFIS JSON-safe response envelope.
  */
 function PFIS_MOBILE_GET_OVERVIEW_FAST(request) {
+  const started = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   try {
@@ -278,18 +281,23 @@ function PFIS_MOBILE_GET_OVERVIEW_FAST(request) {
     const ss = openPfisSpreadsheet_();
     const currentPeriod = getCurrentPeriodKolkata_();
     const requestedPeriod = normalizePeriod_(req.period) || currentPeriod;
-    const cacheKey = computeFastBootstrapCacheKey_(ss, requestedPeriod, viewMode, privacy.hideIncome);
-    const cachedData = readChunkedFastCache_(cacheKey);
-    if (cachedData) {
-      const resp = buildResponse_(true, 200, cachedData, reqId, warnings, null);
+    const cacheKey = computeFastBootstrapCacheKey_(ss, requestedPeriod, viewMode, privacy.hideIncome, privacy);
+    const cachedData = req.forceRefresh ? null : readChunkedFastCache_(cacheKey);
+    if (cachedData && cachedData.data && cachedData.snapshotAt) {
+      const resp = buildResponse_(true, 200, cachedData.data, reqId, cachedData.warnings || [], null);
+      resp.meta.snapshotAt = cachedData.snapshotAt;
+      resp.meta.elapsedMs = Date.now() - started;
       resp.meta.cacheHit = true;
       resp.meta.fastOverview = true;
       return resp;
     }
 
     const data = buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, { fastOverviewOnly: true });
-    writeChunkedFastCache_(cacheKey, data);
     const resp = buildResponse_(true, 200, data, reqId, warnings, null);
+    resp.meta.snapshotAt = resp.meta.generatedAt;
+    // Do not cache degraded reads as trustworthy snapshots.
+    if (!warnings.length) writeChunkedFastCache_(cacheKey, {data:data,snapshotAt:resp.meta.snapshotAt,warnings:[]});
+    resp.meta.elapsedMs = Date.now() - started;
     resp.meta.cacheHit = false;
     resp.meta.fastOverview = true;
     return resp;
@@ -308,10 +316,10 @@ function PFIS_MOBILE_PREWARM_CACHE() {
   const viewMode = 'budget_month';
   const privacy = getMobilePrivacySettings_();
   const currentPeriod = getCurrentPeriodKolkata_();
-  const cacheKey = computeFastBootstrapCacheKey_(ss, currentPeriod, viewMode, privacy.hideIncome);
+  const cacheKey = computeFastBootstrapCacheKey_(ss, currentPeriod, viewMode, privacy.hideIncome, privacy);
   if (readChunkedFastCache_(cacheKey)) return { warmed: true, cacheHit: true };
   const data = buildBootstrapPayload_(ss, {}, viewMode, privacy, currentPeriod, currentPeriod, warnings, { fastOverviewOnly: true });
-  const ok = writeChunkedFastCache_(cacheKey, data);
+  const ok = !warnings.length && writeChunkedFastCache_(cacheKey, {data:data,snapshotAt:Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),warnings:[]});
   return { warmed: ok, cacheHit: false, period: currentPeriod };
 }
 
@@ -324,6 +332,7 @@ function PFIS_MOBILE_PREWARM_CACHE() {
  * @returns {Object} Standard PFIS JSON-safe response envelope.
  */
 function PFIS_MOBILE_GET_BOOTSTRAP(request) {
+  const started = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   try {
@@ -336,7 +345,10 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
     const currentPeriod = getCurrentPeriodKolkata_();
     const requestedPeriod = normalizePeriod_(req.period) || currentPeriod;
     const data = buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, { fastOverviewOnly: false });
-    return buildResponse_(true, 200, data, reqId, warnings, null);
+    const resp = buildResponse_(true, 200, data, reqId, warnings, null);
+    resp.meta.snapshotAt = resp.meta.generatedAt;
+    resp.meta.elapsedMs = Date.now() - started;
+    return resp;
   } catch (err) {
     console.error('PFIS_MOBILE_GET_BOOTSTRAP [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
@@ -345,7 +357,7 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
 
 function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, opts) {
     const fastOnly = Boolean(opts && opts.fastOverviewOnly);
-    const ctx = loadWorkbookContext_(ss, warnings, true, true);
+    const ctx = loadWorkbookContext_(ss, warnings, true, true, fastOnly);
 
     const availablePeriods = collectAvailablePeriodsAllModes_(ctx.transactions, requestedPeriod);
     const period = availablePeriods.indexOf(requestedPeriod) !== -1 ? requestedPeriod : currentPeriod;
@@ -4378,6 +4390,7 @@ function buildSearchSection_(transactions, categoryMap, req, hideIncome) {
 
   const filtered = transactions.filter(t => {
     if (hideIncome && t.txnType === 'income') return false;
+    if (t.isExcluded && req.includeExcluded !== true) return false;
     if (typeFilter && t.txnType !== typeFilter) return false;
     if (catFilter && t.categoryKey !== catFilter) return false;
     if (dateFrom && t.dateStr < dateFrom) return false;
@@ -5753,14 +5766,14 @@ function safeReadSheet_(label, fn, fallback, warnings) {
   }
 }
 
-function loadWorkbookContext_(ss, warnings, includeSources, includeExtended) {
+function loadWorkbookContext_(ss, warnings, includeSources, includeExtended, fastOverviewOnly) {
   const categoryMap = safeReadSheet_('Categories', () => readCategories_(ss, warnings), {}, warnings);
   const transactions = readTransactions_(ss, warnings);
   const configData = safeReadSheet_('Config', () => readConfigSheet_(ss, warnings), { accountResolution: [], baselines: [], obligations: [] }, warnings);
   const sources = includeSources ? safeReadSheet_('Source Log', () => readSources_(ss, warnings), [], warnings) : [];
   const rules = includeExtended ? safeReadSheet_('Rules', () => readRules_(ss, warnings), [], warnings) : [];
   const monthlySummary = includeExtended ? safeReadSheet_('Monthly Summary', () => readMonthlySummary_(ss, warnings), [], warnings) : [];
-  const dashboardCalc = includeExtended ? safeReadSheet_('Dashboard_Calc', () => readDashboardCalc_(ss, warnings), [], warnings) : [];
+  const dashboardCalc = includeExtended && !fastOverviewOnly ? safeReadSheet_('Dashboard_Calc', () => readDashboardCalc_(ss, warnings), [], warnings) : [];
   const holidayCalendar = includeExtended ? safeReadSheet_('Holiday Calendar', () => readHolidayCalendar_(ss, warnings), [], warnings) : [];
 
   return {
@@ -6234,6 +6247,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     const cType = findCol_(qIdx, ['action type', 'type'], 3, qColCount);
     const cTxnId = findCol_(qIdx, ['transaction id', 'txn id'], 4, qColCount);
     const cField = findCol_(qIdx, ['field', 'column'], 6, qColCount);
+    const cOld = findCol_(qIdx, ['old value'], 7, qColCount);
     const cNew = findCol_(qIdx, ['new value'], 8, qColCount);
     const cStatus = findCol_(qIdx, ['status'], 11, qColCount);
     const cExecAt = findCol_(qIdx, ['executed at ist', 'executed at'], 12, qColCount);
@@ -6251,11 +6265,14 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     }
 
     const qRow = qValues[qRowIdx];
+    const qStatus = String(cStatus !== -1 ? qRow[cStatus] : '').trim().toUpperCase();
+    if (cStatus === -1 || !['PENDING','NEEDS_CONFIRMATION','OPEN'].includes(qStatus)) return buildResponse_(false,409,null,reqId,warnings,'Queue item is no longer open. Refresh before applying.');
     const qRowNum = qRowIdx + 1;
     const actionType = String(cType !== -1 ? qRow[cType] : '').trim().toUpperCase();
     const txnId = String(cTxnId !== -1 ? qRow[cTxnId] : '').trim();
     const qField = String(cField !== -1 ? qRow[cField] : '').trim();
     const qNewVal = formatRawCellForAudit_(cNew !== -1 ? qRow[cNew] : '');
+    const qOldVal = formatRawCellForAudit_(cOld !== -1 ? qRow[cOld] : '');
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const execIst = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
@@ -6292,6 +6309,11 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
         }
       }
 
+      if (txRowIdx === -1) return buildResponse_(false,404,null,reqId,warnings,'Queued transaction not found.');
+      if (!['ARCHIVE_DUPLICATE','FIELD_UPDATE'].includes(actionType)) return buildResponse_(false,400,null,reqId,warnings,'Unsupported queue proposal type.');
+      const liveReviewCol = findCol_(txIdx, ['review status'], 19, txColCount);
+      const liveFlagCol = findCol_(txIdx, ['validation flag'], 26, txColCount);
+      if (String(txValues[txRowIdx][liveReviewCol] || '').toUpperCase().startsWith('REJECTED') || ['DUPLICATE','REJECTED'].includes(String(txValues[txRowIdx][liveFlagCol] || '').toUpperCase())) return buildResponse_(false,409,null,reqId,warnings,'Transaction is archived or rejected. Use the explicit restore workflow.');
       if (actionType === 'ARCHIVE_DUPLICATE') {
         if (txRowIdx !== -1) {
           const row = txValues[txRowIdx].slice();
@@ -6350,13 +6372,22 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           'budget month': { aliases: ['budget month'], fallback: 39 },
           'income month': { aliases: ['income month'], fallback: 40 },
           'account': { aliases: ['account', 'account code'], fallback: 10 },
-          'type': { aliases: ['type'], fallback: 8 }
+          'account code': { aliases: ['account', 'account code'], fallback: 10 },
+          'card name': { aliases: ['card name', 'card'], fallback: 11 }
         };
-        const spec = fieldAliases[normField] || { aliases: [qField], fallback: -1 };
+        const spec = Object.prototype.hasOwnProperty.call(fieldAliases,normField) ? fieldAliases[normField] : null;
+        if (!spec) return buildResponse_(false,400,null,reqId,warnings,'Queue field is not permitted; use audited manual edit.');
         const targetCol = findCol_(txIdx, spec.aliases, spec.fallback, txColCount);
+        if (targetCol === -1 || cOld === -1 || qNewVal === '') return buildResponse_(false,400,null,reqId,warnings,'Queue proposal has missing field or value.');
         if (targetCol !== -1 && qNewVal !== '') {
           const oldVal = formatRawCellForAudit_(row[targetCol]);
+          if (oldVal !== qOldVal && oldVal !== qNewVal) return buildResponse_(false,409,null,reqId,warnings,'Proposal is stale: current value changed. Inspect and re-queue.');
+          if (rowFormulas[targetCol]) return buildResponse_(false,409,null,reqId,warnings,'Cannot overwrite a formula-owned field.');
           let finalVal = qNewVal;
+          if (normField === 'budget month' || normField === 'income month') {
+            finalVal = normalizePeriod_(qNewVal);
+            if (!finalVal) return buildResponse_(false,400,null,reqId,warnings,'Invalid reporting month.');
+          }
           if (spec.isCategory) {
             const categoryMap = readCategories_(ss, warnings);
             finalVal = validateCategoryName_(qNewVal, categoryMap);
@@ -6390,7 +6421,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           }
         }
 
-        if (req.confirmReview !== false) {
+        if (req.confirmReview === true && !['PROVISIONAL','SOURCE_CONFLICT','DUPLICATE_CANDIDATE'].includes(String(row[liveFlagCol] || '').toUpperCase())) {
           const cRev = findCol_(txIdx, ['review status'], 19, txColCount);
           const cFlag = findCol_(txIdx, ['validation flag'], 26, txColCount);
           const cNeeds = findCol_(txIdx, ['needs review'], 14, txColCount);
@@ -7953,7 +7984,7 @@ function isPlainObject_(v) {
 }
 
 function safeErrorMessage_(err) {
-  const msg = err && err.message ? String(err.message) : 'Unexpected server error.';
+  const msg = (err && err.message ? String(err.message) : 'Unexpected server error.').replace(/AIza[0-9A-Za-z_-]{20,}/g,'[redacted]').replace(/([?&]key=)[^&\s]+/gi,'$1[redacted]');
   return msg.length > 180 ? msg.slice(0, 180) + '...' : msg;
 }
 

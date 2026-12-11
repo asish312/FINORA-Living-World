@@ -1079,7 +1079,10 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(livingChecks.afterInvalid, 'balanced');
   assert.strictEqual(livingChecks.slate, 'slate');
   assert.ok(rawHtmlForLivingChecks().includes('id="btnSettingsMobile"'), 'Mobile settings must be discoverable');
-  assert.ok(rawHtmlForLivingChecks().includes('finora-orbit-track'), 'Orb must contain the orbital layer');
+  assert.ok(rawHtmlForLivingChecks().includes('panda-presence-face'), 'Companion must contain quiet presence layer');
+  assert.strictEqual(vm.runInContext('getPandaPresence({forecast:{shortfallRisk:true}}).kind',sandbox),'risk');
+  assert.strictEqual(vm.runInContext('getPandaPresence({dataIntegrity:{urgentActionableCount:1}}).kind',sandbox),'review');
+  assert.strictEqual(vm.runInContext('getPandaPresence({}).kind',sandbox),'quiet');
   function rawHtmlForLivingChecks() { return read('src/mobile-app/Index.html'); }
 
   assert.ok(uiChecks.trustHtml.includes('Gemini Daily Verifier') && uiChecks.trustHtml.includes('aqPurpose_AQ-1') && uiChecks.trustHtml.includes('revPurpose_TXN-99'), 'Trust Centre must render Gemini Verifier, AI Action Queue Purpose field & pending review Purpose input');
@@ -1204,7 +1207,7 @@ function runFullScriptScenario(opts) {
   const closeDivCount = (asyncBootRes.preSyncHtml.match(/<\/div>/g) || []).length;
   assert.strictEqual(openDivCount, closeDivCount, 'startAnimatedLoader HTML must have balanced <div> tags (' + openDivCount + ' open vs ' + closeDivCount + ' close)');
   assert.strictEqual(asyncBootRes.afterPhase1Renders, 1, 'Phase 1 fast overview should paint Home once');
-  assert.ok(asyncBootRes.afterPhase1Fresh.includes('Overview live'), 'Phase 1 should indicate background history sync quietly');
+  assert.ok(/Overview live|Cached overview/.test(asyncBootRes.afterPhase1Fresh), 'Phase 1 should indicate background history sync and cache status');
   assert.strictEqual(asyncBootRes.hydratedBeforeP2, false);
   assert.strictEqual(asyncBootRes.afterPhase2Renders, 1, 'Phase 2 background hydration must NOT re-render/flash Overview DOM if user is still on Home');
   assert.ok(asyncBootRes.afterPhase2Fresh.includes('Last sync 14:10') && asyncBootRes.afterPhase2Fresh.includes('2 txns'), 'Phase 2 should update freshness label with full txn count');

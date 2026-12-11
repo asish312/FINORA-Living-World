@@ -65,7 +65,7 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [ ] Cross-project write coordination and rejected-row filtering in web app: address in Phase 1 audit.
 - Historical parser recovery, automatic internal-transfer pairing, full module split and additional performance work are deferred unless evidence warrants. See [detailed ingestion backlog](docs/operations/transaction-engine-modernization.md); it contains historical findings and is not the active phase tracker.
 
-## Phase 1 — Practical web app modernization (NEXT)
+## Phase 1 — Practical web app modernization (source fixes in progress; acceptance open)
 
 **Goal:** make the existing web app reliable, responsive, secure, maintainable and ready for future agentic operations, without losing the existing experience.
 
@@ -80,7 +80,7 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [ ] Make APIs and configuration clear enough for later agents; no premature autonomous actions or large rewrite.
 - [ ] Run mobile regression suite, syntax checks and synthetic Apps Script verification; check ingestion regression compatibility; record rollout/rollback instructions and owner acceptance.
 
-**First deliverable:** short evidence-based architecture audit with a prioritized minimal-change plan. No implementation of Phase 1 has been confirmed yet.
+**First deliverable:** short evidence-based architecture audit with a prioritized minimal-change plan. See the Phase 1 audit and acceptance notes below; do not start Phase 2 until the remaining gates pass.
 
 ## Phase 2 — Financial intelligence (planned)
 
@@ -120,3 +120,11 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - Source work: visual cash equation using existing KPI basis; mobile story header and risk banner reflow; explicit mobile settings; glowing orbital Panda with edge-snap drag and reset; Executive Slate surface and ambient density settings; ambient canvas respects master motion; bootstrap no longer waits for companion handoff.
 - Verified in source: main script and regression-test syntax compilation; isolated cash bridge checks for debt, surplus labels and privacy masking. Regression assertions added to the existing mobile test suite. Full CI and live mobile/desktop smoke tests (narrow screens, theme contrast, drag with overlays, performance) remain pending. Do not mark Phase 1 or Phase 2 complete from this batch.
 - Next: instrument API/read/compute/payload timings before changing full history hydration; reconcile metric semantics; design read-only FINORA Intelligence using validated chart specs and shared evidence. Preserve existing Sankey and calendars. Phase 0 acceptance stays open.
+
+### Phase 1 modernization audit — 2026-12-12
+
+- P0: cache key includes all privacy flags; cached snapshot time is preserved; explicit refresh bypasses cached overview; degraded read warnings prevent cache writes. UTF-8 chunk size reduced. Fast API skips unused Dashboard_Calc; timing metadata added to fast/full responses. Full-history hydration retained to avoid missing analytics; no speed claim without live timings.
+- P0: server AI disable now applies to chart explanation; provider errors avoid echoing messages; AI brief cache keys incorporate snapshot and privacy; AI no longer starts automatically on Overview. Search excludes noncanonical rows by default, explicit inclusion supported.
+- P0: AI queue must be open, target must exist and not be rejected, allowed field only, stale expected value rejected, formula target rejected, ambiguous evidence not cleared by field edits. Explicit manual edit/restore remains available.
+- UI: Panda Presence is quiet and event-driven (neutral, review, forecast risk, existing request processing); no perpetual planetary orbit; existing dock, controls, charts and companion preferences retained.
+- Remaining acceptance: cross-project writes still use separate locks; legacy full-row writes, durable idempotency and formula-text handling require staging tests/targeted remediation; verify all accounting/privacy paths and mobile/desktop layouts; benchmark real fast/full calls and write latency. No Phase 2 features or ingestion changes. CI and live deployment acceptance open.

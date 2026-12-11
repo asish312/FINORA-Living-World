@@ -4439,22 +4439,22 @@
     #btnCopilot { touch-action:none; user-select:none; }
     #finoraCompanionWrap.has-custom-pos { right:auto; bottom:auto; }
     #finoraCompanionWrap.is-dragging #btnCopilot { cursor:grabbing; transform:none; }
-    #btnCopilot #auroraOrbFallback {
-      width:34px; height:34px; overflow:visible;
-      background:radial-gradient(circle at 30% 26%,#d8ffff 0%,#56c8d2 14%,#387eaa 35%,#313166 62%,#111a31 90%);
-      box-shadow:0 0 9px rgba(87,238,230,.75),0 0 21px rgba(135,120,255,.5),inset -4px -5px 9px rgba(6,13,30,.7);
-    }
-    #btnCopilot .aurora-orb-core { background:radial-gradient(circle at 32% 26%,rgba(203,255,250,.32),rgba(14,24,54,.24) 60%,rgba(5,12,27,.75)); }
-    #btnCopilot .aurora-orb-glow { inset:-5px; filter:blur(5px); opacity:.8; }
-    .finora-orbit-plane { position:absolute; inset:-5px; transform:rotate(-25deg) scaleY(.54); pointer-events:none; z-index:4; }
-    .finora-orbit-track { position:absolute; inset:0; border-radius:50%; border:1px solid rgba(151,230,255,.68); animation:finoraPlanetOrbit 8s linear infinite; }
-    .finora-orbit-track::after { content:""; position:absolute; top:-2px; left:calc(50% - 2px); width:5px;height:5px;border-radius:50%;background:#f4ffff;box-shadow:0 0 6px #62f9df,0 0 10px #9d8dff; }
-    .finora-orb-star { position:absolute; z-index:5; color:#d9fff8; text-shadow:0 0 5px #67f8dd,0 0 9px #a997ff; font-size:10px;line-height:1;pointer-events:none; animation:finoraStarGlow 3.6s ease-in-out infinite; }
-    .finora-orb-star.a { top:-4px;right:-2px; }
-    .finora-orb-star.b { bottom:-3px;left:-1px;font-size:7px;animation-delay:1.4s; }
-    @keyframes finoraPlanetOrbit { to { transform:rotate(360deg); } }
-    @keyframes finoraStarGlow { 0%,100% { opacity:.45;transform:scale(.85); } 50% { opacity:1;transform:scale(1.12); } }
-    #btnCopilot[data-orb-state="processing"] .finora-orbit-track { animation-duration:1.8s; }
+    /* Panda Presence: quiet guardian, not a perpetual orbit. */
+    #btnCopilot #auroraOrbFallback { width:34px;height:34px;overflow:visible;background:radial-gradient(circle at 30% 22%,#486b79,#172334 60%,#101825);box-shadow:0 0 10px rgba(80,220,197,.18); }
+    #btnCopilot .aurora-orb-core { background:radial-gradient(circle at 32% 26%,rgba(179,230,226,.18),rgba(5,12,27,.8)); }
+    #btnCopilot .aurora-orb-glow { animation:none;opacity:.22; }
+    #btnCopilot .orb-sparkle-svg { display:none; }
+    .panda-presence-face { position:absolute;z-index:4;inset:0;display:flex;justify-content:center;align-items:center;gap:6px;pointer-events:none; }
+    .panda-presence-eye { width:5px;height:9px;border-radius:5px;background:#baf7e9;box-shadow:0 0 5px #62deca; }
+    #btnCopilot[data-presence="review"] #auroraOrbFallback { box-shadow:0 0 15px rgba(251,191,36,.55); }
+    #btnCopilot[data-presence="risk"] #auroraOrbFallback { box-shadow:0 0 16px rgba(251,113,133,.55); }
+    #btnCopilot[data-presence="review"] .panda-presence-eye { background:#fbd38d;box-shadow:0 0 5px #eab95b; }
+    #btnCopilot[data-presence="risk"] .panda-presence-eye { background:#ffc0cb;box-shadow:0 0 5px #fb7185; }
+    #btnCopilot[data-orb-state="processing"] .panda-presence-face { opacity:0; }
+    #btnCopilot[data-orb-state="processing"] .aurora-orb-glow { animation:auroraDrift 3s linear infinite;opacity:.75; }
+    #btnCopilot.presence-changed #auroraOrbFallback { animation:presenceArrival .9s ease-out 1; }
+    @keyframes presenceArrival { 45% { transform:scale(1.12);filter:brightness(1.35); } }
+    [data-theme="light"] #btnCopilot #auroraOrbFallback { border:1px solid #64748b; }
     [data-live-motion="false"] #btnCopilot *,
     [data-companion-reduced-motion="true"] #btnCopilot *,
     body.finora-page-hidden #btnCopilot * { animation:none !important; }
@@ -4597,7 +4597,7 @@
       <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open Panda Companion and Chat" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
         <span class="companion-orb-nest" id="companionOrbNest" aria-hidden="true"></span>
         <span class="aurora-orb" id="auroraOrbFallback" aria-hidden="true">
-          <span class="finora-orbit-plane"><span class="finora-orbit-track"></span></span><span class="finora-orb-star a">✦</span><span class="finora-orb-star b">✦</span>
+          <span class="panda-presence-face"><span class="panda-presence-eye"></span><span class="panda-presence-eye"></span></span>
           <span class="aurora-orb-glow"></span>
           <span class="aurora-orb-core"></span>
           <span class="orb-insight-ring"></span>
@@ -5243,7 +5243,7 @@
           else if (state.activeSheetKind === 'txnWhy' && state.lastWhyTxnId) openTxnWhySheet(state.lastWhyTxnId);
         }
       });
-      document.getElementById('btnRefresh').addEventListener('click', () => loadBootstrap(state.period, state.viewMode));
+      document.getElementById('btnRefresh').addEventListener('click', () => loadBootstrap(state.period, state.viewMode, {forceRefresh:true}));
       document.getElementById('btnSettings').addEventListener('click', openSettingsSheet);
       const mobileSettings = document.getElementById('btnSettingsMobile');
       if (mobileSettings) mobileSettings.addEventListener('click', openSettingsSheet);
@@ -6381,9 +6381,10 @@
       }
       const freshEl = document.getElementById('freshnessLabel');
       if (freshEl) {
-        const syncTime = (meta && meta.generatedAt) ? (meta.generatedAt.slice(11, 16) + ' IST') : '';
+        const snapshotAt = meta && (meta.snapshotAt || meta.generatedAt);
+        const syncTime = snapshotAt ? (snapshotAt.slice(11,16) + ' IST') : '';
         if (data.isPartialHistory) {
-          freshEl.textContent = (syncTime ? ('Last sync ' + syncTime + ' · ') : '') + 'Overview live · Syncing full history…';
+          freshEl.textContent = (syncTime ? ('Last sync ' + syncTime + ' · ') : '') + (meta && meta.cacheHit ? 'Cached overview · Syncing full history…' : 'Overview live · Syncing full history…');
         } else {
           freshEl.textContent = (syncTime ? ('Last sync ' + syncTime + ' · ') : 'Last sync · ') + (data.transactions ? data.transactions.length : 0) + ' txns';
         }
@@ -6405,6 +6406,7 @@
           const full = res.data;
           full.isPartialHistory = false;
           state.bootstrap = full;
+          syncPandaPresence(full);
           state.historyHydrated = true;
           state.merchantIntelCache = null;
           state.merchantIntelKey = '';
@@ -6489,7 +6491,8 @@
       const payload = {
         sessionTicket: SESSION_TICKET,
         period: period || state.period || '',
-        viewMode: viewMode || state.viewMode || 'budget_month'
+        viewMode: viewMode || state.viewMode || 'budget_month',
+        forceRefresh: Boolean(opts && opts.forceRefresh)
       };
       if (useFast) {
         runner.PFIS_MOBILE_GET_OVERVIEW_FAST(payload);
@@ -6587,7 +6590,29 @@
       if (topBtn) topBtn.classList.remove('has-new-insight');
     }
 
+    function getPandaPresence(data) {
+      if (!data) return {kind:'quiet',label:'Panda · Waiting for ledger'};
+      const dq=data.dataIntegrity || {}, fc=data.forecast || {};
+      const urgent=Number(dq.urgentActionableCount || 0);
+      const pending=Number((data.aiQueue || {}).pendingCount || 0);
+      if (fc.shortfallRisk) return {kind:'risk',label:'Panda · Forecast needs attention'};
+      if (urgent>0 || pending>0) return {kind:'review',label:'Panda · Review available'};
+      return {kind:'quiet',label:'Panda · Ready when you need me'};
+    }
+    function syncPandaPresence(data) {
+      const btn=document.getElementById('btnCopilot');
+      if (!btn) return;
+      const next=getPandaPresence(data), prev=btn.getAttribute('data-presence');
+      btn.setAttribute('data-presence',next.kind);
+      btn.setAttribute('title',next.label);
+      btn.setAttribute('aria-label',next.label+' — open assistant');
+      if (prev && prev!==next.kind && isLiveMotionEnabled()) {
+        btn.classList.remove('presence-changed'); void btn.offsetWidth; btn.classList.add('presence-changed');
+      }
+    }
+
     function applyBootstrapData(data, meta) {
+      syncPandaPresence(data);
       state.bootstrap = data;
       state.merchantIntelCache = null;
       state.merchantIntelKey = '';
@@ -7137,7 +7162,8 @@
     }
 
     function getTimeGreeting() {
-      const hr = new Date().getHours();
+      const hr = getIstClockParts().hour;
+      if (hr < 5 || hr >= 21) return 'Quiet night review';
       if (hr < 12) return 'Good morning';
       if (hr < 17) return 'Good afternoon';
       return 'Good evening';
@@ -10464,7 +10490,7 @@
       startLiveStoryClock();
       syncPandaMoodToFinancialStory(a, fc, dq);
       runTypewriterGreetingOnce('homeDailyGreetingText', buildDailyBriefingLine(a, fc, dq));
-      requestAiBriefIfNeeded(false);
+      // AI is optional and requested explicitly; never competes with initial financial rendering.
       initMoneyFlowJourneyOverlay();
 
       if (state.echartsReady && window.echarts) {
@@ -15316,7 +15342,7 @@
     }
 
     function getAiBriefCacheKey() {
-      return state.period + '|' + state.viewMode;
+      return [state.period,state.viewMode,state.filterAccount || '',state.masked?'masked':'open',state.bootstrap && state.bootstrap.privacy && state.bootstrap.privacy.hideIncome?'private':'income',state.bootSeq].join('|');
     }
 
     // Now includes recent 25 individual transactions + top 10 period expenses so Gemini can answer "what was my last transaction and why?"
