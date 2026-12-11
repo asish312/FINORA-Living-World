@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="#act-i-the-story-inside-your-ledger">Story</a> ·
-  <a href="#see-finora-in-action">Live App Tour</a> ·
+  <a href="#designed-for-everyday-life">Experience</a> ·
   <a href="#four-dimensions-one-connected-life">Philosophy</a> ·
   <a href="#architecture-and-trust-boundaries">Architecture</a> ·
   <a href="#release-status--roadmap">Release Status</a> ·
@@ -28,16 +28,16 @@
 
 ## Act I: The Story Inside Your Ledger
 
-A salary lands on the first of the month.  
+A salary arrives.  
 Rent clears two days later. A card bill settles last month's groceries. An index SIP runs quietly in the background. You transfer money between two of your own bank accounts, pick up dinner with family, and set aside savings for an upcoming trip.
 
-Most expense trackers flatten all of that into noisy red and green totals — counting a credit-card settlement as second spending, treating an internal transfer like income, or nagging you for buying coffee.
+A list of transactions tells you what moved. It does not always tell you what that movement means. A card payment is not a second purchase, and moving money between your own accounts is not new income.
 
 **FINORA reads the whole story instead:**
 1. **Capture the Truth** — Bank SMS/email notifications arrive via iOS Shortcuts and are checked against `Rules`, `Config`, and `Categories`, preserving raw source evidence and audit logs.
 2. **Keep the Math Honest** — Consumption, investments/SIPs, internal self-transfers, and credit-card settlements stay strictly separated to avoid double-counting financial events.
 3. **See What Comes Next** — Look ahead 30/60/90 days across confirmed commitments, safe daily spend runway, financial weather dips, and 5-shock stress tests.
-4. **Stay Human** — Connect your cash flow to four balanced life dimensions (**Security**, **Growth**, **Living**, **Giving**) with **FINORA Guardian**, a quiet optional companion that connects deterministic financial evidence to AI interpretation.
+4. **Stay Human** — Connect your cash flow to four balanced life dimensions (**Security**, **Growth**, **Living**, **Giving**) with an optional financial companion that helps you understand your choices.
 
 ---
 
@@ -54,61 +54,42 @@ Your month is not a collection of disconnected charts. FINORA connects six quest
 | **The Action** | What deserves my attention? | Prioritized review, decision scenarios, intentional living and read-only AI guidance. |
 | **The Proof** | How do I know? | Ledger references, calculation basis, reconciliation, coverage, freshness and explicit uncertainty. |
 
-The interface follows a quiet principle: **show what matters, reveal details when needed, and let the numbers speak.** The optional Guardian is an entry point to intelligence, not a decoration competing for attention.
+The interface follows a quiet principle: **show what matters, reveal details when needed, and let the numbers speak.** The optional Guardian helps you explore your finances without getting in the way.
 
-## See FINORA in Action
+## Designed for Everyday Life
 
-> *The existing synthetic demo screenshots illustrate the product's visual direction, not the exact latest Phase 2/3 rendering. The private workbook and credentials must never be published.*
+### Your money, at a glance
 
-### 1. Executive Overview — Dark & Light Themes
-Follow your month through a compact financial header, optional Financial Brief, core KPIs, live **Money Flow Journey**, and **Financial Health**. A personalized arrival fades away without taking permanent screen space. Evidence and calculation details remain available on demand.
+Open FINORA to see how your month is going, where your money has gone and what needs attention. Follow the Money Flow Journey, explore your spending calendar or check how much room you have for everyday spending. The same experience adapts to your phone and laptop, with light and dark themes and optional motion.
 
-<table>
-  <tr>
-    <td width="50%">
-      <p align="center"><strong>Obsidian Deep Space (Dark)</strong></p>
-      <img src="docs/assets/images/finora-overview-dark.png" alt="FINORA Desktop Overview in Dark Theme" width="100%">
-    </td>
-    <td width="50%">
-      <p align="center"><strong>Frosted Daylight (Light)</strong></p>
-      <img src="docs/assets/images/finora-overview-light.png" alt="FINORA Desktop Overview in Light Theme" width="100%">
-    </td>
-  </tr>
-</table>
+### A quiet financial companion
 
-### 2. Meet Panda & Mobile-First Design
-Ask natural questions with bounded server evidence and clickable ledger citations, explore **Discover / Explore / Lighten Up / Teach Me**, or manage reviews on your phone. The Guardian docks beside quick-add, can be dragged freely within safe bounds, glows on hover and returns home after inactivity.
+Sometimes you want an answer, not another chart. FINORA's optional Guardian is there when you need it. Ask questions such as:
 
-<table>
-  <tr>
-    <td width="64%">
-      <p align="center"><strong>Interactive Panda Chat &amp; Guided Prompts</strong></p>
-      <img src="docs/assets/images/finora-panda-chat.png" alt="FINORA Interactive Panda Assistant Window" width="100%">
-    </td>
-    <td width="36%">
-      <p align="center"><strong>Mobile Viewport (5-Tab Shell + Urgent Badges)</strong></p>
-      <img src="docs/assets/images/finora-mobile.png" alt="FINORA Mobile Responsive Overview" width="100%">
-    </td>
-  </tr>
-</table>
+- Why am I spending more this month?
+- What bills could affect my cash flow?
+- Can I afford a planned purchase without putting my reserves under pressure?
+
+FINORA uses your recorded transactions and available financial context to help you understand the answer. It distinguishes calculations from estimates, and leaves the decisions to you. The Guardian stays out of the way when you are not using it.
+
+### See the story behind the numbers
+
+The illustrations below explain how FINORA connects money flows, spending patterns, planned savings and data quality. They use synthetic examples and are conceptual guides, not screenshots of the current application.
 
 <details>
-<summary><strong>Explore visual walkthroughs: Flow Charts, Spending Patterns, Budget Sweeps &amp; Data Quality</strong></summary>
-<br>
+<summary>Explore the financial visualisations</summary>
 
-| Financial Flow &amp; Performance | Spending Patterns &amp; Heatmap |
+| Money flow and performance | Spending patterns |
 |---|---|
 | ![Financial Performance](docs/assets/images/pfis-demo-financial-performance.svg) | ![Spending Patterns](docs/assets/images/pfis-demo-spending-patterns.svg) |
 
-| Planned vs Verified Budget Sweeps | Ledger Verification &amp; Data Health |
+| Planned and verified savings | Data quality |
 |---|---|
 | ![Budget Sweep](docs/assets/images/pfis-demo-budget-sweep.svg) | ![Data Quality](docs/assets/images/pfis-demo-data-quality.svg) |
 
-| Rule Configuration Journey |
-|---|
-| ![Configuration Journey](docs/assets/images/pfis-configuration-journey.svg) |
-
 </details>
+
+Current application screenshots will be added only after the latest version is verified on real devices using synthetic data. [Earlier visual references](docs/assets/README.md) remain available for development history.
 
 ---
 
@@ -147,8 +128,8 @@ Money is a tool for a balanced life — not a high score built by cutting everyt
 - **Accounts & Net Worth** — Calm account intelligence cards, credit card utilization & settlement tracking, planned-vs-verified savings sweeps, **Net Worth Storyline**, and **Household Pulse**.
 - **Plan & Decision Theatre** — 90-day Cash Projection, Major Bill Dip alerts, 12-Month Scenario Simulator sliders, Decision Trade-Off Queue, and 5-Shock Financial Stress Test.
 - **Data Health (`Verification Centre`)** — Separates urgent fixes (`urgentActionableCount`: source conflicts, duplicates, parse failures, pending reviews, reconciliation variances) from optional historical account-mapping cleanup.
-- **Adaptive Experience** — Manrope/Inter/JetBrains Mono typography, transparent glass chrome, compact mobile Data Health state, right-aligned desktop actions, session-scoped slow welcome, optional motion and progressive disclosure.
-- **FINORA Guardian** — Optional event-driven companion beside `+`, free drag, viewport protection, hover glow and inactivity return. Guided exploration and user-controlled preferences remain available.
+- **Adaptive experience** — A clean layout that works on phone and laptop, a brief personal welcome, clear data status, light and dark themes and optional motion.
+- **FINORA Guardian** — An optional companion for financial questions and guided exploration. Move it when needed; it returns to its home beside quick-add when idle.
 - **Agentic Intelligence** — Fresh server-owned financial evidence, comparable period analysis, category/merchant/daily drivers, risk signals, configured forecast estimates, hypothetical purchase decisions and read-only navigation. Gemini is optional.
 
 ---
@@ -181,7 +162,7 @@ flowchart LR
 | **Ingestion & Accounting Engine** | [TransactionEngine.gs](src/transaction-engine/TransactionEngine.gs) | Deterministic SMS/email parsing, deduplication, rules engine, card settlement pairing, and audit logging. |
 | **Web App Backend & API** | [code.gs](src/mobile-app/code.gs), [MobileDataService.gs](src/mobile-app/MobileDataService.gs) | Session ticket auth, period analytics, trajectories, forecasts, stress tests, and ledger CRUD endpoints. |
 | **Optional AI & Context** | [AIAdvisor.gs](src/mobile-app/AIAdvisor.gs) | Optional Gemini integration (`PFIS_AI_ENABLED` / `GEMINI_API_KEY`) grounded in server-owned ledger evidence, calculated facts and explicitly labelled saved preferences; no model-generated financial writes. |
-| **Frontend Application** | [Index.html](src/mobile-app/Index.html) | Responsive dark/light web & mobile UI, ECharts visualizations, synchronized loader, and Panda companion. |
+| **Frontend Application** | [Index.html](src/mobile-app/Index.html) | Responsive dark/light web & mobile UI, ECharts visualizations, progressive loading, and optional Guardian. |
 | **Verification Suites** | [companion.test.js](tests/mobile-app/companion.test.js), [VerificationSuite.gs](tests/mobile-app/VerificationSuite.gs), [PreflightTests.gs](tests/transaction-engine/PreflightTests.gs) | Automated JS syntax, backend parser, DOM/state regression checks, and Apps Script preflight suites. |
 
 See [Architecture](docs/architecture.md), [Accounting Model](docs/finance/accounting-model.md), [Business Rules](docs/business-rules.md), and [Deployment Guide](docs/deployment.md) for deep technical details.
@@ -245,7 +226,7 @@ Validate accounting and security, measure performance, diagnose real failures, e
 
 Proactive insights, consent-based financial working memory, bounded multi-step investigation, prepared human-approved actions and personal financial learning are potential extensions, not promised capabilities. Do not enable autonomous writes or payments. No new phase begins merely because a roadmap exists.
 
-**The development project is feature-frozen. FINORA is meant to be lived with, not endlessly rebuilt.** Fix reproducible correctness, privacy, security, performance or usability issues; add capabilities only when a concrete need warrants the cost. Keep v1.0.0 compatibility. Production rollout still requires the owner to complete the [release acceptance gates](docs/operations/release-acceptance.md). See [Living TODO](TODO.md) and [Changelog](CHANGELOG.md).
+**FINORA is ready for everyday use after release acceptance. Feature development is frozen.** Fix reproducible correctness, privacy, security, performance or usability issues; add capabilities only when a concrete need warrants the cost. Keep v1.0.0 compatibility. Production rollout still requires the owner to complete the [release acceptance gates](docs/operations/release-acceptance.md). See [Living TODO](TODO.md) and [Changelog](CHANGELOG.md).
 
 ---
 
