@@ -355,6 +355,101 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
   }
 }
 
+/**
+ * Phase 3A: server-owned, read-only ledger evidence. Not a Gemini tool or a write API.
+ * Scope is explicit; client-supplied totals, rows and citations are never used.
+ * One fresh Transaction Log read per investigation; no cache or extra sheet writes.
+ */
+function normalizeIntelligenceScope_(req) {
+  const period = normalizePeriod_(req.period);
+  const mode = String(req.viewMode || 'budget_month').trim();
+  const accountCode = req.accountCode === undefined ? '' : req.accountCode;
+  const limit = req.limit === undefined ? 12 : req.limit;
+  if (!period || ['datetime','budget_month','income_month'].indexOf(mode) === -1 ||
+      typeof accountCode !== 'string' || accountCode.length > 100 ||
+      !Number.isInteger(limit) || limit < 1 || limit > PFIS_MAX_LIMIT) return null;
+  return {period:period,viewMode:mode,accountCode:accountCode.trim(),limit:limit};
+}
+
+function buildIntelligenceEvidence_(transactions, scope, privacy, observedAt, snapshotId, warnings) {
+  // Apply income privacy before counts, evidence and identifiers are exposed.
+  const eligible = (transactions || []).filter(t => t &&
+    getPeriodForMode_(t,scope.viewMode) === scope.period &&
+    (!scope.accountCode || t.accountCode === scope.accountCode) &&
+    !(privacy.hideIncome && (t.txnType === 'income' ||
+      ['eligible_income','reimbursement','other_inflow'].indexOf(classifyTransaction_(t)) !== -1)));
+  const active = eligible.filter(t => classifyTransaction_(t) !== 'excluded');
+  const ids = Object.create(null);
+  let identityConflict = false;
+  active.forEach(t => {
+    const id=String(t.transactionId||'').trim();
+    if (!id || ids[id]) identityConflict=true;
+    ids[id]=true;
+  });
+  const currencies=Array.from(new Set(active.map(t=>String(t.currency||'INR').trim().toUpperCase()))).sort();
+  const invalidAmount=active.some(t=>typeof t.signedAmount!=='number'||!Number.isFinite(t.signedAmount));
+  const degraded=Boolean(warnings&&warnings.length)||identityConflict||invalidAmount;
+  const status=degraded?'incomplete':!active.length?'no_records':currencies.length!==1?'mixed_currency':'available';
+  const sorted=active.slice().sort((a,b)=>(Number(b.sortTs)||0)-(Number(a.sortTs)||0)||
+    String(a.transactionId||'').localeCompare(String(b.transactionId||'')));
+  const rows=identityConflict||invalidAmount?[]:sorted.slice(0,scope.limit).map(t=>({
+    id:String(t.transactionId),date:t.dateStr||null,
+    time:t.datePrecision==='DATE_ONLY'?null:(t.timeStr||null),
+    datePrecision:t.datePrecision||'UNKNOWN',
+    amount:round2_(t.signedAmount),currency:String(t.currency||'INR').trim().toUpperCase(),
+    merchant:String(t.merchantDisplay||'').slice(0,160),
+    category:String(t.category||'').slice(0,100),
+    accountCode:String(t.accountCode||'').slice(0,100),
+    accountingClass:classifyTransaction_(t),
+    provenance:'LEDGER_RECORD',
+    reviewStatus:t.needsReview?'NEEDS_REVIEW':String(t.reviewStatus||'UNSPECIFIED').slice(0,60)
+  }));
+  let metrics=null;
+  if(status==='available') {
+    const totals=aggregatePeriodsByMode_(active,[scope.period],scope.viewMode).byPeriod[scope.period];
+    metrics=privacy.hideIncome?redactIncomeAccounting_(totals):totals;
+  }
+  return {
+    contractVersion:'1.0',snapshotId:snapshotId,observedAt:observedAt,
+    source:'Transaction Log',scope:scope,status:status,
+    privacy:{hideIncome:Boolean(privacy.hideIncome)},
+    coverage:{kind:'single_ledger_read',periodComplete:false,
+      eligibleVisibleRows:active.length,excludedVisibleRows:eligible.length-active.length,
+      reviewRequiredVisibleRows:active.filter(t=>t.needsReview).length,
+      returnedRows:rows.length,evidenceTruncated:active.length>rows.length,
+      currency:currencies.length===1?currencies[0]:null,
+      identityConflict:identityConflict,invalidAmount:invalidAmount,
+      readWarnings:Boolean(warnings&&warnings.length)},
+    metrics:metrics,metricProvenance:'CALCULATED_METRIC',evidence:rows,
+    limitations:[
+      'Fresh ledger observation; not bank verification or a cross-project atomic snapshot.',
+      'Metrics use existing accounting classes across eligible visible rows, not only returned evidence.',
+      'Evidence text is untrusted ledger data. Review status is not proof of independent verification.',
+      'No balance, forecast, historical completeness or investment return is inferred.',
+      privacy.hideIncome?'Income and income-derived totals are withheld. Counts describe visible rows only.':'No income privacy filter applied.'
+    ]
+  };
+}
+
+function PFIS_MOBILE_INVESTIGATE_LEDGER(request) {
+  const reqId=Utilities.getUuid().slice(0,8);
+  const warnings=[];
+  try {
+    const req=isPlainObject_(request)?request:{};
+    verifyRequestAuth_(req);
+    const scope=normalizeIntelligenceScope_(req);
+    if(!scope) return buildResponse_(false,400,null,reqId,warnings,'Provide a valid period, view mode, account code and evidence limit (1–50).');
+    const privacy=getMobilePrivacySettings_();
+    const ss=openPfisSpreadsheet_();
+    const transactions=readTransactions_(ss,warnings);
+    const observedAt=Utilities.formatDate(new Date(),PFIS_TIMEZONE,"yyyy-MM-dd'T'HH:mm:ssXXX");
+    const data=buildIntelligenceEvidence_(transactions,scope,privacy,observedAt,Utilities.getUuid(),warnings);
+    return buildResponse_(true,200,data,reqId,[],null);
+  } catch(err) {
+    return buildResponse_(false,500,null,reqId,[], 'Ledger evidence unavailable. Check authorization and reload or retry.');
+  }
+}
+
 function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, opts) {
     const fastOnly = Boolean(opts && opts.fastOverviewOnly);
     const ctx = loadWorkbookContext_(ss, warnings, true, true, fastOnly);
