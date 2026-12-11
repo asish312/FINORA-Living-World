@@ -190,6 +190,53 @@ function testBackendParsers() {
     sandbox.verifyRequestAuth_=originalAuth;sandbox.openPfisSpreadsheet_=originalOpen;sandbox.readTransactions_=originalRead;
   }
   console.log('[PASS] Phase 3A server-owned evidence, scope, privacy, accounting & authorization');
+  // Phase 3A.5: strict raw ledger reads reject malformed inputs before normalized amounts can become zero.
+  const header=['Transaction ID','DateTime','Amount','Bank','Account Type','Merchant','Category','User Notes','Type','Instrument','Account','Card Name','Is Recurring','Is Internal Transfer','Needs Review','Counterparty','Ref No','Balance After','Unused','Review Status','Review Reason','Unused 2','Unused 3','Rule Applied','Rule Type','Category Confidence','Validation Flag','Unused 4','Unused 5','Unused 6','Source ID','Unused 7','Message Hash','Unused 8','Merchant Cleaned','Is Investment','Is Card Payment','Unused 9','Unused 10','Budget Month','Income Month','DateTime Precision','Currency'];
+  const rawRow=header.map(()=>'' ); Object.assign(rawRow,{0:'R-100',1:'2026-12-05',2:-200,5:'Test merchant',6:'Food',8:'expense',10:'TEST-A',19:'Approved',26:'VALID',39:'2026-12',40:'2026-12',41:'DATE_ONLY',42:'INR'});
+  const workbook=values=>({getSheetByName:()=>({getDataRange:()=>({getValues:()=>values})})});
+  let rawWarnings=[];
+  assert.strictEqual(sandbox.readTransactions_(workbook([header,rawRow]),rawWarnings,true).length,1);
+  assert.strictEqual(rawWarnings.length,0);
+  for(const mutation of [{2:'bad amount'},{2:''},{1:'2026-02-30'},{0:''}]){
+    rawWarnings=[];sandbox.readTransactions_(workbook([header,Object.assign(rawRow.slice(),mutation)]),rawWarnings,true);
+    assert.ok(rawWarnings.length>0,'Strict read should flag invalid raw cell');
+  }
+  rawWarnings=[];sandbox.readTransactions_(workbook([header,rawRow,rawRow]),rawWarnings,true);assert.ok(rawWarnings.length);
+  rawWarnings=[];const badHeaders=header.slice();badHeaders[2]='Unrecognized Amount';assert.strictEqual(sandbox.readTransactions_(workbook([badHeaders,rawRow]),rawWarnings,true).length,0);assert.ok(rawWarnings.length);
+  // Exact server-owned numeric references, category/merchant drivers and fair MTD comparison.
+  const comparativeRows=rows.concat(tx('NOV1',-100,'expense','Food',{period:'2026-11',dateStr:'2026-11-05',budgetMonth:'2026-11',incomeMonth:'2026-11'}),tx('NOV2',-900,'expense','Food',{period:'2026-11',dateStr:'2026-11-28',budgetMonth:'2026-11',incomeMonth:'2026-11'}));
+  const richEvidence=build(comparativeRows,Object.assign({},scope,{limit:50}));
+  richEvidence.intelligence=sandbox.buildAiIntelligence_(comparativeRows,richEvidence,{},'What changed?');
+  const facts=richEvidence.intelligence.facts;
+  assert.strictEqual(facts['current.netConsumption'].value,210);
+  assert.strictEqual(facts['previous.netConsumption'].value,100);
+  assert.strictEqual(facts['delta.netConsumption'].value,110);
+  assert.strictEqual(facts['delta.consumptionPct'].value,110);
+  assert.strictEqual(facts['category.0'].value,210);
+  assert.strictEqual(richEvidence.intelligence.context.comparison.window,'equivalent month-to-date');
+  assert.ok(sandbox.renderAiGroundedText_('Look at [[fact:current.netConsumption]]',richEvidence).includes('INR 210'));
+  for(const claim of ['Spent ₹999','Spent 999','[[fact:invented]]','[[fact:current.netConsumption]'])assert.throws(()=>sandbox.renderAiGroundedText_(claim,richEvidence));
+  const origConfig=sandbox.readConfigSheet_,origCard=sandbox.readCardReconciliation_,origAccounts=sandbox.buildAccountSummaries_,origForecast=sandbox.buildCashFlowForecast_,origRunway=sandbox.buildSalaryBurnDown_;
+  try {
+    sandbox.readConfigSheet_=()=>({baselines:[],accountResolution:[],obligations:[{name:'Synthetic commitment'}]});
+    sandbox.readCardReconciliation_=()=>[];
+    sandbox.buildAccountSummaries_=()=>[{group:'Bank',configLiveBalance:30000}];
+    sandbox.buildCashFlowForecast_=()=>({actualTodayLiquid:30000,lowestProjectedBalance:18000,lowestProjectedDate:'2027-01-01',lowest30dBalance:20000,minOperatingBuffer:15000,assumptions:{estimatedMonthlySalary:10000,estimatedDailyVariableSpend:100,confirmedMonthlyCommitments:4000,unconfirmedMonthlyPipeline:0},milestones:[],upcomingEvents:[]});
+    sandbox.buildSalaryBurnDown_=()=>({safeDailyAllowance:200,remainingUnpaidCommitments:4000,remainingSafePool:4000});
+    const household=build(rows,Object.assign({},scope,{accountCode:'',limit:50}));
+    const decision=sandbox.buildAiIntelligence_(rows,household,{},'Can I buy something for ₹6000?');
+    assert.strictEqual(decision.context.forecastStatus,'estimate_from_config_and_ledger');
+    assert.strictEqual(decision.facts['scenario.low30'].value,14000);
+    assert.strictEqual(decision.facts['scenario.bufferGap'].value,1000);
+    assert.strictEqual(decision.facts['scenario.purchase'].provenance,'USER_ASSUMPTION');
+    assert.strictEqual(sandbox.buildAiIntelligence_(rows,household,{},'Can I buy for ₹6 lakh?').facts['scenario.purchase'],undefined);
+    assert.strictEqual(sandbox.buildAiIntelligence_(rows,richEvidence,{},'Can I spend ₹6000?').facts['forecast.liquid'],undefined);
+    sandbox.buildAccountSummaries_=()=>[{group:'Bank',configLiveBalance:null}];
+    assert.strictEqual(sandbox.buildAiIntelligence_(rows,household,{},'Can I buy for ₹6000?').context.forecastStatus,'unavailable');
+  } finally {
+    sandbox.readConfigSheet_=origConfig;sandbox.readCardReconciliation_=origCard;sandbox.buildAccountSummaries_=origAccounts;sandbox.buildCashFlowForecast_=origForecast;sandbox.buildSalaryBurnDown_=origRunway;
+  }
+  console.log('[PASS] Phase 3A.5 raw ledger integrity, deterministic comparisons, numeric grounding and scenario arithmetic');
   // All three actual Gemini RPCs use only the server ledger and explicit selectors.
   const aiOriginal={auth:sandbox.verifyRequestAuth_,open:sandbox.openPfisSpreadsheet_,read:sandbox.readTransactions_,privacy:sandbox.getMobilePrivacySettings_,config:sandbox.getGeminiConfig_,call:sandbox.callGeminiJson_};
   let aiCalls=0, ledgerReads=0, sent='', aiPrivacy={hideIncome:false,aiEnabled:true};
@@ -215,6 +262,11 @@ function testBackendParsers() {
       if(fn==='PFIS_MOBILE_ASK_AI')assert.strictEqual(out.data.proposedEdits.length,0);
     }
     assert.strictEqual(ledgerReads,3);assert.strictEqual(aiCalls,3);
+    modelReply.verdict='See [[fact:current.netConsumption]]';modelReply.navigateTo='ledger';
+    const grounded=sandbox.PFIS_MOBILE_ASK_AI(Object.assign({},req,{priorQuestions:['Earlier question about food']}));
+    assert.strictEqual(grounded.success,true);assert.ok(grounded.data.verdict.includes('INR 210'));assert.strictEqual(grounded.data.suggestedAction.target,'ledger');assert.ok(sent.includes('Earlier question about food'));
+    modelReply.verdict='Invented spend of ₹999';assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).success,false);
+    modelReply.verdict='Ledger observation';modelReply.navigateTo='javascript:bad';assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).data.suggestedAction,null);
     modelReply.citedTransactionIds=['T9']; // real row, outside selected account
     assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).status,422);
     modelReply.citedTransactionIds=['FAKE'];
