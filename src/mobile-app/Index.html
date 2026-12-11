@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/echarts@5.6.0/dist/echarts.min.js" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <noscript><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet"></noscript>
   <style>
     :root {
       /* ================================================================
@@ -49,8 +49,8 @@
       --teal: #34F5C5;
       --transfer: #94A3B8;
 
-      --font-display: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-display: "Manrope", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
       --radius: 16px;
@@ -4589,6 +4589,34 @@
       .story-header-chips { grid-template-columns:minmax(0,1fr); }
       .topbar-actions { gap:4px; }
     }
+  
+    /* Phase 2: transparent chrome, calm typography and temporary arrival. */
+    .topbar, [data-theme="dark"] .topbar, [data-theme="dark"][data-surface="slate"] .topbar {
+      background: rgba(7,11,20,.30); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+    }
+    [data-theme="light"] .topbar { background:rgba(255,255,255,.56); }
+    .story-header-strip { background:transparent; padding:10px 12px; gap:5px; }
+    [data-theme="dark"][data-surface="slate"] .story-header-strip { background:transparent; }
+    .story-header-title { font-weight:600; font-size:clamp(17px,1.65vw,23px); }
+    .story-header-left { position:relative; }
+    .story-header-date { font-weight:400; letter-spacing:0; }
+    .hdr-stat-chip { font-weight:500; }
+    .num,.kpi-spark-val,.exec-kpi-num,.mfj-node-amt { font-family:var(--font-body); font-variant-numeric:tabular-nums; }
+    .story-live-clock .num { font-family:var(--font-mono); }
+    .finora-arrival-layer { position:absolute;inset:0;z-index:2;display:flex;align-items:center;pointer-events:none;background:var(--surface-solid);border-radius:7px;opacity:1;transition:opacity 320ms ease; }
+    .finora-arrival-layer.arrival-leaving { opacity:0; }
+    .finora-arrival-layer .finora-welcome-line { margin:0;font-size:clamp(15px,1.65vw,23px);font-weight:600; }
+    .phase2-proof { padding:0;background:transparent;border:0; }
+    [data-theme="light"] .phase2-proof { background:transparent; }
+    .phase2-proof .prov-strip-summary { justify-content:flex-start; gap:8px; font-size:10px; }
+    .phase2-proof summary:focus-visible,.phase2-equation summary:focus-visible { outline:2px solid var(--accent);outline-offset:3px; }
+    .phase2-equation summary { cursor:pointer;color:var(--muted);font-size:10px; }
+    .nav-breadcrumb-bar.visible { background:transparent;border:0;padding:0;min-height:0; }
+    #finoraCompanionWrap.has-custom-pos { right:auto;bottom:auto; }
+    #finoraCompanionWrap #btnCopilot { width:56px;height:56px;min-width:56px;min-height:56px;cursor:grab; }
+    #finoraCompanionWrap.is-dragging #btnCopilot { cursor:grabbing; }
+    @media(max-width:480px) { .finora-arrival-layer .finora-welcome-line { font-size:17px; } }
+
   </style>
 </head>
 <body>
@@ -4599,9 +4627,8 @@
         <div class="sidebar-brand">
           <div class="sidebar-brand-row">
             <div class="sidebar-brand-text" onclick="openSettingsSheet()" role="button" tabindex="0" style="min-width:0;">
-              <div class="brand-title">FINORA <span class="badge teal"><span class="live-pulse-dot"></span> v1.0.0</span></div>
+              <div class="brand-title">FINORA</div>
               <div class="brand-tagline">See Beyond Your Money</div>
-              <div class="c-muted" style="font-size:10px;">Your money, understood.</div>
             </div>
             <button type="button" class="sidebar-collapse-btn" id="btnCollapseSidebar" onclick="toggleDesktopSidebar()" title="Collapse or expand sidebar" aria-label="Toggle sidebar width">«</button>
           </div>
@@ -4643,8 +4670,8 @@
     <header class="topbar">
       <div class="topbar-row">
         <div class="brand" id="btnSettings" role="button" tabindex="0">
-          <div class="brand-title">FINORA <span class="badge teal"><span class="live-pulse-dot"></span> v1.0.0</span></div>
-          <div class="brand-tagline">See Beyond Your Money · Your money, understood.</div><div class="brand-sub" id="freshnessLabel">Initializing...</div>
+          <div class="brand-title">FINORA</div>
+          <div class="brand-tagline">See Beyond Your Money.</div><div class="brand-sub" id="freshnessLabel">Initializing...</div>
         </div>
         <div class="topbar-actions">
           <button class="alert-pill-btn clean mobile-guide-btn" id="btnGuideTop" aria-label="Open FINORA Guide" onclick="toggleGuideView()" style="border-color:var(--ai-border);background:var(--ai-soft);color:#C4B5FD;">
@@ -4681,7 +4708,6 @@
         <span id="activeFilterChip"></span>
       </div>
       <div class="nav-breadcrumb-bar" id="finoraBreadcrumbBar" aria-label="Navigation breadcrumb"></div>
-      <div class="money-river-line" style="margin-top:6px;"></div>
     </header>
 
     <main class="main" id="mainView"></main>
@@ -5472,6 +5498,7 @@
       applyDesktopSidebarState();
       setTimeout(() => {
         updateSidebarGlideIndicator();
+        if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.repositionDock();
         Object.keys(state.charts).forEach(k => {
           try { if (state.charts[k]) state.charts[k].resize(); } catch (e) {}
         });
@@ -5803,6 +5830,8 @@
       const trail = (state.navTrail && state.navTrail.length)
         ? state.navTrail
         : [{ label: getTabDisplayName(state.tab), tab: state.tab, cardKey: state.activeCardFocus || '' }];
+      const contextual = trail.length > 1 || getCurrentContextLabel() !== getTabDisplayName(state.tab);
+      if (!canBack && !canFwd && !contextual) { bar.classList.remove('visible'); bar.innerHTML=''; return; }
 
       const crumbsHtml = trail.map((c, idx) => {
         const isLast = idx === trail.length - 1;
@@ -5814,10 +5843,10 @@
 
       bar.innerHTML = `
         <div class="nav-bc-left">
-          <button type="button" class="nav-back-btn" ${canBack ? '' : 'disabled'} onclick="navigateBackInHistory()" title="${escAttr(backLabel)}">← ${esc(canBack ? backLabel : 'Back')}</button>
+          ${canBack ? `<button type="button" class="nav-back-btn" onclick="navigateBackInHistory()" title="${escAttr(backLabel)}">← ${esc(backLabel)}</button>` : ''}
           ${canFwd ? '<button type="button" class="nav-fwd-btn" onclick="navigateForwardInHistory()" title="Forward">→</button>' : ''}
         </div>
-        <div class="nav-bc-trail" role="navigation" aria-label="Breadcrumb">${crumbsHtml}</div>
+        ${contextual ? `<div class="nav-bc-trail" role="navigation" aria-label="Breadcrumb">${crumbsHtml}</div>` : ''}
       `;
       bar.classList.add('visible');
     }
@@ -7380,7 +7409,7 @@
           <div class="story-feed-card is-ai" onclick="openBriefFollowUpStory()">
             <div class="story-feed-top">
               <div style="display:flex;align-items:center;gap:6px;">
-                <span class="chapter-chip why">🐼 Panda Brief</span>
+                <span class="chapter-chip why">Financial Brief</span>
                 <span class="badge inv" id="aiBriefStatusBadge">Panda ${ai.source === 'cache' ? '(Cached)' : '(Live)'}</span>
               </div>
               <button class="expand-btn" onclick="event.stopPropagation(); requestAiBriefIfNeeded(true)">↻ Refresh</button>
@@ -7788,12 +7817,12 @@
             <div class="story-chapter-head collapsible-trigger" onclick="toggleCardCollapse('home_ai_brief', false)" role="button" tabindex="0">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <svg class="collapse-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-                <span class="chapter-chip why">🐼 Panda Brief</span>
+                <span class="chapter-chip why">Financial Brief</span>
                 <span class="prov-badge ai" id="aiBriefProvBadge">${isBriefLoading ? 'Synthesizing...' : (aiBrief.source === 'cache' ? 'AI Interpretation · Cached' : 'AI Interpretation')}</span>
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;" onclick="event.stopPropagation()">
                 <button type="button" class="expand-btn" ${isBriefLoading ? 'disabled' : ''} onclick="requestAiBriefIfNeeded(true)">${isBriefLoading ? 'Analyzing...' : '↻ Refresh'}</button>
-                <button type="button" class="pill active" style="padding:3px 10px;font-size:10px;" onclick="openBriefFollowUpStory()">🐼 Continue Story →</button>
+                <button type="button" class="pill active" style="padding:3px 10px;font-size:10px;" onclick="openBriefFollowUpStory()">Continue Story →</button>
               </div>
             </div>
             <div class="section-flow-bar violet"></div>
@@ -7865,13 +7894,13 @@
           <div class="ai-brief-card ai-only-el" role="status" aria-live="polite" style="padding:11px 14px;gap:8px;">
             <div class="story-chapter-head">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span class="chapter-chip why">🐼 Panda Brief</span>
+                <span class="chapter-chip why">Financial Brief</span>
                 <span class="prov-badge ai">Live Verified Pulse</span>
-                <span class="c-muted" id="aiBriefLoadingStage" style="font-size:10.5px;">Panda writing narrative…</span>
+                <span class="c-muted" id="aiBriefLoadingStage" style="font-size:10.5px;">Preparing financial narrative…</span>
               </div>
               <div style="display:flex;align-items:center;gap:8px;">
                 <div class="skeleton-line sm" style="width:74px;height:6px;margin:0;flex-shrink:0;" aria-hidden="true"></div>
-                <button type="button" class="pill active" style="padding:3px 10px;font-size:10px;" onclick="openBriefFollowUpStory()">🐼 Continue Story →</button>
+                <button type="button" class="pill active" style="padding:3px 10px;font-size:10px;" onclick="openBriefFollowUpStory()">Continue Story →</button>
               </div>
             </div>
             <div class="section-flow-bar violet"></div>
@@ -10158,14 +10187,26 @@
       const name=identity ? identity.getAttribute('data-name') : '';
       return buildWelcomeGreeting(name,getIstClockParts().hour,state.masked);
     }
+    function shouldShowArrival() {
+      if (state.welcomeTypedSession) return false;
+      try { return window.sessionStorage.getItem('finora_arrival_seen_v1') !== '1'; } catch (e) { return true; }
+    }
     function runWelcomeGreetingOnce(text) {
       const el=document.getElementById('finoraWelcomeText');
-      if(!el) return;
-      if(state.welcomeTypedSession || state.masked || !isLiveMotionEnabled() || document.visibilityState==='hidden') {
-        el.textContent=text; state.welcomeTypedSession=true; return;
-      }
+      const layer=document.getElementById('finoraArrivalLayer');
+      if(!el || !layer || !shouldShowArrival()) return;
       state.welcomeTypedSession=true;
-      typewriteIntoElement(el,text,{stepChars:1,tickMs:64,showCaret:true,title:'Tap to reveal greeting'});
+      try { window.sessionStorage.setItem('finora_arrival_seen_v1','1'); } catch (e) {}
+      const motion = isLiveMotionEnabled() && !prefersReducedMotion() && document.visibilityState !== 'hidden';
+      if (motion) typewriteIntoElement(el,text,{stepChars:1,tickMs:52,showCaret:false});
+      else el.textContent=text;
+      setTimeout(() => {
+        if (layer.isConnected === false) return;
+        if (motion && isLiveMotionEnabled() && !prefersReducedMotion()) {
+          layer.classList.add('arrival-leaving');
+          setTimeout(() => { if (layer.isConnected && layer.remove) layer.remove(); }, 320);
+        } else if (layer.remove) layer.remove();
+      },4000);
     }
 
     function renderHomeTab() {
@@ -10206,18 +10247,20 @@
         <div class="ch1-anchor-bar finora-story-anchor" style="flex-wrap:wrap;">
           <div style="display:flex;flex-direction:column;gap:4px;min-width:220px;flex:1;">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="chapter-num-pill"><span class="num-tag">CH 1</span> WHAT HAPPENED · VERIFIED FACTS</span>
+              <span class="chapter-num-pill"><span class="num-tag">01</span> WHAT HAPPENED</span>
               <span class="prov-badge fact">Verified Ledger</span>
               ${k.cardSettlements > 0 ? '<span class="badge sky">CC Settlements ' + fmtAmt(k.cardSettlements) + ' (excl. from spend)</span>' : ''}
             </div>
             ${cashBridgeHtml}
+            <details class="phase2-equation"><summary>Calculation basis</summary>
             ${!hideInc
               ? `<div class="calc-trail" style="margin-top:2px;"><span class="calc-trail-tag">Equation:</span><span>${fmtAmt(k.eligibleIncome)} Income − ${fmtAmt(k.netConsumption)} Operating Spend${hasDebt ? (' − ' + fmtAmt(k.debtService) + ' EMIs') : ''} − ${fmtAmt(k.eligibleInvestments)} SIPs = <strong>${fmtAmt(k.operatingSurplus)}</strong> Remaining Cash (Retained before SIPs: ${fmtAmt(k.retainedCash)}).</span></div>`
               : `<div class="calc-trail" style="margin-top:2px;"><span class="calc-trail-tag">Basis:</span><span>Operating Spend ${fmtAmt(k.netConsumption)}${hasDebt ? (' · Debt Service ' + fmtAmt(k.debtService)) : ''} · SIPs ${fmtAmt(k.eligibleInvestments)} (Income privacy active).</span></div>`
             }
+            </details>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            ${latestTxn ? `<button type="button" class="pill" onclick="openTxnDetailSheet('${escJsAttr(latestTxn.transactionId)}')" title="Latest verified money moment">Latest: <strong>${esc(truncateSankeyLabel(latestTxn.merchant, 16))}</strong> (${fmtAmt(latestTxn.signedAmount, latestTxn.currency)}) →</button>` : ''}
+            ${latestTxn ? `<button type="button" class="pill" onclick="openTxnDetailSheet('${escJsAttr(latestTxn.transactionId)}')" title="Latest verified money moment">Latest transaction →</button>` : ''}
             <button type="button" class="expand-btn" onclick="openWhyNumberSheet('operatingSurplus')">Evidence Rail →</button>
           </div>
         </div>
@@ -10558,6 +10601,7 @@
 
       const istParts = getIstClockParts();
       const welcomeGreeting = getWelcomeGreeting();
+      const showArrival = shouldShowArrival();
       const html = `
         <div class="view-animate" style="display:flex;flex-direction:column;gap:11px;">
           <div class="story-header-strip">
@@ -10571,13 +10615,9 @@
             </div>
             <div class="story-header-main-row">
               <div class="story-header-left">
-                <h2 class="finora-welcome-line" aria-label="${escAttr(welcomeGreeting)}"><span class="finora-welcome-reserve" aria-hidden="true">${esc(welcomeGreeting)}</span><span class="finora-welcome-text" id="finoraWelcomeText" aria-hidden="true">${esc(welcomeGreeting)}</span></h2>
-                <p class="finora-welcome-subtitle">See beyond your money.</p>
-                <div class="story-header-comp">${esc(cm.label || 'Current Period')} · <span id="storyRhythmLabel">${esc(getFinancialRhythmLabel())}</span></div>
-                <div class="story-header-title">
-                  <span>${esc(periodLong)} · Your Financial Story</span>
-                  <span class="prov-badge fact"><span class="static-mint-dot" aria-hidden="true"></span> Verified Ledger</span>
-                </div>
+                <div class="story-header-title"><span>${esc(periodLong)}</span></div>
+                <div class="story-header-comp">${esc(cm.label || 'Current Period')}</div>
+                ${showArrival ? `<div class="finora-arrival-layer" id="finoraArrivalLayer" role="status" aria-label="${escAttr(welcomeGreeting)}"><span class="finora-welcome-line finora-welcome-text" id="finoraWelcomeText" aria-hidden="true">${esc(welcomeGreeting)}</span></div>` : ''}
               </div>
               <div class="story-header-chips">
                 <button type="button" class="hdr-stat-chip" onclick="openHealthScoreSheet()">
@@ -10590,12 +10630,9 @@
                 </button>
               </div>
             </div>
-          </div>
-
-          <details class="prov-strip-card" aria-label="Story Transparency Legend">
+          <details class="prov-strip-card phase2-proof" aria-label="Story Transparency Legend">
             <summary class="prov-strip-summary">
-              <span style="font-weight:700;color:var(--text);">Story Transparency</span>
-              <span class="c-muted" style="font-size:10.5px;">ⓘ 5 classifications · Tap to inspect</span>
+              <span>ⓘ Evidence &amp; classifications</span><span class="c-muted">5 classifications</span>
             </summary>
             <div class="prov-legend-grid">
               <div class="prov-legend-item"><span class="prov-badge fact">Verified Fact</span><span>Direct transaction log or synced bank/sheet record</span></div>
@@ -10605,10 +10642,11 @@
               <div class="prov-legend-item ai-only-el"><span class="prov-badge ai">AI Interpretation</span><span>Contextual Panda narrative grounded in verified numbers</span></div>
             </div>
           </details>
-
-          ${ch1AnchorHtml}
+          </div>
 
           ${aiBriefCardHtml}
+
+          ${ch1AnchorHtml}
 
           ${buildVisualOverviewHeroHtml(a, fc, dq, hideInc)}
 
@@ -21491,28 +21529,15 @@
       }
 
       function clampDockCoords(rawLeft, rawTop, wrapEl) {
-        const wrap = wrapEl || document.getElementById('finoraCompanionWrap');
-        const vw = window.innerWidth || 1280;
-        const vh = window.innerHeight || 800;
-        const w = (wrap && wrap.offsetWidth) || 76;
-        const h = (wrap && wrap.offsetHeight) || 86;
-        let minLeft = 10;
-        if (typeof document.querySelector === 'function') {
-          const sb = document.querySelector('.desktop-sidebar');
-          if (sb && typeof sb.getBoundingClientRect === 'function') {
-            const sbRect = sb.getBoundingClientRect();
-            if (sbRect && sbRect.width > 20 && sbRect.right > 0) {
-              minLeft = Math.round(sbRect.right + 12);
-            }
-          }
+        const b = dockBounds(wrapEl || document.getElementById('finoraCompanionWrap'));
+        let left = Math.round(Math.max(b.minX,Math.min(b.maxX,Number.isFinite(rawLeft)?rawLeft:b.maxX)));
+        let top = Math.round(Math.max(b.minY,Math.min(b.maxY,Number.isFinite(rawTop)?rawTop:b.maxY)));
+        const f=b.fab;
+        if(f && left < f.right+12 && left+b.width > f.left-12 && top < f.bottom+12 && top+b.height > f.top-12) {
+          const above=Math.floor(f.top-b.height-12), beside=Math.floor(f.left-b.width-12);
+          if(above>=b.minY) top=above; else if(beside>=b.minX) left=beside;
         }
-        const maxLeft = Math.max(minLeft, vw - w - 12);
-        const minTop = 74;
-        const maxTop = Math.max(minTop, vh - h - 12);
-        return {
-          left: Math.max(minLeft, Math.min(maxLeft, Math.round(rawLeft))),
-          top: Math.max(minTop, Math.min(maxTop, Math.round(rawTop)))
-        };
+        return {left,top};
       }
 
       function syncFloatingState() {
@@ -21544,40 +21569,48 @@
       }
 
       function dockBounds(wrap) {
-        const r = wrap.getBoundingClientRect();
-        const vw = window.innerWidth || 1280;
-        const vh = window.innerHeight || 800;
-        const nav = document.querySelector('.bottom-nav');
-        const header = document.querySelector('.topbar');
-        const navRect = nav && nav.getBoundingClientRect ? nav.getBoundingClientRect() : null;
-        const hdrRect = header && header.getBoundingClientRect ? header.getBoundingClientRect() : null;
-        const mobile = vw < 1024;
-        const bottom = mobile && navRect && navRect.height > 0 ? navRect.top : vh;
-        const minY = Math.max(10, Math.min(bottom - r.height - 70, hdrRect ? hdrRect.bottom + 8 : 10));
-        return { minX:10, maxX:Math.max(10,vw-r.width-10), minY, maxY:Math.max(minY,bottom-r.height-70) };
+        const root=document.documentElement || {}, vv=window.visualViewport;
+        const vw=Math.min(root.clientWidth||window.innerWidth||1280,vv&&vv.width||Infinity);
+        const vh=Math.min(root.clientHeight||window.innerHeight||800,vv&&vv.height||Infinity);
+        const ox=vv&&vv.offsetLeft||0,oy=vv&&vv.offsetTop||0;
+        const r=wrap&&wrap.getBoundingClientRect?wrap.getBoundingClientRect():{};
+        const width=Math.ceil(Math.max(48,wrap&&wrap.offsetWidth||0,r.width||0));
+        const height=Math.ceil(Math.max(48,wrap&&wrap.offsetHeight||0,r.height||0));
+        const rect=sel=>{const e=document.querySelector(sel);return e&&e.getBoundingClientRect?e.getBoundingClientRect():null;};
+        const sb=rect('.desktop-sidebar'),nav=rect('.bottom-nav'),hdr=rect('.topbar'),fab=rect('.fab');
+        const mobile=(window.innerWidth||root.clientWidth||1280)<1024;
+        const gap=20;
+        const maxX=Math.max(ox+gap,Math.floor(ox+vw-width-gap));
+        const minX=Math.min(maxX,Math.ceil(Math.max(ox+gap,!mobile&&sb&&sb.width>20?sb.right+16:0)));
+        const bottom=mobile&&nav&&nav.height>0?Math.min(oy+vh,nav.top):oy+vh;
+        const maxY=Math.max(oy+gap,Math.floor(bottom-height-gap));
+        const minY=Math.min(maxY,Math.ceil(Math.max(oy+74,hdr&&hdr.height>0?hdr.bottom+12:0)));
+        return {minX,maxX,minY,maxY,width,height,fab:fab&&fab.width>0&&fab.height>0?fab:null};
       }
-
-      function placeDock(wrap, x, y) {
-        const bounds = dockBounds(wrap);
+      function placeDock(wrap,x,y) {
+        const p=clampDockCoords(x,y,wrap);
         wrap.classList.add('has-custom-pos');
-        wrap.style.left = Math.round(Math.max(bounds.minX,Math.min(bounds.maxX,x))) + 'px';
-        wrap.style.top = Math.round(Math.max(bounds.minY,Math.min(bounds.maxY,y))) + 'px';
+        wrap.style.left=p.left+'px';wrap.style.top=p.top+'px';
         positionFloatingOverlays();
       }
-
       function applySavedDockPos() {
-        const wrap = document.getElementById('finoraCompanionWrap');
-        if (!wrap) return;
+        const wrap=document.getElementById('finoraCompanionWrap');
+        if(!wrap||dragState) return;
         wrap.classList.remove('has-custom-pos');
-        wrap.style.left = '';
-        wrap.style.top = '';
+        wrap.style.left='';wrap.style.top='';
+        let restored=false;
         try {
-          const pos = JSON.parse(safeStorageGet(dockStorageKey()) || 'null');
-          if (pos && Number.isFinite(pos.y) && (pos.side === 'left' || pos.side === 'right')) {
-            const b = dockBounds(wrap);
-            placeDock(wrap,pos.side === 'left' ? b.minX : b.maxX,b.minY + Math.max(0,Math.min(1,pos.y))*(b.maxY-b.minY));
+          const p=JSON.parse(safeStorageGet(dockStorageKey())||'null');
+          if(p&&Number.isFinite(p.y)&&(p.side==='left'||p.side==='right')) {
+            const b=dockBounds(wrap);
+            placeDock(wrap,p.side==='left'?b.minX:b.maxX,b.minY+Math.max(0,Math.min(1,p.y))*(b.maxY-b.minY));
+            restored=true;
           }
-        } catch (e) {}
+        } catch(e) {}
+        if(!restored) {
+          const r=wrap.getBoundingClientRect();
+          if(r&&r.width>0&&r.height>0) placeDock(wrap,r.left,r.top);
+        }
         positionFloatingOverlays();
       }
 
@@ -22500,10 +22533,10 @@
           if (d.moved) {
             recentlyDraggedAt=Date.now();
             const r=wrap.getBoundingClientRect(), b=dockBounds(wrap);
-            const side=r.left+r.width/2<(window.innerWidth||1280)/2?'left':'right';
-            const y=Math.max(0,Math.min(1,(r.top-b.minY)/Math.max(1,b.maxY-b.minY)));
-            safeStorageSet(dockStorageKey(),JSON.stringify({side,y}));
+            const side=r.left<(b.minX+b.maxX)/2?'left':'right';
             placeDock(wrap,side==='left'?b.minX:b.maxX,r.top);
+            const y=Math.max(0,Math.min(1,(parseFloat(wrap.style.top)-b.minY)/Math.max(1,b.maxY-b.minY)));
+            safeStorageSet(dockStorageKey(),JSON.stringify({side,y}));
           }
           if (btn.releasePointerCapture) try { btn.releasePointerCapture(ev.pointerId); } catch (e) {}
         };
@@ -22519,6 +22552,7 @@
         if (!listenersBound) {
           listenersBound = true;
           if (window.addEventListener) window.addEventListener('resize', applySavedDockPos);
+          if(window.visualViewport&&window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize',applySavedDockPos);
           document.addEventListener('click', onDocClick);
           document.addEventListener('visibilitychange', onVisibilityChange);
           document.addEventListener('pointermove', onPointerMoveLook, { passive: true });
@@ -22552,6 +22586,7 @@
         if (listenersBound) {
           listenersBound = false;
           if (window.removeEventListener) window.removeEventListener('resize', applySavedDockPos);
+          if(window.visualViewport&&window.visualViewport.removeEventListener) window.visualViewport.removeEventListener('resize',applySavedDockPos);
           document.removeEventListener('click', onDocClick);
           document.removeEventListener('visibilitychange', onVisibilityChange);
           document.removeEventListener('pointermove', onPointerMoveLook);
@@ -22606,6 +22641,7 @@
         getPrefs: () => Object.assign({}, prefs),
         wasRecentlyDragged,
         resetDockPos,
+        repositionDock: applySavedDockPos,
         positionFloatingOverlays,
         notifyEvent,
         registerTap,
