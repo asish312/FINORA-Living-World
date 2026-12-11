@@ -4603,12 +4603,22 @@
     .hdr-stat-chip { font-weight:500; }
     .num,.kpi-spark-val,.exec-kpi-num,.mfj-node-amt { font-family:var(--font-body); font-variant-numeric:tabular-nums; }
     .story-live-clock .num { font-family:var(--font-mono); }
-    .finora-arrival-layer { position:absolute;inset:0;z-index:2;display:flex;align-items:center;pointer-events:none;background:var(--surface-solid);border-radius:7px;opacity:1;transition:opacity 320ms ease; }
-    .finora-arrival-layer.arrival-leaving { opacity:0; }
+    .finora-arrival-layer { position:absolute;inset:0;z-index:2;display:flex;align-items:center;pointer-events:none;background:var(--surface-solid);border-radius:7px;opacity:1;transition:opacity 850ms ease,transform 850ms ease; }
+    .finora-arrival-layer.arrival-leaving { opacity:0;transform:translateY(-3px); }
     .finora-arrival-layer .finora-welcome-line { margin:0;font-size:clamp(15px,1.65vw,23px);font-weight:600; }
     #btnAlertsPill { flex-wrap:wrap; justify-content:center; gap:3px 6px; height:auto; min-height:32px; }
     #btnAlertsPill #freshnessLabel { font-size:10px; font-weight:400; color:var(--muted); white-space:normal; }
-    @media(min-width:1024px) { .topbar .brand { display:none; } }
+    @media(min-width:1024px) {
+      .topbar .brand { display:none; }
+      .topbar-row { justify-content:flex-end; }
+      .topbar-actions { margin-left:auto;justify-content:flex-end; }
+    }
+    @media(min-width:1440px) {
+      .topbar { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px; }
+      .topbar-row { grid-column:2;grid-row:1; }
+      .topbar .filter-strip { grid-column:1;grid-row:1;margin-top:0;min-width:0; }
+      .topbar .nav-breadcrumb-bar { grid-column:1/-1;margin-top:2px; }
+    }
     .phase2-proof { padding:0;background:transparent;border:0; }
     [data-theme="light"] .phase2-proof { background:transparent; }
     .phase2-proof .prov-strip-summary { justify-content:flex-start; gap:8px; font-size:10px; }
@@ -4618,6 +4628,17 @@
     #finoraCompanionWrap.has-custom-pos { right:auto;bottom:auto; }
     #finoraCompanionWrap #btnCopilot { width:56px;height:56px;min-width:56px;min-height:56px;cursor:grab; }
     #finoraCompanionWrap.is-dragging #btnCopilot { cursor:grabbing; }
+    /* A single home beside quick-add; drag anywhere without automatic edge snap. */
+    #finoraCompanionWrap:not(.has-custom-pos) { left:auto;right:80px; }
+    #finoraCompanionWrap.is-returning:not(.is-dragging) { transition:left 800ms cubic-bezier(.22,1,.36,1),top 800ms cubic-bezier(.22,1,.36,1),opacity 260ms ease; }
+    #finoraCompanionWrap #btnCopilot { background:transparent; border:1px solid var(--accent-border);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none; }
+    #finoraCompanionWrap #btnCopilot #auroraOrbFallback { background:radial-gradient(ellipse at 30% 20%,rgba(180,235,240,.18),rgba(47,77,91,.22) 45%,rgba(8,14,24,.12) 90%);box-shadow:inset 0 1px 2px rgba(255,255,255,.18); }
+    #finoraCompanionWrap #btnCopilot .aurora-orb-core { background:transparent;box-shadow:none; }
+    #finoraCompanionWrap #btnCopilot .panda-presence-eye { box-shadow:0 0 4px var(--presence-light),0 1px 3px #061018; }
+    @media(hover:hover) { #finoraCompanionWrap:not(.is-dragging) #btnCopilot:hover { border-color:var(--accent);box-shadow:0 0 18px var(--accent-border),inset 0 0 8px var(--accent-soft);filter:brightness(1.15);transform:none; } }
+    #finoraCompanionWrap #btnCopilot:focus-visible { outline:2px solid var(--accent);outline-offset:3px; }
+    @media(prefers-reduced-motion:reduce) { #finoraCompanionWrap.is-returning { transition:none!important; } }
+    [data-live-motion="false"] #finoraCompanionWrap.is-returning,[data-companion-reduced-motion="true"] #finoraCompanionWrap.is-returning { transition:none!important; }
     @media(max-width:480px) { .finora-arrival-layer .finora-welcome-line { font-size:17px; } }
 
   </style>
@@ -10201,17 +10222,19 @@
       const layer=document.getElementById('finoraArrivalLayer');
       if(!el || !layer || !shouldShowArrival()) return;
       state.welcomeTypedSession=true;
-      try { window.sessionStorage.setItem('finora_arrival_seen_v1','1'); } catch (e) {}
-      const motion = isLiveMotionEnabled() && !prefersReducedMotion() && document.visibilityState !== 'hidden';
-      if (motion) typewriteIntoElement(el,text,{stepChars:1,tickMs:52,showCaret:false});
-      else el.textContent=text;
-      setTimeout(() => {
-        if (layer.isConnected === false) return;
-        if (motion && isLiveMotionEnabled() && !prefersReducedMotion()) {
+      try { window.sessionStorage.setItem('finora_arrival_seen_v1','1'); } catch(e) {}
+      const motion=()=>isLiveMotionEnabled()&&!prefersReducedMotion()&&document.visibilityState!=='hidden';
+      const dismiss=()=>{
+        if(layer.isConnected===false) return;
+        if(motion()) {
           layer.classList.add('arrival-leaving');
-          setTimeout(() => { if (layer.isConnected && layer.remove) layer.remove(); }, 320);
-        } else if (layer.remove) layer.remove();
-      },4000);
+          setTimeout(()=>{if(layer.isConnected!==false&&layer.remove) layer.remove();},850);
+        } else if(layer.remove) layer.remove();
+      };
+      // Hold the completed greeting, not the partially typed name.
+      const hold=()=>setTimeout(dismiss,3200);
+      if(motion()) typewriteIntoElement(el,text,{stepChars:1,tickMs:105,showCaret:false,onDone:hold});
+      else {el.textContent=text;hold();}
     }
 
     function renderHomeTab() {
@@ -15131,7 +15154,7 @@
           </div>
           <small class="c-muted">Dark themes only; respects Live Motion and system reduced-motion preferences.</small>
         </div>
-        <div class="kv"><span>Panda position</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>
+        <div class="kv"><span>Assistant position · returns after 1 min idle</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>
         <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
         <div class="kv"><span>Living Companion &amp; Panda</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
         <div class="kv"><span>Reporting Period</span><strong>${esc(state.period)}</strong></div>
@@ -21117,6 +21140,8 @@
       let pendingConsentPayload = null;
       let suppressDocClick = false;
       let dragState = null;
+      let dockMoved = false, dockHovered = false, dockLastUsedAt = Date.now();
+      const DOCK_HOME_IDLE_MS = 60000;
       let recentlyDraggedAt = 0;
       let tapStreak = 0;
       let tapResetTimer = null;
@@ -21569,10 +21594,10 @@
         }
       }
 
-      function dockStorageKey() {
-        return 'pfis_companion_dock_v2_' + (window.innerWidth < 1024 ? 'mobile' : 'desktop');
+      // Positions are intentionally session-local. Old edge-snap preferences must not strand the launcher.
+      function clearLegacyDockPosition() {
+        try { localStorage.removeItem('pfis_companion_dock_v2_mobile'); localStorage.removeItem('pfis_companion_dock_v2_desktop'); } catch(e) {}
       }
-
       function dockBounds(wrap) {
         const root=document.documentElement || {}, vv=window.visualViewport;
         const vw=Math.min(root.clientWidth||window.innerWidth||1280,vv&&vv.width||Infinity);
@@ -21598,30 +21623,43 @@
         wrap.style.left=p.left+'px';wrap.style.top=p.top+'px';
         positionFloatingOverlays();
       }
+      function dockHomeCoords(wrap) {
+        const b=dockBounds(wrap), f=b.fab;
+        return clampDockCoords(f?f.left-b.width-16:b.maxX-64,f?f.top+(f.height-b.height)/2:b.maxY,wrap);
+      }
       function applySavedDockPos() {
         const wrap=document.getElementById('finoraCompanionWrap');
         if(!wrap||dragState) return;
-        wrap.classList.remove('has-custom-pos');
-        wrap.style.left='';wrap.style.top='';
-        let restored=false;
-        try {
-          const p=JSON.parse(safeStorageGet(dockStorageKey())||'null');
-          if(p&&Number.isFinite(p.y)&&(p.side==='left'||p.side==='right')) {
-            const b=dockBounds(wrap);
-            placeDock(wrap,p.side==='left'?b.minX:b.maxX,b.minY+Math.max(0,Math.min(1,p.y))*(b.maxY-b.minY));
-            restored=true;
-          }
-        } catch(e) {}
-        if(!restored && typeof wrap.getBoundingClientRect==='function') {
-          const r=wrap.getBoundingClientRect();
-          if(r&&r.width>0&&r.height>0) placeDock(wrap,r.left,r.top);
-        }
-        positionFloatingOverlays();
+        wrap.classList.remove('is-returning');
+        if(!wrap.getBoundingClientRect) return;
+        const r=wrap.getBoundingClientRect();
+        if(!r.width||!r.height) return;
+        const p=dockMoved?clampDockCoords(r.left,r.top,wrap):dockHomeCoords(wrap);
+        placeDock(wrap,p.left,p.top);
       }
-
+      function returnDockHome(animate) {
+        const wrap=document.getElementById('finoraCompanionWrap');
+        if(!wrap||dragState||!wrap.getBoundingClientRect) return;
+        dockMoved=false;
+        const r=wrap.getBoundingClientRect();
+        if(!r.width||!r.height) return;
+        wrap.classList.toggle('is-returning',Boolean(animate&&isLiveMotionEnabled()&&!prefersReducedMotion()&&!isReducedMotionActive()));
+        const p=dockHomeCoords(wrap);
+        placeDock(wrap,p.left,p.top);
+      }
       function resetDockPos() {
-        try { localStorage.removeItem(dockStorageKey()); } catch (e) {}
-        applySavedDockPos();
+        clearLegacyDockPosition();
+        returnDockHome(false);
+      }
+      function maybeReturnDockHome(now) {
+        if(destroyed||!dockMoved||dragState||dockHovered||popoverOpen||document.visibilityState==='hidden'||now-dockLastUsedAt<DOCK_HOME_IDLE_MS) return false;
+        if(document.body&&document.body.classList&&document.body.classList.contains('has-open-overlay')) return false;
+        const btn=document.getElementById('btnCopilot');
+        const bubble=document.getElementById('companionBubble');
+        if((btn&&btn.getAttribute('aria-busy')==='true')||(bubble&&!bubble.hidden&&bubble.innerHTML)) return false;
+        if(btn&&btn.matches&&btn.matches(':focus-visible')) return false;
+        returnDockHome(true);
+        return true;
       }
 
       function positionFloatingOverlays() {
@@ -22065,6 +22103,7 @@
       }
 
       function evaluateIdleTick() {
+        maybeReturnDockHome(Date.now());
         if (destroyed || !isActive() || document.visibilityState === 'hidden') return;
         const idleMs = Date.now() - lastActivityAt;
         const thresholdMs = (config.idleDelaySeconds || 45) * 1000;
@@ -22514,10 +22553,15 @@
         const btn = document.getElementById('btnCopilot');
         if (!wrap || !btn || !btn.addEventListener || wrap.__finoraDockBound) return;
         wrap.__finoraDockBound = true;
+        clearLegacyDockPosition();
         applySavedDockPos();
         btn.addEventListener('pointerdown', ev => {
           if (destroyed || ev.isPrimary === false || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+          if(!wrap.getBoundingClientRect) return;
+          dockLastUsedAt=Date.now();
           const r = wrap.getBoundingClientRect();
+          wrap.classList.remove('is-returning');
+          placeDock(wrap,r.left,r.top);
           dragState = { id:ev.pointerId, x:ev.clientX, y:ev.clientY, left:r.left, top:r.top, moved:false };
           if (btn.setPointerCapture) try { btn.setPointerCapture(ev.pointerId); } catch (e) {}
         });
@@ -22525,7 +22569,7 @@
           const d = dragState;
           if (!d || d.id !== ev.pointerId) return;
           const dx=ev.clientX-d.x, dy=ev.clientY-d.y;
-          if (!d.moved && Math.hypot(dx,dy)<8) return;
+          if (!d.moved && Math.hypot(dx,dy)<6) return;
           d.moved=true;
           wrap.classList.add('is-dragging');
           if (ev.cancelable) ev.preventDefault();
@@ -22538,17 +22582,19 @@
           wrap.classList.remove('is-dragging');
           if (d.moved) {
             recentlyDraggedAt=Date.now();
-            const r=wrap.getBoundingClientRect(), b=dockBounds(wrap);
-            const side=r.left<(b.minX+b.maxX)/2?'left':'right';
-            placeDock(wrap,side==='left'?b.minX:b.maxX,r.top);
-            const y=Math.max(0,Math.min(1,(parseFloat(wrap.style.top)-b.minY)/Math.max(1,b.maxY-b.minY)));
-            safeStorageSet(dockStorageKey(),JSON.stringify({side,y}));
+            dockMoved=true;
+            dockLastUsedAt=Date.now();
+            const r=wrap.getBoundingClientRect();
+            placeDock(wrap,r.left,r.top);
           }
           if (btn.releasePointerCapture) try { btn.releasePointerCapture(ev.pointerId); } catch (e) {}
         };
         btn.addEventListener('pointerup',finish);
         btn.addEventListener('pointercancel',finish);
         btn.addEventListener('lostpointercapture',finish);
+        btn.addEventListener('pointerenter',ev=>{if(ev.pointerType!=='touch'){dockHovered=true;dockLastUsedAt=Date.now();}});
+        btn.addEventListener('pointerleave',()=>{dockHovered=false;dockLastUsedAt=Date.now();});
+        btn.addEventListener('click',()=>{dockLastUsedAt=Date.now();});
       }
 
       function init() {
@@ -22584,6 +22630,7 @@
 
       function destroy() {
         destroyed = true;
+        dragState=null; dockHovered=false;
         stopLoadingSequence();
         if (transientMoodTimer) { clearTimeout(transientMoodTimer); transientMoodTimer = null; }
         if (blinkTimer) { clearInterval(blinkTimer); blinkTimer = null; }
@@ -22654,7 +22701,7 @@
         setPersonality,
         cyclePersonality,
         getPersonalityMood,
-        _test: { buildPandaSvg, pickSurprise, isIdlePromptSuppressed, evaluateIdleTick, markActivity, clampDockCoords, dockBounds }
+        _test: { buildPandaSvg, pickSurprise, isIdlePromptSuppressed, evaluateIdleTick, markActivity, clampDockCoords, dockBounds, dockHomeCoords, maybeReturnDockHome }
       };
     })();
 
