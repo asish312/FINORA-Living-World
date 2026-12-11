@@ -82,3 +82,21 @@ test('legacy and modern valid formats remain accepted, malformed financial field
   assert.equal(!!ctx.pfisParseTxnString('2026-12-11|-100|Axis Bank|Savings Account||UPI|expense|DEMO SHOP||||DATE_ONLY'),true);
   for(const raw of ['bad|-100|Axis Bank|Savings Account|UPI|expense|DEMO SHOP|||','2026-12-11|0|Axis Bank|Savings Account|UPI|expense|DEMO SHOP|||','2026-12-11|-100||Savings Account|UPI|expense|DEMO SHOP|||','2026-12-11|-100|Axis Bank'])assert.equal(ctx.pfisParseTxnString(raw),null);
 });
+
+test('formula-like input is escaped only at spreadsheet write boundary',()=>{
+  const {ctx}=setup();
+  for(const value of ['=IMPORTXML("https://example.invalid","//x")','  =1+1','\t=1+1']){
+    assert.equal(ctx.pfisLiteralSheetValue_(value),"'"+value);
+  }
+  const date=new Date('2026-12-12T00:00:00Z');
+  for(const value of [-100,0,true,false,'-100','+100','Ordinary merchant',date,''])assert.equal(ctx.pfisLiteralSheetValue_(value),value);
+  const raw='=1+1';
+  assert.equal(ctx.pfisRowFromObject({rawBody:raw},['rawBody'])[0],raw,'Raw source remains unchanged before write');
+  let stored;
+  ctx.pfisGetRequiredSheet=()=>({getRange:()=>({setValues:rows=>{stored=rows[0];}})});
+  ctx.pfisGetNextAvailableRow=()=>2;
+  ctx.pfisInvalidateSourceCache=()=>{};
+  ctx.pfisAppendSourceRow({rawBody:raw});
+  assert.ok(stored.includes("'"+raw));
+  assert.ok(!stored.includes(raw));
+});
