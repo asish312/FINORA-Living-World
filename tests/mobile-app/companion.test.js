@@ -1098,6 +1098,8 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(livingChecks.slate, 'slate');
   assert.ok(rawHtmlForLivingChecks().includes('id="btnSettingsMobile"'), 'Mobile settings must be discoverable');
   assert.ok(rawHtmlForLivingChecks().includes('panda-presence-face'), 'Companion must contain quiet presence layer');
+  assert.strictEqual((rawHtmlForLivingChecks().match(/class="presence-particle"/g)||[]).length,6,'Guardian must have a bounded particle field');
+  assert.ok(rawHtmlForLivingChecks().includes('@keyframes presenceGather'),'Real processing state must gather particles');
   assert.strictEqual(vm.runInContext('getPandaPresence({forecast:{shortfallRisk:true}}).kind',sandbox),'risk');
   assert.strictEqual(vm.runInContext('getPandaPresence({dataIntegrity:{urgentActionableCount:1}}).kind',sandbox),'review');
   assert.strictEqual(vm.runInContext('getPandaPresence({}).kind',sandbox),'quiet');

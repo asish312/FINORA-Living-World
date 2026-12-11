@@ -4458,6 +4458,51 @@
     [data-live-motion="false"] #btnCopilot *,
     [data-companion-reduced-motion="true"] #btnCopilot *,
     body.finora-page-hidden #btnCopilot * { animation:none !important; }
+
+    /* Panda's living presence: lightweight, bounded particles, no polling. */
+    #btnCopilot { --presence-light:#8cebd7; }
+    #btnCopilot[data-presence="review"] { --presence-light:#fbd38d; }
+    #btnCopilot[data-presence="risk"] { --presence-light:#ffc0cb; }
+    #btnCopilot[data-orb-state="processing"] { --presence-light:#b6a6ff; }
+    #btnCopilot .panda-presence-field { position:absolute;inset:0;z-index:3;pointer-events:none;display:none;color:var(--presence-light); }
+    [data-companion-active="true"] #btnCopilot .panda-presence-field { display:block; }
+    #btnCopilot .presence-particle { position:absolute;left:50%;top:50%;width:2px;height:2px;border-radius:50%;background:currentColor;box-shadow:0 0 4px currentColor;opacity:.28;transform:translate(var(--px),var(--py)); }
+    #btnCopilot .presence-particle:nth-child(1) { --px:-19px;--py:-11px;--delay:-0s;--dx:-3px;--dy:4px; }
+    #btnCopilot .presence-particle:nth-child(2) { --px:9px;--py:-20px;--delay:-0.53s;--dx:4px;--dy:2px; }
+    #btnCopilot .presence-particle:nth-child(3) { --px:20px;--py:5px;--delay:-1.06s;--dx:2px;--dy:-4px; }
+    #btnCopilot .presence-particle:nth-child(4) { --px:-13px;--py:17px;--delay:-1.59s;--dx:3px;--dy:3px; }
+    #btnCopilot .presence-particle:nth-child(5) { --px:-22px;--py:4px;--delay:-2.12s;--dx:2px;--dy:-3px; }
+    #btnCopilot .presence-particle:nth-child(6) { --px:15px;--py:16px;--delay:-2.6500000000000004s;--dx:3px;--dy:-2px; }
+    [data-companion-intensity="subtle"] #btnCopilot .presence-particle:nth-child(n+4),
+    [data-companion-intensity="balanced"] #btnCopilot .presence-particle:nth-child(n+5) { display:none; }
+    [data-companion-active="true"] #btnCopilot[data-presence="quiet"][data-orb-state="idle"] .presence-particle { animation:presenceDrift 9s ease-in-out var(--delay) infinite; }
+    [data-companion-active="true"] #btnCopilot[data-orb-state="idle"] .panda-presence-eye { transform-origin:center;animation:presenceBlink 11s ease-in-out infinite; }
+    [data-companion-active="true"] #btnCopilot[data-presence="quiet"][data-orb-state="idle"] .panda-presence-face { animation:presenceObserve 13s ease-in-out infinite; }
+    [data-companion-active="true"] #btnCopilot[data-orb-state="processing"] .panda-presence-face { opacity:1; }
+    [data-companion-active="true"] #btnCopilot[data-orb-state="processing"] .panda-presence-eye { background:var(--presence-light);box-shadow:0 0 7px var(--presence-light);animation:presenceFocus 1.8s ease-in-out infinite; }
+    [data-companion-active="true"] #btnCopilot[data-orb-state="processing"] .orb-energy-svg { opacity:0; }
+    [data-companion-active="true"] #btnCopilot[data-orb-state="processing"] .presence-particle { animation:presenceGather 1.9s ease-in var(--delay) infinite; }
+    [data-companion-active="true"] #btnCopilot.presence-changed:not([data-orb-state="processing"]) .presence-particle,
+    [data-companion-active="true"] #btnCopilot.presence-saved:not([data-orb-state="processing"]) .presence-particle,
+    [data-companion-active="true"] #btnCopilot[data-orb-state="responding"] .presence-particle { animation:presenceRelease .85s ease-out 1; }
+    [data-companion-active="true"] #btnCopilot.presence-saved[data-presence="quiet"] .panda-presence-eye { animation:presenceAcknowledge .85s ease-in-out 1; }
+    @keyframes presenceDrift { 0%,100% { opacity:.18;transform:translate(var(--px),var(--py)); } 50% { opacity:.55;transform:translate(calc(var(--px) + var(--dx)),calc(var(--py) + var(--dy))); } }
+    @keyframes presenceBlink { 0%,43%,47%,100% { transform:scaleY(1); } 45% { transform:scaleY(.12); } }
+    @keyframes presenceObserve { 0%,22%,45%,100% { transform:translateX(0); } 30%,36% { transform:translate(-1.5px,-1px); } 64%,70% { transform:translate(1.5px,.5px); } }
+    @keyframes presenceFocus { 0%,100% { transform:scaleY(.75); } 50% { transform:scaleY(1.08); } }
+    @keyframes presenceGather { 0% { opacity:0;transform:translate(var(--px),var(--py)); } 30% { opacity:.85; } 100% { opacity:0;transform:translate(0,0) scale(.5); } }
+    @keyframes presenceRelease { 0% { opacity:.9;transform:translate(0,0); } 100% { opacity:.28;transform:translate(var(--px),var(--py)); } }
+    @keyframes presenceAcknowledge { 50% { transform:scaleY(.55) scaleX(1.25); } }
+    #pandaDockFirefly { display:none; }
+    [data-companion-active="false"] #btnCopilot .panda-presence-face { display:none; }
+    [data-companion-active="false"] #btnCopilot .orb-sparkle-svg { display:block; }
+    [data-live-motion="false"] #btnCopilot .panda-presence-field,
+    [data-companion-reduced-motion="true"] #btnCopilot .panda-presence-field,
+    body.finora-page-hidden #btnCopilot .panda-presence-field { display:none; }
+    @media(prefers-reduced-motion:reduce) {
+      #btnCopilot .panda-presence-field { display:none!important; }
+      #btnCopilot .panda-presence-face,#btnCopilot .panda-presence-eye { animation:none!important; }
+    }
     .finora-story-equation { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%; }
     .finora-story-equation.has-debt { grid-template-columns:repeat(5,minmax(0,1fr)); }
     .finora-story-node { display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;text-align:left;padding:9px;border-radius:10px;border:1px solid var(--border);background:var(--surface-elev);color:var(--text);cursor:pointer; }
@@ -4597,6 +4642,7 @@
       <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open Panda Companion and Chat" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
         <span class="companion-orb-nest" id="companionOrbNest" aria-hidden="true"></span>
         <span class="aurora-orb" id="auroraOrbFallback" aria-hidden="true">
+          <span class="panda-presence-field" aria-hidden="true"><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span></span>
           <span class="panda-presence-face"><span class="panda-presence-eye"></span><span class="panda-presence-eye"></span></span>
           <span class="aurora-orb-glow"></span>
           <span class="aurora-orb-core"></span>
@@ -4847,6 +4893,7 @@
 
     function applyLiveMotionState() {
       const liveOn = isLiveMotionEnabled();
+      if (!liveOn) { const btn=document.getElementById('btnCopilot'); if(btn) btn.classList.remove('presence-saved','presence-changed'); }
       document.documentElement.setAttribute('data-live-motion', liveOn ? 'true' : 'false');
       if (COSMIC_BG_CONTROLLER) COSMIC_BG_CONTROLLER.sync();
       if (window.FINORA_LIVING_ENGINE) window.FINORA_LIVING_ENGINE.syncMotionState();
@@ -6539,6 +6586,7 @@
 
       const topBtn = document.getElementById('btnCopilot');
       if (topBtn) {
+        topBtn.classList.remove('presence-saved','presence-changed');
         topBtn.setAttribute('data-orb-state', normalized);
         topBtn.setAttribute('aria-busy', normalized === 'processing' ? 'true' : 'false');
       }
@@ -6602,6 +6650,12 @@
     function syncPandaPresence(data) {
       const btn=document.getElementById('btnCopilot');
       if (!btn) return;
+      if (!btn._presenceCleanupBound) {
+        btn._presenceCleanupBound=true;
+        btn.addEventListener('animationend', e=>{
+          if (e.animationName==='presenceRelease' || e.animationName==='presenceArrival') btn.classList.remove('presence-saved','presence-changed');
+        });
+      }
       const next=getPandaPresence(data), prev=btn.getAttribute('data-presence');
       btn.setAttribute('data-presence',next.kind);
       btn.setAttribute('title',next.label);
@@ -21282,6 +21336,10 @@
         } else if (eventType === 'data_processing') {
           setMood('thinking');
         } else if (eventType === 'txn_saved') {
+          const dockBtn=document.getElementById('btnCopilot');
+          if (dockBtn && isLiveMotionEnabled() && !isReducedMotionActive() && document.visibilityState !== 'hidden') {
+            dockBtn.classList.remove('presence-saved'); void dockBtn.offsetWidth; dockBtn.classList.add('presence-saved');
+          }
           setMood('celebrate', { transientMs: 2200 });
         } else if (eventType === 'duplicate_detected' || eventType === 'needs_review') {
           setMood('thinking', { subMode: 'review', transientMs: 4200 });
