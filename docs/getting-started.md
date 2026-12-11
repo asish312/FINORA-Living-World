@@ -4,7 +4,7 @@ FINORA captures bank SMS/email notifications, extracts transaction facts, reconc
 
 ## Project continuity
 
-Read the root [TODO.md](../TODO.md) before starting a new development session. Use the [reference workbook guide](../files/README.md) to inspect the synthetic Google Sheet. Do not use the public sample as a production datastore.
+Read the root [TODO.md](../TODO.md) before starting a new development session. Current focus is staged release acceptance; see [release checklist](operations/release-acceptance.md) before further feature changes. Use the [reference workbook guide](../files/README.md) to inspect the synthetic Google Sheet. Do not use the public sample as a production datastore.
 
 ## Read in this order
 
@@ -41,7 +41,7 @@ The v1.0.0 physical contract is Transaction Log A:AC (optional AD:AM auxiliary f
 
 1. Back up the intended Google Sheet.
 2. Copy <code>src/transaction-engine/TransactionEngine.gs</code> into the transaction-engine Apps Script project, replacing the old copy rather than leaving duplicate top-level functions.
-3. Configure Script Properties, including <code>SPREADSHEET_ID</code> and any deliberately enabled API secret.
+3. Configure Script Properties, including <code>SPREADSHEET_ID</code> and mandatory private <code>WEB_APP_SECRET</code> for ingestion financial requests.
 4. Run <code>PFIS_VALIDATE()</code> and <code>PFIS_RUN_ALL_PREFLIGHT_TESTS()</code> in a safe staging project.
 5. Copy <code>src/mobile-app/</code> into its separate Apps Script project and add <code>tests/mobile-app/VerificationSuite.gs</code> for verification.
 6. Test with a synthetic workbook, including overview, ledger, reviews, accounts, reconciliation, reports and chart interactions.
@@ -52,4 +52,4 @@ Saving Apps Script source does not update an already-versioned Web App deploymen
 
 ## Version policy
 
-This repository-organisation pass preserves the current production/parser/schema compatibility contract at v1.0.0. Historical function and API names using the PFIS prefix remain for compatibility.
+The Phase 0–3 source release preserves the production/parser/schema compatibility contract at v1.0.0; real deployment acceptance remains open. Historical function and API names using the PFIS prefix remain for compatibility.
