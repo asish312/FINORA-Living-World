@@ -676,6 +676,38 @@ function testFrontendCompanion() {
   const clamped = ctrl._test.clampDockCoords(10, 20);
   assert.ok(clamped.left >= 248, 'Panda left coord must never overlap 236px desktop sidebar: got ' + clamped.left);
   assert.ok(clamped.top >= 74, 'Panda top coord must clear topbar: got ' + clamped.top);
+  const originalQuery = sandbox.document.querySelector;
+  const originalRoot = sandbox.document.documentElement;
+  const dock = elements.finoraCompanionWrap;
+  dock.offsetWidth=56; dock.offsetHeight=56;
+  dock.getBoundingClientRect=()=>({left:parseFloat(dock.style.left)||1000,top:parseFloat(dock.style.top)||600,width:56,height:56});
+  sandbox.window.innerWidth=1280; sandbox.window.innerHeight=800;
+  originalRoot.clientWidth=1264; originalRoot.clientHeight=800;
+  sandbox.document.querySelector=sel => ({
+    '.desktop-sidebar': {width:236,right:236},
+    '.topbar': {height:80,bottom:80},
+    '.fab': {left:1196,right:1244,top:732,bottom:780,width:48,height:48}
+  }[sel] ? {getBoundingClientRect:()=>({
+    '.desktop-sidebar': {width:236,right:236},
+    '.topbar': {height:80,bottom:80},
+    '.fab': {left:1196,right:1244,top:732,bottom:780,width:48,height:48}
+  }[sel])} : null);
+  const leftEdge=ctrl._test.clampDockCoords(-1000,-1000,dock);
+  const rightEdge=ctrl._test.clampDockCoords(9000,9000,dock);
+  assert.ok(leftEdge.left>=252 && leftEdge.top>=92,'Desktop dock must avoid sidebar and header');
+  assert.ok(rightEdge.left+56<=1244,'Desktop dock must avoid scrollbar and preserve 20px margin');
+  assert.ok(rightEdge.top+56<=720,'Dock must not cover quick add');
+  sandbox.window.innerWidth=360; sandbox.window.innerHeight=640;
+  originalRoot.clientWidth=360; originalRoot.clientHeight=640;
+  sandbox.document.querySelector=sel=>sel==='.bottom-nav'?{getBoundingClientRect:()=>({height:64,top:576})}:null;
+  const mobileEdge=ctrl._test.clampDockCoords(9000,9000,dock);
+  assert.ok(mobileEdge.left+56<=340 && mobileEdge.top+56<=556,'Mobile dock stays within safe visible viewport above bottom navigation');
+  sandbox.window.visualViewport={width:320,height:450,offsetLeft:0,offsetTop:0};
+  const zoomed=ctrl._test.clampDockCoords(9000,9000,dock);
+  assert.ok(zoomed.left+56<=300 && zoomed.top+56<=430,'Dock honors visual viewport');
+  delete sandbox.window.visualViewport; delete sandbox.window.innerWidth; delete sandbox.window.innerHeight;
+  delete originalRoot.clientWidth; delete originalRoot.clientHeight;
+  sandbox.document.querySelector=originalQuery;
 
   ctrl.notifyEvent('txn_saved');
   assert.strictEqual(elements.companionOrbNest.getAttribute('data-panda-mood'), 'celebrate');
@@ -903,7 +935,7 @@ function runFullScriptScenario(opts) {
   assert.ok(!indexHtml.includes('Deep Dive with FINORA AI'), 'Deep Dive with FINORA AI should be replaced');
   // Light theme contrast, fonts, synchronized loader, distinguishable palettes, and account-filtered analytics
   assert.ok(indexHtml.includes('[data-theme="light"] .ai-brief-card'), 'Light theme override missing for .ai-brief-card');
-  assert.ok(indexHtml.includes('Plus Jakarta Sans') && indexHtml.includes('Outfit'), 'Stylish fonts Outfit and Plus Jakarta Sans should be configured');
+  assert.ok(indexHtml.includes('family=Inter:') && indexHtml.includes('family=Manrope:') && indexHtml.includes('family=JetBrains+Mono:'), 'Phase 2 font system should be configured');
   assert.strictEqual(typeof vm.runInContext('FINORA_BOOT_CONSTRUCTOR.revealStage', sandbox), 'function', 'FINORA_BOOT_CONSTRUCTOR.revealStage should be exposed');
   assert.strictEqual(vm.runInContext('FINORA_COMPANION_CTRL.cyclePersonality()', sandbox), 'playful', 'cyclePersonality from curious should advance to playful');
   const darkPalette = vm.runInContext('state.theme = "dark"; getChartThemeColors()', sandbox);
@@ -1089,6 +1121,7 @@ function runFullScriptScenario(opts) {
   assert.ok(uiChecks.homeHtml.includes('id="storyLiveClockTime"') && uiChecks.homeHtml.includes('static-mint-dot'), 'Story banner must show live clock with static mint dot');
   assert.ok(uiChecks.homeHtml.includes('prov-strip-card') && uiChecks.homeHtml.includes('5 classifications'), 'Story Transparency must be collapsible');
   assert.ok(uiChecks.homeHtml.includes('finora-story-equation'), 'Overview must render the deterministic cash bridge');
+  assert.ok(uiChecks.homeHtml.includes('phase2-proof') && uiChecks.homeHtml.includes('phase2-equation'), 'Evidence and equation must remain accessible via disclosure');
   const livingChecks = vm.runInContext(
     '(() => {' +
     'const k = {eligibleIncome:100000,netConsumption:30000,debtService:10000,eligibleInvestments:20000,operatingSurplus:40000};' +
@@ -1124,6 +1157,8 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(vm.runInContext('buildWelcomeGreeting("Alex",9,true)',sandbox),'Good morning.');
   assert.strictEqual(vm.runInContext('buildWelcomeGreeting("",23,false)',sandbox),'Welcome back.');
   assert.ok(rawHtmlForLivingChecks().includes('runWelcomeGreetingOnce(welcomeGreeting)'),'Successful Overview must render personalized welcome without delaying boot');
+  assert.ok(rawHtmlForLivingChecks().includes('finora_arrival_seen_v1') && rawHtmlForLivingChecks().includes('arrival-leaving'), 'Greeting must be session-scoped and dismissible');
+  assert.ok(rawHtmlForLivingChecks().includes('const contextual = trail.length > 1'), 'Navigation should preserve meaningful drilldown without repeating primary tabs');
   assert.strictEqual(vm.runInContext('getPandaPresence({forecast:{shortfallRisk:true}}).kind',sandbox),'risk');
   assert.strictEqual(vm.runInContext('getPandaPresence({dataIntegrity:{urgentActionableCount:1}}).kind',sandbox),'review');
   assert.strictEqual(vm.runInContext('getPandaPresence({}).kind',sandbox),'quiet');
@@ -1251,10 +1286,11 @@ function runFullScriptScenario(opts) {
   const closeDivCount = (asyncBootRes.preSyncHtml.match(/<\/div>/g) || []).length;
   assert.strictEqual(openDivCount, closeDivCount, 'startAnimatedLoader HTML must have balanced <div> tags (' + openDivCount + ' open vs ' + closeDivCount + ' close)');
   assert.strictEqual(asyncBootRes.afterPhase1Renders, 1, 'Phase 1 fast overview should paint Home once');
-  assert.ok(/Overview live|Cached overview/.test(asyncBootRes.afterPhase1Fresh), 'Phase 1 should indicate background history sync and cache status');
+  assert.ok(/Syncing history|Cached · Syncing/.test(asyncBootRes.afterPhase1Fresh), 'Phase 1 should indicate background history sync and cache status');
   assert.strictEqual(asyncBootRes.hydratedBeforeP2, false);
   assert.strictEqual(asyncBootRes.afterPhase2Renders, 1, 'Phase 2 background hydration must NOT re-render/flash Overview DOM if user is still on Home');
-  assert.ok(asyncBootRes.afterPhase2Fresh.includes('Last sync 14:10') && asyncBootRes.afterPhase2Fresh.includes('2 txns'), 'Phase 2 should update freshness label with full txn count');
+  assert.strictEqual(asyncBootRes.afterPhase2Fresh, 'Last sync 14:10 IST', 'Phase 2 should update compact freshness label');
+  assert.strictEqual(elCache.freshnessLabel.title, '2 txns', 'Transaction count must remain in freshness details');
   assert.strictEqual(asyncBootRes.hydratedAfterP2, true);
 
   // Accounts Investment Holdings UI, Data Health bulk clear button & Panda Prompt-to-Edit Apply card
