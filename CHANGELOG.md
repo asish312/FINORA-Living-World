@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.0 — Feature freeze and final hardening (2026-12-12)
+
+- README anchors FINORA in the six financial story chapters and four life dimensions. Phase 4 is maintenance and release acceptance; Phase 5 is a future, need-driven direction.
+- Protect formula-like untrusted text at selected engine spreadsheet write boundaries without changing input hashes or matching. Preserve intended legacy formulas. Real Sheets round-trip remains a staging requirement.
+- Authorize Gemini diagnostic before work; return status only, no private narrative logs. Resolve optional Effective Account by named header instead of guessing the AP column.
+- Preserve the parser/schema/API compatibility contract, accounting formulas, visual experience and existing manual workflows. No autonomous financial writes. Production acceptance remains open.
+
 ## v1.0.0 — Phases 0–3 read-only source release (2026-12-12)
 
 Compatibility version unchanged. Source release and automated verification only; live acceptance is open.
