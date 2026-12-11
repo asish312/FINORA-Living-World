@@ -84,3 +84,12 @@ test('unrecognized card suffix is not assigned by new path', () => {
   setRows([row('DEMO_CASHBACK_CC','4321')]);
   assert.equal(ctx.pfisResolveConfig(parsed,raw.replace('4321','2222')).account,'');
 });
+
+test('matching merchant-specific Config row within verified account retains existing behavior', () => {
+  const {ctx,row,rows,setRows,parsed,raw} = setup();
+  setRows([...rows,row('DEMO_CASHBACK_CC','4321',{merchantContains:'DEMO SHOP',instrument:'UPI',isInternal:true})]);
+  const result=ctx.pfisResolveConfig(parsed,raw);
+  assert.equal(result.account,'DEMO_CASHBACK_CC');
+  assert.equal(result.instrument,'UPI');
+  assert.equal(result.isInternal,true);
+});

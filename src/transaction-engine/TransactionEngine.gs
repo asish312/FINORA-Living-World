@@ -4055,6 +4055,7 @@ function pfisResolveConfig(parsed, rawEvidence) {
         pfisNormalizeConfiguredSuffix(cfg.accountCardSuffix) === identifier &&
         /^(?:[x*]{2,}\d{4}|\d{4,8})$/i.test(pfisCleanText(cfg.accountCardSuffix).replace(/[\s-]/g, ''));
     }) : [];
+  let explicitAccountIdentity;
   if (suffixRows.length) {
     const signatures = pfisUnique(suffixRows.map(function (cfg) {
       return JSON.stringify([pfisCleanText(cfg.account), pfisCleanText(cfg.cardName),
@@ -4069,12 +4070,12 @@ function pfisResolveConfig(parsed, rawEvidence) {
       return { account: '', cardName: '', instrument: defaults.instrument, isInternal: false,
         ambiguous: true, unresolved: false, identityConflict: true };
     }
-    return { account: pfisCleanText(cfg.account), cardName: pfisCleanText(cfg.cardName),
-      instrument: pfisCleanText(cfg.instrument) || defaults.instrument, isInternal: false,
-      ambiguous: false, unresolved: false, rowNumber: cfg.rowNumber,
-      identityEvidence: true };
+    // Constrain the existing scorer to the verified account, rather than
+    // bypassing merchant-specific mapping, instrument and transfer behavior.
+    explicitAccountIdentity = { value: pfisCleanText(cfg.account), explicit: true, ambiguous: false };
+  } else {
+    explicitAccountIdentity = pfisGetEvidenceAccountIdentity(rawEvidence, '', parsed.accountAlias);
   }
-  const explicitAccountIdentity = pfisGetEvidenceAccountIdentity(rawEvidence, '', parsed.accountAlias);
   if (explicitAccountIdentity.ambiguous) {
     return { account: '', cardName: '', instrument: defaults.instrument,
       isInternal: false, ambiguous: true, unresolved: false };
