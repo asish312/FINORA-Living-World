@@ -195,7 +195,12 @@ function testBackendParsers() {
   const rawRow=header.map(()=>'' ); Object.assign(rawRow,{0:'R-100',1:'2026-12-05',2:-200,5:'Test merchant',6:'Food',8:'expense',10:'TEST-A',19:'Approved',26:'VALID',39:'2026-12',40:'2026-12',41:'DATE_ONLY',42:'INR'});
   const workbook=values=>({getSheetByName:()=>({getDataRange:()=>({getValues:()=>values})})});
   let rawWarnings=[];
-  assert.strictEqual(sandbox.readTransactions_(workbook([header,rawRow]),rawWarnings,true).length,1);
+  const strictRows=sandbox.readTransactions_(workbook([header,rawRow]),rawWarnings,true);
+  assert.strictEqual(strictRows.length,1);
+  assert.strictEqual(strictRows[0].accountCode,'TEST-A','Unrelated AP metadata cannot override the account');
+  const extendedHeader=header.concat('Effective Account');
+  const extendedRow=rawRow.concat('TEST-OVERRIDE');
+  assert.strictEqual(sandbox.readTransactions_(workbook([extendedHeader,extendedRow]),[],true)[0].accountCode,'TEST-OVERRIDE');
   assert.strictEqual(rawWarnings.length,0);
   for(const mutation of [{2:'bad amount'},{2:''},{1:'2026-02-30'},{0:''}]){
     rawWarnings=[];sandbox.readTransactions_(workbook([header,Object.assign(rawRow.slice(),mutation)]),rawWarnings,true);
