@@ -11,7 +11,7 @@ Source:
 Procedure:
 1. Open the Apps Script project connected to the private workbook.
 2. Replace the existing engine source. Do not leave old and new copies side by side; duplicate top-level declarations can break execution.
-3. Configure Script Properties: `SPREADSHEET_ID` and `WEB_APP_SECRET` (required for external HTTP `doGet`/`doPost` calls unless `PFIS_ALLOW_UNAUTHENTICATED=TRUE` is explicitly set).
+3. Before deploying this version, configure Script Properties: `SPREADSHEET_ID` and `WEB_APP_SECRET`. Reuse the existing secret if it is strong and private; otherwise generate a random 32-byte secret (for example, 64 hexadecimal characters). Send the matching string `token` in every existing external financial API request, including ingest and update. `PFIS_ALLOW_UNAUTHENTICATED` no longer provides a bypass; remove the obsolete property. A missing secret blocks financial API requests, not editor preflight. Verify the authenticated client on a staging deployment before switching production; do not change the Shortcut workflow or endpoint unnecessarily.
 4. Run `PFIS_VALIDATE()`.
 5. Run `PFIS_RUN_ALL_PREFLIGHT_TESTS()` in a staging/synthetic environment.
 6. Review the report and verify temporary test data cleanup.

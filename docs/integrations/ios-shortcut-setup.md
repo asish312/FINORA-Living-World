@@ -124,7 +124,7 @@ For email, set <code>sourceType</code> to <code>EMAIL</code> and include sender/
 
 The screenshots/build should therefore map the output of **Get Device Is Locked** to a Boolean variable named <code>isReviewNeeded</code>, and map that variable to the JSON key of the same name.
 
-If <code>WEB_APP_SECRET</code> is enabled in Script Properties, include the matching <code>token</code> value in the request body. Never place the secret in this repository, prompt text or a public example.
+<code>WEB_APP_SECRET</code> is required for all external financial API requests. Include the matching string <code>token</code> value in each existing JSON request body (ingest, category/Purpose update and other financial actions). If already configured, no Shortcut change is necessary. Do not deploy the hardened engine until the token is configured and verified on a staging deployment. Never place the secret in this repository, prompt text or a public example.
 
 ## Response routing
 

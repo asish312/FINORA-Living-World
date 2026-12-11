@@ -56,7 +56,7 @@
  *   reconcile/replay does not open a competing enrichment prompt.
  *
  * REQUIRED Script Property: SPREADSHEET_ID
- * OPTIONAL Script Property: WEB_APP_SECRET (send token in the JSON body if enabled)
+ * REQUIRED for external financial API requests: WEB_APP_SECRET (send token in JSON body)
  * Time zone: Asia/Kolkata
  */
 
@@ -5866,14 +5866,13 @@ function pfisAuthorize(params, action, options) {
 
   if (!expected) {
     if (opts.isHttp === true && normAction !== 'health' && normAction !== 'ping') {
-      const allowUnauth = pfisTruthy(props.getProperty('PFIS_ALLOW_UNAUTHENTICATED'));
-      if (!allowUnauth) {
-        throw pfisError('UNAUTHORIZED', 'WEB_APP_SECRET is not configured on the Web App.');
-      }
+      // External financial requests must never bypass authentication.
+      // Keep the editor/test invocation and health/ping behavior unchanged.
+      throw pfisError('UNAUTHORIZED', 'WEB_APP_SECRET is not configured on the Web App.');
     }
     return;
   }
-  const supplied = pfisString(params && params.token);
+  const supplied = params && typeof params.token === 'string' ? params.token.trim() : '';
   if (!supplied || !pfisConstantTimeEqual_(supplied, expected)) {
     throw pfisError('UNAUTHORIZED', 'Unauthorized request.');
   }
