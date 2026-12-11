@@ -28,7 +28,7 @@ This guide describes the safe interaction model for operating the private workbo
 
 ## Read-only first
 
-Start with inspection. Ask for the smallest missing information only after checking the linked source and audit context. Explain the evidence and safe next action before proposing a write.
+Start with inspection. The authenticated read-only intelligence endpoints can return scoped ledger evidence, calculated facts, spending drivers and conditional forecast/scenario estimates. The optional AI uses those facts and read-only navigation; model-generated edit proposals are suspended. Explain evidence and limitations, then direct the owner to the existing manual workflow when a change is needed. See [Architecture](../architecture.md).
 
 ## Human decisions
 
