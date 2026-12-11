@@ -952,38 +952,21 @@ function parseJsonSafe_(raw) {
  * Quick verification test you can run from Apps Script toolbar to verify Gemini token & PFIS_Context.
  */
 function testAiAdvisor() {
+  assertOwnerAccess_();
   const cfg = getGeminiConfig_();
-  console.log('Gemini configured:', Boolean(cfg.apiKey), '| Prop:', cfg.foundProp, '| Model:', cfg.model);
-  const ticket = issueSessionTicket_();
-  const ctxRes = PFIS_MOBILE_GET_AI_CONTEXT({ sessionTicket: ticket });
-  console.log('PFIS_Context entries:', ctxRes.success ? ctxRes.data.entries.length : ctxRes.error);
-  if (!cfg.apiKey) {
-    console.warn('Set GEMINI_API_KEY in Script Properties to test live Gemini generation.');
-    return { configured: false };
+  const privacy = getMobilePrivacySettings_();
+  if (!privacy.aiEnabled || privacy.hideIncome || !cfg.apiKey) {
+    return { configured: Boolean(cfg.apiKey), tested: false, reason: 'AI disabled, private, or unconfigured.' };
   }
-  const boot = PFIS_MOBILE_GET_BOOTSTRAP({ sessionTicket: ticket });
-  const p = boot.data.period;
-  const a = boot.data.periodAnalytics[boot.data.viewMode][p];
+  const ticket = issueSessionTicket_();
   const brief = PFIS_MOBILE_GET_AI_BRIEF({
     sessionTicket: ticket,
-    period: p,
-    viewMode: boot.data.viewMode,
-    forceRefresh: true,
-    snapshot: {
-      period: p,
-      isPartialMonth: a.isPartialMonth,
-      kpis: a.kpis,
-      healthScore: a.healthScore,
-      savingsGoal: a.savingsGoal,
-      salaryBurn: a.salaryBurn,
-      mindful: a.mindful,
-      topCategories: (a.categories || []).slice(0, 5),
-      pace: a.spendIntel ? a.spendIntel.pace : null,
-      txnCount: boot.data.transactions.length
-    }
+    period: getCurrentPeriodKolkata_(),
+    viewMode: 'budget_month',
+    accountCode: ''
   });
-  if (!brief || !brief.success) throw new Error('Assistant Brief test failed: ' + (brief ? brief.error : 'no response'));
-  console.log('FINORA AI Headline:', brief.data.headline);
-  return brief.data;
+  // Diagnostic only: never return or log ledger amounts, headlines, or context.
+  return { configured: true, tested: true, success: Boolean(brief && brief.success),
+    status: brief && brief.status || 500 };
 }
 	
