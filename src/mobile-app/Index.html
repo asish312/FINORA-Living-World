@@ -4436,7 +4436,6 @@
 
     /* Phase 2: living orbital launcher and mobile-first financial story. */
     #btnSettingsMobile { display:none; }
-    #btnCopoverReset { white-space:normal; }
     #btnCopilot { touch-action:none; user-select:none; }
     #finoraCompanionWrap.has-custom-pos { right:auto; bottom:auto; }
     #finoraCompanionWrap.is-dragging #btnCopilot { cursor:grabbing; transform:none; }
@@ -4460,6 +4459,7 @@
     [data-companion-reduced-motion="true"] #btnCopilot *,
     body.finora-page-hidden #btnCopilot * { animation:none !important; }
     .finora-story-equation { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%; }
+    .finora-story-equation.has-debt { grid-template-columns:repeat(5,minmax(0,1fr)); }
     .finora-story-node { display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;text-align:left;padding:9px;border-radius:10px;border:1px solid var(--border);background:var(--surface-elev);color:var(--text);cursor:pointer; }
     .finora-story-node strong { font-size:clamp(12px,1.5vw,17px);overflow-wrap:anywhere; }
     .finora-story-node small { font-size:10px;color:var(--muted);line-height:1.35; }
@@ -4481,7 +4481,8 @@
       .story-header-chips .dot { flex-shrink:0; }
       .story-header-title,.story-header-left,.story-header-comp { min-width:0;overflow-wrap:anywhere; }
       .story-header-title .boot-sync-pill { max-width:100%;white-space:normal;flex-wrap:wrap; }
-      .finora-story-equation { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .finora-story-equation, .finora-story-equation.has-debt { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .finora-story-equation.has-debt .finora-story-node:last-child { grid-column:1/-1; }
       .finora-story-anchor > div { min-width:0!important;width:100%; }
       .finora-buffer-risk > div { flex:1 1 100%!important; }
       .finora-buffer-risk > button { white-space:normal;max-width:100%; }
@@ -9985,6 +9986,20 @@
     }
 
 
+    function buildCashBridgeHtml(k, hideIncome) {
+      const v = k || {};
+      const node = (label, amount, detail, metric, cls, hidden) =>
+        '<button type="button" class="finora-story-node" onclick="openWhyNumberSheet(\'' + metric + '\')"><small>' + esc(label) + '</small><strong class="num ' + cls + '">' + esc(hidden ? 'Private' : fmtAmt(amount)) + '</strong><small>' + esc(detail) + '</small></button>';
+      const hasDebt = Number.isFinite(v.debtService) && v.debtService !== 0;
+      return '<div class="finora-story-equation' + (hasDebt ? ' has-debt' : '') + '" aria-label="Cash movement for selected reporting period">' +
+        node('Money in',v.eligibleIncome,'Income received','eligibleIncome','c-income',hideIncome) +
+        node('− Spent',v.netConsumption,'Operating consumption','netConsumption','',false) +
+        (hasDebt ? node('− Debt service',v.debtService,'EMIs and debt service','operatingSurplus','',false) : '') +
+        node('− Invested',v.eligibleInvestments,'SIPs and investments','eligibleInvestments','c-invest',false) +
+        node('= Cash left for period',v.operatingSurplus,'After spending and investing · not bank balance','operatingSurplus',!hideIncome && !state.masked && v.operatingSurplus<0?'c-expense':'',hideIncome) +
+        '</div>';
+    }
+
     function renderHomeTab() {
       const a = getActiveAnalytics();
       if (!a) {
@@ -10017,15 +10032,7 @@
       const latestTxn = activeTxns.length ? activeTxns[0] : null;
       const hasDebt = (k.debtService || 0) > 0;
 
-      // Show the cash equation visually, using the existing deterministic KPI basis.
-      const cashNode = (label, amount, detail, metric, cls, isPrivate) =>
-        '<button type="button" class="finora-story-node" onclick="openWhyNumberSheet(\'' + metric + '\')"><small>' + esc(label) + '</small><strong class="num ' + cls + '">' + esc(isPrivate ? 'Private' : fmtAmt(amount)) + '</strong><small>' + esc(detail) + '</small></button>';
-      const cashBridgeHtml = '<div class="finora-story-equation">' +
-        cashNode('Money in',k.eligibleIncome,'Income received','eligibleIncome','c-income',hideInc) +
-        cashNode('− Spent',Number.isFinite(k.netConsumption) && Number.isFinite(k.debtService) ? k.netConsumption+k.debtService : k.netConsumption,'Consumption + EMIs','netConsumption','',false) +
-        cashNode('− Invested',k.eligibleInvestments,'SIPs and investments','eligibleInvestments','c-invest',false) +
-        cashNode('= Cash left for period',k.operatingSurplus,'After spending and investing · not bank balance','operatingSurplus',!hideInc && !state.masked && k.operatingSurplus<0?'c-expense':'',hideInc) +
-        '</div>';
+      const cashBridgeHtml = buildCashBridgeHtml(k, hideInc);
       // CHAPTER 1 FOOTER ANCHOR: Reconciled Cash Equation + Latest Money Moment + Evidence Rail
       const ch1AnchorHtml = `
         <div class="ch1-anchor-bar finora-story-anchor" style="flex-wrap:wrap;">

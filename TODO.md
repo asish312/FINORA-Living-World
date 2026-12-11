@@ -118,5 +118,5 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 ### Web app experience batch — 2026-12-12
 
 - Source work: visual cash equation using existing KPI basis; mobile story header and risk banner reflow; explicit mobile settings; glowing orbital Panda with edge-snap drag and reset; Executive Slate surface and ambient density settings; ambient canvas respects master motion; bootstrap no longer waits for companion handoff.
-- Verification pending: CI, live mobile/desktop smoke tests, narrow screens, privacy masking, theme contrast, drag with overlays, and performance measurement. Do not mark Phase 1 or Phase 2 complete from this batch.
+- Verified in source: main script and regression-test syntax compilation; isolated cash bridge checks for debt, surplus labels and privacy masking. Regression assertions added to the existing mobile test suite. Full CI and live mobile/desktop smoke tests (narrow screens, theme contrast, drag with overlays, performance) remain pending. Do not mark Phase 1 or Phase 2 complete from this batch.
 - Next: instrument API/read/compute/payload timings before changing full history hydration; reconcile metric semantics; design read-only FINORA Intelligence using validated chart specs and shared evidence. Preserve existing Sankey and calendars. Phase 0 acceptance stays open.

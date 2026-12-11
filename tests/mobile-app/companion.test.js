@@ -1060,6 +1060,28 @@ function runFullScriptScenario(opts) {
   assert.ok(uiChecks.freshnessText.startsWith('Last sync 14:09 IST'), 'Top bar freshness must be labeled Last sync HH:MM IST');
   assert.ok(uiChecks.homeHtml.includes('id="storyLiveClockTime"') && uiChecks.homeHtml.includes('static-mint-dot'), 'Story banner must show live clock with static mint dot');
   assert.ok(uiChecks.homeHtml.includes('prov-strip-card') && uiChecks.homeHtml.includes('5 classifications'), 'Story Transparency must be collapsible');
+  assert.ok(uiChecks.homeHtml.includes('finora-story-equation'), 'Overview must render the deterministic cash bridge');
+  const livingChecks = vm.runInContext(
+    '(() => {' +
+    'const k = {eligibleIncome:100000,netConsumption:30000,debtService:10000,eligibleInvestments:20000,operatingSurplus:40000};' +
+    'const savedMask = state.masked; state.masked=false;' +
+    'const normal = buildCashBridgeHtml(k,false); const hidden = buildCashBridgeHtml(k,true);' +
+    'state.masked=true; const masked = buildCashBridgeHtml(k,false); state.masked=savedMask;' +
+    'const previousDensity=getAmbientDensity(); setAmbientDensity("balanced"); const density=getAmbientDensity();' +
+    'setAmbientDensity("invalid"); const afterInvalid=getAmbientDensity(); setAmbientDensity(previousDensity);' +
+    'const previousSurface=state.surfaceTheme; const slate=applySurfaceTheme("slate"); applySurfaceTheme(previousSurface);' +
+    'return {normal,hidden,masked,density,afterInvalid,slate}; })()', sandbox);
+  assert.ok(livingChecks.normal.includes('has-debt') && livingChecks.normal.includes('Debt service'), 'Debt must have a separate visual deduction when present');
+  assert.ok(livingChecks.normal.includes('40,000') && livingChecks.normal.includes('not bank balance'), 'Period cash flow must be labeled separately from account balance');
+  assert.ok(livingChecks.hidden.includes('Private') && !livingChecks.hidden.includes('1,00,000') && !livingChecks.hidden.includes('40,000'), 'Income privacy must hide income and derived surplus');
+  assert.ok(!livingChecks.masked.includes('1,00,000') && !livingChecks.masked.includes('40,000') && livingChecks.masked.includes('••••'), 'Mask must cover new visual cash amounts');
+  assert.strictEqual(livingChecks.density, 'balanced');
+  assert.strictEqual(livingChecks.afterInvalid, 'balanced');
+  assert.strictEqual(livingChecks.slate, 'slate');
+  assert.ok(rawHtmlForLivingChecks().includes('id="btnSettingsMobile"'), 'Mobile settings must be discoverable');
+  assert.ok(rawHtmlForLivingChecks().includes('finora-orbit-track'), 'Orb must contain the orbital layer');
+  function rawHtmlForLivingChecks() { return read('src/mobile-app/Index.html'); }
+
   assert.ok(uiChecks.trustHtml.includes('Gemini Daily Verifier') && uiChecks.trustHtml.includes('aqPurpose_AQ-1') && uiChecks.trustHtml.includes('revPurpose_TXN-99'), 'Trust Centre must render Gemini Verifier, AI Action Queue Purpose field & pending review Purpose input');
   assert.strictEqual(uiChecks.overlayOpenHasCls, true, 'Opening command palette must set body.has-open-overlay');
   assert.strictEqual(uiChecks.overlayClosedHasCls, false, 'Closing command palette must clear body.has-open-overlay');
