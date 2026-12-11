@@ -1138,6 +1138,21 @@ function runFullScriptScenario(opts) {
   assert.ok(uiChecks.badgeSms.includes('SMS Checked'));
   assert.ok(uiChecks.badgePend.includes('Pending Email'));
   assert.ok(uiChecks.freshnessText.startsWith('Last sync 14:09 IST'), 'Top bar freshness must be labeled Last sync HH:MM IST');
+  const compactCases=[
+    ['Data OK','Last sync 01:46 IST','Data OK','ok'],
+    ['Data OK','Cached · Syncing…','Syncing','sync'],
+    ['Data OK','History incomplete · Refresh','Retry','warn'],
+    ['3 to Fix','Syncing history…','3 fix · Sync','warn'],
+    ['2 Unmapped','Last sync 01:46 IST','2 map','warn'],
+    ['3 to Fix','History incomplete · Refresh','3 fix · Retry','warn']
+  ];
+  for(const [health,freshness,label,tone] of compactCases){
+    const result=vm.runInContext('getCompactDataStatus('+JSON.stringify(health)+','+JSON.stringify(freshness)+')',sandbox);
+    assert.strictEqual(result.text,label);
+    assert.strictEqual(result.tone,tone);
+  }
+  assert.ok(uiChecks.trustHtml.includes('dataHealthSyncDetail'), 'Mobile freshness details must remain accessible in Data Health');
+
   assert.ok(uiChecks.homeHtml.includes('id="storyLiveClockTime"') && uiChecks.homeHtml.includes('static-mint-dot'), 'Story banner must show live clock with static mint dot');
   assert.ok(uiChecks.homeHtml.includes('prov-strip-card') && uiChecks.homeHtml.includes('5 classifications'), 'Story Transparency must be collapsible');
   assert.ok(uiChecks.homeHtml.includes('finora-story-equation'), 'Overview must render the deterministic cash bridge');
