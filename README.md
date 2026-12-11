@@ -20,6 +20,8 @@
 
 ---
 
+**Project resources:** [Live project TODO & handover](TODO.md) · [Demo Transaction Log — Google Sheets](https://docs.google.com/spreadsheets/d/1hqta4MgdaTUduJVlqZs2WXzzZZw6JvsYiFGTBceKO0g/edit?usp=sharing) · [Reference workbook guide](files/README.md)
+
 ## Act I: The Story Inside Your Ledger
 
 A salary lands on the first of the month.  

@@ -1,0 +1,116 @@
+# FINORA — Living TODO & Project Handover
+
+**Product:** FINORA — See Beyond Your Money.  
+**Last verified:** 2026-12-11 (IST)  
+**Current focus:** Phase 1 — audit the existing web application; ingestion feature freeze is in effect.  
+**Release contract:** engine, parser and schema remain v1.0.0.
+
+This is the single active cross-phase checklist. Read it at the beginning of each development session, update it in the same commit as completed work, and record test evidence and blockers. Keep detailed specifications in their existing docs; do not duplicate them here. Checked items mean verified source work, not an unobserved live deployment. Keep completed milestones concise; archive this file only when the owner decides the project no longer needs it.
+
+## Resume here
+
+1. Read this file and inspect current main, recent diffs and test status.
+2. Confirm the Phase 0 deployment gates below. Phase 1 read-only audit may proceed while the owner completes these gates; no production cutover is implied.
+3. Start Phase 1 with architecture and data-flow inventory, not a rewrite. Propose the smallest high-impact changes based on evidence.
+4. Work in bounded batches. Verify each code change before check-in; report exact files, commit, tests, remaining limits and any owner action. Update this checklist with the actual outcome.
+
+## Non-negotiable architecture and product invariants
+
+- Two separate Google Apps Script projects: transaction ingestion and FINORA web app. One private Google Sheets datastore. Separate script locks do not coordinate cross-project writes.
+- Preserve existing iOS Shortcut SMS/email capture, 12-field payload (legacy 10 accepted), API keys/status/nextAction compatibility, signed amounts, Asia/Kolkata dates and honest timestamp precision.
+- Preserve Transaction Log A:AC, optional AD:AM and workbook-owned AN:AQ; Source Log A:V; Change Log A:J; Rules A:M + optional N:W; Config A:I + optional J; Categories A:B + metadata; Rejected & Archive Log. Preserve formulas and other reporting tables.
+- One canonical row per proven financial event, supporting alerts linked in Source Log; uncertain real events stay reviewable, never silently discarded. Preserve raw evidence and audited human decisions; do not count rejected records or double-count card settlements and self-transfers.
+- Use deterministic Rules/Config and verified evidence. Gemini assists audits/configuration and prepares corrections; no uncontrolled canonical financial writes, fabricated facts or blind AI approvals.
+- No new schema, triggers, dependencies, database, or bulk historical corrections without a demonstrated need and explicit approval. Keep real financial data, secrets and deployment URLs out of the public repository.
+- Preserve FINORA's meaningful financial story (Outcome, Drivers, Position, Future, Action, Proof), Security/Growth/Living/Giving, Sankey/Money Flow Journey, Daily Spending Calendar and Rhythm, Financial Weather Calendar, Trust/Integrity views. Mobile-first and responsive laptop layout. Motion is optional and subtle; charts must remain readable. Professional design over decorative characters or novelty.
+
+## Phase 0 — Reliable ingestion
+
+**Status:** source finalized and feature-frozen; live acceptance remains owner-controlled.
+
+### Completed in repository
+
+- [x] Mandatory private token for external financial API requests; reject unauthorized requests before workbook access.
+- [x] Cross-channel matching, reference precedence, wrapped alerts, numeric card suffix and refund mapping, single-candidate protection.
+- [x] Date-only same-channel repeats retained for review unless strong event identity exists; envelope replay and receipt/capture time distinction.
+- [x] Parser validation, DATE_ONLY midnight compatibility, IST timestamp precision and Source Log parse-failure retention.
+- [x] Reverse-order payment sign protection via conflict review; prevent approved-state regression on replay/secondary alert.
+- [x] Authenticated write diagnostics under lock; recovery metadata and reconciliation backfill; active/archive ID sequence safeguards.
+- [x] Engine analytics/default search excludes rejected rows; dense-sheet allocation optimization.
+- [x] Final regression suite (78 tests), updated Apps Script preflight, passing GitHub Actions.
+- [x] Physical schema comparison against the previously inspected dummy XLSX snapshot; replaced repository binary with reference link.
+
+### Release evidence
+
+- Runtime and tests: [434083b](https://github.com/asish312/FINORA-Living-World/commit/434083bb1d3a23fb8e066eb3c5eb40ad262880ec).
+- [GitHub Actions — successful](https://github.com/asish312/FINORA-Living-World/actions/runs/48834024175), 78 automated mocked tests. These do not prove real Sheets behavior.
+- Reference cleanup: [69830cf](https://github.com/asish312/FINORA-Living-World/commit/69830cf55b1e9bb389953f73aa2cda482b0ead9f).
+- Latest live Google Sheet was not directly inspected; previous snapshot header alignment is verified. Owner reported Config updates and workbook audit; no independent live write verification.
+
+### Owner acceptance gates — still open unless confirmed
+
+- [ ] Back up deployed Apps Script version and private workbook.
+- [ ] Install matching latest `TransactionEngine.gs` and `PreflightTests.gs` in ingestion project.
+- [ ] Verify execute-as-owner / Anyone for ingestion with private WEB_APP_SECRET; JSON token on all protected requests. Keep actual secrets private; retain automatic PFIS_TXN_SEQ_* counters. Web app remains owner-only.
+- [ ] Run `PFIS_VALIDATE()` against configured workbook and verify correct headers/timezone.
+- [ ] Run `PFIS_RUN_ALL_PREFLIGHT_TESTS()` in isolated staging, confirm no failures or skipped required cases.
+- [ ] Verify authorized SMS and email capture, replay, paired sources, distinct repeats, locked-phone review behavior and existing update path; missing/wrong token denied.
+- [ ] Deploy verified version to production; record date, commit and smoke-test outcome here without credentials.
+
+### Residual integrity risks (not completed)
+
+- [ ] Literal-text formula interpretation in raw evidence and other untrusted spreadsheet writes: reproduce and test safely before a targeted fix.
+- [ ] Permissive schema warnings for unrecognized/renamed headers: assess strictness with real contract and legacy compatibility.
+- [ ] Rule tie signatures omit some outcome-affecting fields (purpose/calendar/budget behavior): confirm conflict cases before changing logic.
+- [ ] Cross-project write coordination and rejected-row filtering in web app: address in Phase 1 audit.
+- Historical parser recovery, automatic internal-transfer pairing, full module split and additional performance work are deferred unless evidence warrants. See [detailed ingestion backlog](docs/operations/transaction-engine-modernization.md); it contains historical findings and is not the active phase tracker.
+
+## Phase 1 — Practical web app modernization (NEXT)
+
+**Goal:** make the existing web app reliable, responsive, secure, maintainable and ready for future agentic operations, without losing the existing experience.
+
+- [ ] Audit actual `src/mobile-app/code.gs`, `MobileDataService.gs`, `AIAdvisor.gs`, `Index.html` and mobile tests. Map frontend navigation, API boundaries, data access, caches, configuration, AI and all write paths.
+- [ ] Baseline current tests and performance; identify demonstrable correctness, security, latency and maintenance issues. Record prioritized findings before runtime changes.
+- [ ] Verify accounting parity with ingestion: active/rejected rows, transfers, card payments, investment versus consumption, signed amounts, income/budget months, precision, reconciliation and totals.
+- [ ] Inspect write ownership and concurrency. Prefer audited canonical mutation paths; do not assume separate project locks protect the same ledger. Preserve existing workflows while planning safe coordination.
+- [ ] Verify Google owner/session authorization, server-side operation permissions, privacy masking, AI key handling and evidence exposure.
+- [ ] Reduce unnecessary spreadsheet reads and duplicate computation; improve initial load and lazy section loading where measured; keep caches fresh after writes and preserve data health visibility.
+- [ ] Improve practical reviews, classification and transaction workflows; retain human approval for financial changes.
+- [ ] Preserve mobile-first story, Sankey, daily and weather calendars, existing charts, themes and desktop responsiveness. Fix clutter and meaningful usability issues only; keep motion/companion optional.
+- [ ] Make APIs and configuration clear enough for later agents; no premature autonomous actions or large rewrite.
+- [ ] Run mobile regression suite, syntax checks and synthetic Apps Script verification; check ingestion regression compatibility; record rollout/rollback instructions and owner acceptance.
+
+**First deliverable:** short evidence-based architecture audit with a prioritized minimal-change plan. No implementation of Phase 1 has been confirmed yet.
+
+## Phase 2 — Financial intelligence (planned)
+
+- [ ] Define verified facts versus calculated metrics, forecasts, assumptions and AI interpretation.
+- [ ] Improve evidence-grounded insights about outcomes, drivers, financial position, commitments and next actions; cite ledger records and expose uncertainty.
+- [ ] Reduce repeated manual investigation and classification through reusable approved rules and prioritized review queues.
+- [ ] Validate calculations and recommendations against deterministic financial logic; preserve user control and meaningful visual explanations.
+- [ ] Test usefulness, correctness and trust before expanding AI capabilities.
+
+## Phase 3 — Agentic FINORA (planned)
+
+- [ ] Define bounded agent-readable operations and permissions based on actual user workflows.
+- [ ] Enable context-aware investigation, recommendations and prepared actions with explicit approval for canonical changes.
+- [ ] Ensure auditable evidence, idempotency, least privilege, safe retries and rollback/recovery; no autonomous payments or unsupported ledger mutations.
+- [ ] Introduce proactive assistance only where it reduces real effort. No new recurring triggers or external services by default.
+- [ ] Validate the end-to-end user experience and maintenance cost before enabling more automation.
+
+## Reference resources
+
+- [Demo Transaction Log — Google Sheets](https://docs.google.com/spreadsheets/d/1hqta4MgdaTUduJVlqZs2WXzzZZw6JvsYiFGTBceKO0g/edit?usp=sharing) — synthetic reference only, not a runtime or CI dependency; online version not independently verified.
+- [Reference workbook guide](files/README.md)
+- [Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) · [Business rules](docs/business-rules.md)
+- [Accounting model](docs/finance/accounting-model.md) · [FINORA philosophy](docs/finora-philosophy.md) · [Mobile experience](docs/mobile-experience.md)
+- [Gemini workbook guide](docs/operations/gemini-workbook-guide.md) · [Ingestion backlog](docs/operations/transaction-engine-modernization.md)
+
+## Session log
+
+| Date (IST) | Milestone | Verification / next action |
+|---|---|---|
+| 2026-12-11 | Ingestion feature freeze | 434083b; 78 tests passed in CI; owner live acceptance pending |
+| 2026-12-11 | Reference workbook moved to URL | 69830cf; runtime/test blobs unchanged |
+| 2026-12-11 | Living TODO and handover established | Next: Phase 1 architecture audit; retain ingestion acceptance gate |
+

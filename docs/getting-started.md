@@ -2,6 +2,10 @@
 
 FINORA captures bank SMS/email notifications, extracts transaction facts, reconciles repeat notifications, maintains one canonical ledger event, preserves original evidence and provides financial intelligence through a mobile web application and Google Sheets.
 
+## Project continuity
+
+Read the root [TODO.md](../TODO.md) before starting a new development session. Use the [reference workbook guide](../files/README.md) to inspect the synthetic Google Sheet. Do not use the public sample as a production datastore.
+
 ## Read in this order
 
 1. [FINORA Philosophy](finora-philosophy.md)

@@ -1,6 +1,6 @@
 # FINORA — Transaction Engine Modernization (Phase 1)
 
-Status: implementation backlog. Release, schema and parser identifiers stay v1.0.0.
+Status: historical implementation backlog and deferred engineering reference. The current execution status and remaining acceptance gates are maintained in [TODO.md](../../TODO.md). Release, schema and parser identifiers stay v1.0.0. Older findings below describe the state at the time of discovery and are superseded where the consolidated release or TODO records a fix.
 Scope: ingestion Apps Script only. Web app modernization follows successful ingestion acceptance. Keep the existing iOS Shortcut actions, 12-field format (legacy 10 accepted), request and response keys, nextAction values, timestamp precision, accounting and review semantics. A credential configuration change is unavoidable only if the current client sends none. No workbook schema change is required for this phase; Gemini may inspect and repair data separately, never replace the deterministic engine.
 
 ## Prioritized checklist
@@ -62,7 +62,7 @@ Scope: ingestion Apps Script only. Web app modernization follows successful inge
 
 - TransactionEngine.gs is about 6.3k lines, with existing deterministic replay and recovery, request caches, fixed schema, locks and performance instrumentation.
 - pfisAuthorize requires WEB_APP_SECRET for external financial requests; the old PFIS_ALLOW_UNAUTHENTICATED bypass has been removed at source level, with non-string credentials rejected. Prior router catch sent authorization failures through pfisLogUnhandledRequestError; the first patch isolated that path. Production configuration and deployment remain owner-controlled.
-- pfisLogUnhandledRequestError can append raw evidence and Change Log records; router releases the write lock before outer catch. Authorized diagnostics still need P1 locking and redaction.
+- Historical finding (locking fixed in consolidated release): pfisLogUnhandledRequestError could append raw evidence and Change Log records after the write lock was released. The router now holds the write lock through authorized write diagnostics and flushes before release. Diagnostic redaction remains a separate concern.
 - pfisGetSourceCache reads entire Source Log; pfisFindSourceByHash scans cached rows; pfisReadTransactions loads whole ledger. Repeated full-column ID lookups, sequence scans and full values+formulas row allocation are concrete optimization candidates, not measured performance defects.
 - Google Sheets setValues interprets leading '=' as formulas; inspect all text writes and preserve literal evidence.
 - Existing PreflightTests.gs is substantial and uses a synthetic workbook; do not discard it. Runtime trigger/deployment configuration and private workbook are not visible in the repository.
