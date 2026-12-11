@@ -441,7 +441,7 @@ function PFIS_MOBILE_INVESTIGATE_LEDGER(request) {
     if(!scope) return buildResponse_(false,400,null,reqId,warnings,'Provide a valid period, view mode, account code and evidence limit (1–50).');
     const privacy=getMobilePrivacySettings_();
     const ss=openPfisSpreadsheet_();
-    const transactions=readTransactions_(ss,warnings);
+    const transactions=readTransactions_(ss,warnings,true);
     const observedAt=Utilities.formatDate(new Date(),PFIS_TIMEZONE,"yyyy-MM-dd'T'HH:mm:ssXXX");
     const data=buildIntelligenceEvidence_(transactions,scope,privacy,observedAt,Utilities.getUuid(),warnings);
     return buildResponse_(true,200,data,reqId,[],null);
@@ -5892,16 +5892,20 @@ function loadWorkbookContext_(ss, warnings, includeSources, includeExtended, fas
 /**
  * Reads Transaction Log (41 columns A1:AO1 + optional AP: DateTime Precision, AQ: Currency).
  */
-function readTransactions_(ss, warnings) {
+function readTransactions_(ss, warnings, strictEvidence) {
   const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
   if (!sheet) {
     throw new Error('Required sheet "' + PFIS_SHEET_NAMES.transactions + '" was not found.');
   }
   const values = sheet.getDataRange().getValues();
-  if (values.length < 2) return [];
-
+  if (!values.length) { if(strictEvidence) warnings.push('Missing ledger headers'); return []; }
   const colCount = values[0].length;
   const idx = buildHeaderIndex_(values[0]);
+  if(strictEvidence) {
+    const required=[['transaction id','txn id','id'],['datetime','date time','timestamp','date'],['amount','txn amount'],['type','txn type','transaction type'],['category'],['review status'],['validation flag'],['account','account code'],['budget month'],['income month']];
+    if(required.some(aliases=>findCol_(idx,aliases,-1,colCount)===-1)) {warnings.push('Required intelligence ledger headers missing');return [];}
+  }
+  if (values.length < 2) return [];
 
   const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
   const cDate = findCol_(idx, ['datetime', 'date time', 'timestamp', 'date'], 1, colCount);
@@ -5940,6 +5944,7 @@ function readTransactions_(ss, warnings) {
   const cVerifiedByGemini = findCol_(idx, ['verified by gemini'], -1, colCount);
 
   const rows = [];
+  const strictIds=new Set();
   for (let r = 1; r < values.length; r++) {
     const row = values[r];
     if (row.every(cell => cell === '' || cell === null)) continue;
@@ -5973,6 +5978,13 @@ function readTransactions_(ss, warnings) {
       valFlagUpper === 'DUPLICATE_CANDIDATE' || valFlagUpper === 'PROVISIONAL' ||
       valFlagUpper === 'SOURCE_CONFLICT' || valFlagUpper === 'REJECTED';
 
+    if(strictEvidence) {
+      const id=String(row[cId]||'').trim(),rawAmount=row[cAmt];
+      const numeric=typeof rawAmount==='number'?Number.isFinite(rawAmount):typeof rawAmount==='string'&&/^[+-]?(?:\d+|\d{1,3}(?:,\d{2})*,\d{3})(?:\.\d+)?$/.test(rawAmount.trim());
+      const validDate=/^\d{4}-\d{2}-\d{2}$/.test(dateStr)&&!isNaN(Date.parse(dateStr+'T00:00:00Z'))&&new Date(dateStr+'T00:00:00Z').toISOString().slice(0,10)===dateStr;
+      if(!id||strictIds.has(id)||!numeric||!validDate||!rawType) warnings.push('Malformed or ambiguous ledger row');
+      strictIds.add(id);
+    }
     rows.push({
       rowNum: r + 1,
       transactionId: String(cId !== -1 ? row[cId] : ('ROW-' + (r + 1))).trim(),
