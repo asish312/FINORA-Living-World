@@ -1098,7 +1098,10 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(livingChecks.slate, 'slate');
   assert.ok(rawHtmlForLivingChecks().includes('id="btnSettingsMobile"'), 'Mobile settings must be discoverable');
   assert.ok(rawHtmlForLivingChecks().includes('panda-presence-face'), 'Companion must contain quiet presence layer');
-  assert.strictEqual((rawHtmlForLivingChecks().match(/class="presence-particle"/g)||[]).length,6,'Guardian must have a bounded particle field');
+  assert.strictEqual((rawHtmlForLivingChecks().match(/class="presence-particle"/g)||[]).length,9,'Guardian must have exactly nine depth-layered particles');
+  assert.ok(rawHtmlForLivingChecks().includes('[data-companion-intensity="subtle"] #btnCopilot .presence-particle:nth-child(n+4)'),'Subtle limits motes to three');
+  assert.ok(rawHtmlForLivingChecks().includes('[data-companion-intensity="balanced"] #btnCopilot .presence-particle:nth-child(n+7)'),'Balanced limits motes to six');
+  assert.ok(rawHtmlForLivingChecks().includes('body.finora-page-hidden #btnCopilot .panda-presence-field'),'Hidden pages suppress motes');
   assert.ok(rawHtmlForLivingChecks().includes('@keyframes presenceGather'),'Real processing state must gather particles');
   assert.strictEqual(vm.runInContext('getPandaPresence({forecast:{shortfallRisk:true}}).kind',sandbox),'risk');
   assert.strictEqual(vm.runInContext('getPandaPresence({dataIntegrity:{urgentActionableCount:1}}).kind',sandbox),'review');
