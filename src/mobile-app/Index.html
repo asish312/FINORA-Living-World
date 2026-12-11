@@ -4510,6 +4510,31 @@
       #btnCopilot .panda-presence-field { display:none!important; }
       #btnCopilot #auroraOrbFallback,#btnCopilot .panda-presence-face,#btnCopilot .panda-presence-eye,#btnCopilot .aurora-orb-glow { animation:none!important;transition:none!important; }
     }
+    /* Unified assistant: fixed header/composer and independent scrolling. */
+    #finoraFloatingLabel,#btnCopilot .kbd-hint { display:none; }
+    #btnCopilot { gap:0;padding:0 8px;min-width:48px;min-height:48px;justify-content:center; }
+    #sheetBackdrop { overscroll-behavior:contain; }
+    #sheetBackdrop .sheet,#sheetBackdrop .sheet-body-scroll { min-height:0; }
+    #sheetBackdrop .sheet-body-scroll { overscroll-behavior:contain; }
+    #sheetBackdrop .sheet.is-finora-ai { height:min(86vh,740px);height:min(86dvh,740px);max-height:90dvh; }
+    #sheetBackdrop .is-finora-ai .ai-modern-scroll { flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y; }
+    #sheetBackdrop .is-finora-ai .ai-modern-scroll > * { flex-shrink:0; }
+    #askChatThread[hidden] { display:none!important; }
+    .ai-modern-header,.ai-modern-actions { flex-wrap:wrap; }
+    .ai-modern-actions,.ai-dock-composer input { min-width:0; }
+    .ai-start-summary { width:100%;text-align:left;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-elev); }
+    .ai-start-summary strong { display:block;margin-bottom:4px; }
+    .ai-modern-actions button:focus-visible,.ai-dock-meta button:focus-visible { outline:2px solid var(--accent);outline-offset:2px; }
+    @media(max-width:767px) {
+      #sheetBackdrop .sheet.is-finora-ai { height:96vh;height:96dvh;max-height:96dvh;border-radius:16px 16px 0 0; }
+      .ai-modern-header { gap:8px;padding:10px 12px; }
+      .ai-modern-brand { flex:1 1 100%; }
+      .ai-modern-actions { width:100%;justify-content:flex-start; }
+      .ai-modern-actions .ai-close-circle { margin-left:auto; }
+      .ai-modern-actions .ai-hdr-pill { min-height:36px;height:auto;white-space:normal; }
+      .ai-dock-composer input { font-size:16px; }
+      .ai-dock-send { width:44px;height:44px; }
+    }
     .finora-story-equation { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%; }
     .finora-story-equation.has-debt { grid-template-columns:repeat(5,minmax(0,1fr)); }
     .finora-story-node { display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;text-align:left;padding:9px;border-radius:10px;border:1px solid var(--border);background:var(--surface-elev);color:var(--text);cursor:pointer; }
@@ -4726,7 +4751,7 @@
     </div>
   </div>
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
-  <div class="sheet-backdrop" id="sheetBackdrop" role="dialog" aria-modal="true">
+  <div class="sheet-backdrop" id="sheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <div class="sheet">
       <div class="sheet-head">
         <strong id="sheetTitle" style="font-size:13.5px;">Details</strong>
@@ -5062,12 +5087,25 @@
       }
     }
 
+    let overlayScrollLock = null;
     function syncOverlayBodyClass() {
       if (!document || !document.body || !document.body.classList) return;
       const sheetOpen = Boolean(document.getElementById('sheetBackdrop') && document.getElementById('sheetBackdrop').classList.contains('open'));
       const fsOpen = Boolean(document.getElementById('fsChartModal') && document.getElementById('fsChartModal').classList.contains('open'));
       const cmdOpen = Boolean(document.getElementById('cmdPaletteBackdrop') && document.getElementById('cmdPaletteBackdrop').classList.contains('open'));
-      document.body.classList.toggle('has-open-overlay', sheetOpen || fsOpen || cmdOpen);
+      const open=sheetOpen || fsOpen || cmdOpen;
+      document.body.classList.toggle('has-open-overlay',open);
+      const body=document.body, root=document.documentElement;
+      if (!body.style || !root || !root.style) return;
+      if (open && !overlayScrollLock) {
+        overlayScrollLock={y:window.scrollY||0,position:body.style.position,top:body.style.top,width:body.style.width,overflow:root.style.overflow};
+        root.style.overflow='hidden';
+        body.style.position='fixed';body.style.top=-overlayScrollLock.y+'px';body.style.width='100%';
+      } else if (!open && overlayScrollLock) {
+        const saved=overlayScrollLock;overlayScrollLock=null;
+        body.style.position=saved.position;body.style.top=saved.top;body.style.width=saved.width;root.style.overflow=saved.overflow;
+        if (typeof window.scrollTo==='function') window.scrollTo(0,saved.y);
+      }
     }
 
     function getAmbientDensity() {
@@ -15045,6 +15083,14 @@
       }
       const sheetHeadEl = document.querySelector('#sheetBackdrop .sheet-head');
       if (sheetHeadEl) {
+        let assistantBack=document.getElementById('btnAssistantReturn');
+        if(state.assistantReturn && !o.isFinoraAi) {
+          if(!assistantBack) {
+            assistantBack=document.createElement('button');assistantBack.id='btnAssistantReturn';assistantBack.type='button';assistantBack.className='nav-back-btn';assistantBack.textContent='← Conversation';assistantBack.onclick=returnToAssistant;
+            sheetHeadEl.insertBefore(assistantBack,sheetHeadEl.firstChild);
+          }
+          assistantBack.style.display='inline-flex';
+        } else if(assistantBack) assistantBack.style.display='none';
         let backBtn = document.getElementById('btnSheetNavBack');
         const showSheetBack = Boolean(state.activeDrawerContext && state.navIndex > 0);
         if (showSheetBack) {
@@ -15086,6 +15132,7 @@
     function closeSheet(silent) {
       cancelAskAutoType();
       const wasAi = state.activeSheetKind === 'ask';
+      state.assistantReturn=false;
       state.activeSheetKind = '';
       state.activeDrawerContext = null;
       const sheetEl = document.querySelector('#sheetBackdrop .sheet');
@@ -16565,7 +16612,49 @@
       if (el) el.classList.toggle('is-hidden', state.askPromptsHidden);
     }
 
+    function showAssistantHome() {
+      state.askPromptsHidden=false;
+      const wrap=document.getElementById('askPromptsWrap'), thread=document.getElementById('askChatThread');
+      if(wrap) wrap.classList.remove('is-hidden');
+      if(thread) thread.hidden=true;
+      const scroller=document.getElementById('askScrollArea');
+      if(scroller) scroller.scrollTop=0;
+    }
+    function showAssistantConversation() {
+      if (!state.askThread.length) { showAssistantHome(); return; }
+      state.askPromptsHidden=true;
+      const wrap=document.getElementById('askPromptsWrap'), thread=document.getElementById('askChatThread');
+      if(wrap) wrap.classList.add('is-hidden');
+      if(thread) thread.hidden=false;
+      const scroller=document.getElementById('askScrollArea');
+      if(scroller) scroller.scrollTop=scroller.scrollHeight;
+    }
+    function assistantScopeKey() {
+      return [state.period,state.viewMode,state.filterAccount||''].join('|');
+    }
+    function openAssistantSubsheet(kind,id,ev) {
+      state.assistantReturn=true;
+      if(kind==='context') openAiContextSheet();
+      else if(kind==='philosophy') openPhilosophyPrioritiesSheet();
+      else if(kind==='evidence') openTxnWhySheet(id,ev);
+    }
+    function returnToAssistant() {
+      state.assistantReturn=false;
+      state.askPromptsHidden=state.askThread.length>0;
+      openAskPfisSheet(true);
+    }
+    function assistantStartSummary() {
+      if(!state.bootstrap) return 'Your ledger is still loading. Ask a question after sync completes.';
+      const presence=getPandaPresence(state.bootstrap);
+      if(presence.kind==='risk') return 'Your cash forecast needs attention. Explore upcoming commitments and what drives the projected buffer.';
+      if(presence.kind==='review') return 'Some items need review. Inspect the evidence before relying on affected conclusions.';
+      return 'Explore the selected period, trace numbers to the ledger, or compare possible decisions. No automatic changes.';
+    }
     function resetAskThread() {
+      state.askRequestSeq=(state.askRequestSeq||0)+1;
+      state.askBusy=false;
+      setFinoraOrbState('idle','Ready');
+      state.assistantReturn=false;
       cancelAskAutoType();
       state.askThread = [];
       state.activeChartContext = null;
@@ -16602,9 +16691,10 @@
         state.orbReturnFocusEl = document.activeElement || document.getElementById('btnCopilot');
       }
       clearFinoraAiInsightPulse();
+      state.assistantReturn=false;
       state.activeSheetKind = 'ask';
       if (!preserveThread) {
-        state.askPromptsHidden = state.askThread.length > 0;
+        state.askPromptsHidden = false;
       }
       const ctxPrompts = getContextualAskPrompts();
       const cardsHtml = buildModernPromptCardsHtml(ctxPrompts);
@@ -16618,21 +16708,21 @@
 
       const composerFooterHtml = `
         <form id="askPfisForm" class="ai-dock-composer">
-          <input type="text" id="askPfisInput" aria-label="Ask Panda" placeholder="${state.activeChartContext ? ('Ask Panda about ' + escAttr(state.activeChartContext.chartTitle) + '...') : ('Ask Panda about ' + escAttr(tabLabel) + ', cash flow, or decisions...')}" value="" autocomplete="off" required>
+          <input type="text" id="askPfisInput" aria-label="Ask FINORA" placeholder="${state.activeChartContext ? ('Ask about ' + escAttr(state.activeChartContext.chartTitle) + '...') : ('Ask about ' + escAttr(tabLabel) + ', cash flow, or decisions...')}" value="" autocomplete="off" required>
           <button type="submit" class="ai-dock-send" id="btnAskSubmit" aria-label="Send message">↑</button>
         </form>
         <div class="ai-dock-meta">
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-            <button type="button" class="ai-hdr-pill" style="height:24px;padding:0 8px;font-size:10px;" onclick="toggleAskPrompts()">✦ Prompts</button>
+            <button type="button" class="ai-hdr-pill" style="height:24px;padding:0 8px;font-size:10px;" onclick="showAssistantHome()">✦ Explore</button>
             ${companionOn ? '<button type="button" class="ai-hdr-pill" style="height:24px;padding:0 8px;font-size:10px;" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat(\'discover\')">🔍 Discover</button><button type="button" class="ai-hdr-pill" style="height:24px;padding:0 8px;font-size:10px;" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat(\'teach_me\')">💡 Teach Me</button>' : ''}
             <button type="button" class="ai-hdr-pill" style="height:24px;padding:0 8px;font-size:10px;" onclick="closeSheet(); openCommandPalette();">⌘K</button>
           </div>
-          <span>Read-only ledger analysis · Verified ${esc(state.period)}</span>
+          <span>Ledger-based analysis · ${esc(state.period)}</span>
         </div>
       `;
 
       openSheet(
-        'Panda',
+        'FINORA Assistant',
         `
           <div class="ai-modern-header">
             <div class="ai-modern-brand">
@@ -16641,7 +16731,7 @@
                 : renderAuroraOrbHtml('', state.orbState, 'orbGradHero')}
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <strong style="font-family:var(--font-display);font-size:14.5px;letter-spacing:0.03em;">Panda</strong>
+                  <strong style="font-family:var(--font-display);font-size:14.5px;letter-spacing:0.03em;">FINORA Assistant</strong>
                   <span class="badge teal" style="font-size:9.5px;"><span class="live-pulse-dot"></span> ${esc(tabLabel)} · ${esc(state.period)}</span>
                   ${companionOn ? `<button type="button" class="ai-hdr-pill is-glow" id="askPandaMoodCycleBtn" style="height:22px;padding:0 8px;font-size:9.5px;" onclick="window.FINORA_COMPANION_CTRL.cyclePersonality()" title="Switch Panda personality mood">${esc(({'calm':'Calm','curious':'Curious','playful':'Playful','sleepy':'Sleepy'}[({warm_calm:'calm',concise_direct:'calm',playful_curious:'playful'}[window.FINORA_COMPANION_CTRL.getPrefs().tone]||window.FINORA_COMPANION_CTRL.getPrefs().tone)||'calm']||'Calm'))}</button>` : ''}
                 </div>
@@ -16651,11 +16741,12 @@
               </div>
             </div>
             <div class="ai-modern-actions">
-              ${companionOn ? '<button type="button" class="ai-hdr-pill is-glow" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat(\'discover\')">✨ Surprise Me</button>' : ''}
-              <button type="button" class="ai-hdr-pill hide-xs" onclick="openPhilosophyPrioritiesSheet()">Priorities</button>
-              <button type="button" class="ai-hdr-pill hide-xs" onclick="openAiContextSheet()">Memory</button>
+              <button type="button" class="ai-hdr-pill" onclick="showAssistantHome()">Home</button>
+              <button type="button" class="ai-hdr-pill" onclick="showAssistantConversation()">Conversation</button>
+              <button type="button" class="ai-hdr-pill" onclick="openAssistantSubsheet('philosophy')">Priorities</button>
+              <button type="button" class="ai-hdr-pill" onclick="openAssistantSubsheet('context')">Memory</button>
               <button type="button" class="ai-hdr-pill" onclick="resetAskThread()">New</button>
-              <button type="button" class="ai-close-circle" onclick="closeSheet()" aria-label="Close Panda">×</button>
+              <button type="button" class="ai-close-circle" onclick="closeSheet()" aria-label="Close assistant">×</button>
             </div>
           </div>
 
@@ -16668,10 +16759,11 @@
                     ? '<div id="askAiWelcomePanda" class="panda-stage" style="width:96px;height:96px;" data-panda-mood="welcoming"></div>'
                     : renderAuroraOrbHtml('lg', state.orbState, 'orbGradWelcome')}
                   <div>
-                    <div class="ai-welcome-title">How can I help with your money today?</div>
-                    <div class="c-muted" style="font-size:11.5px;margin-top:3px;">Tailored for <strong>${esc(tabLabel)}</strong> · Pick a starter, tap Surprise Me, or ask below</div>
+                    <div class="ai-welcome-title">Understand your money. Decide what comes next.</div>
+                    <div class="c-muted" style="font-size:11.5px;margin-top:3px;">Choose a question, discover a pattern, or learn how your numbers work.</div>
                   </div>
                 ` : '<div class="c-muted" style="font-size:10px;text-transform:uppercase;letter-spacing:0.07em;align-self:flex-start;">Suggested for ' + esc(tabLabel) + '</div>'}
+                <div class="ai-start-summary"><strong>What matters in ${esc(tabLabel)}</strong><span class="c-muted">${esc(assistantStartSummary())}</span></div>
                 ${companionOn ? `
                   <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:100%;">
                     <button type="button" class="surprise-pill-btn" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat('discover')">🔍 Discover</button>
@@ -16683,7 +16775,7 @@
                 <div class="ai-prompt-grid">${cardsHtml}</div>
               </div>
             </div>
-            <div class="chat-thread" id="askChatThread" aria-live="polite"></div>
+            <div class="chat-thread" id="askChatThread" aria-live="polite" ${state.askPromptsHidden ? '' : 'hidden'}></div>
           </div>
         `,
         composerFooterHtml,
@@ -16722,12 +16814,10 @@
       if (inp) {
         inp.addEventListener('focus', () => {
           if (state.askThread.length > 0) {
-            state.askPromptsHidden = true;
-            const pw = document.getElementById('askPromptsWrap');
-            if (pw) pw.classList.add('is-hidden');
+            showAssistantConversation();
           }
         });
-        setTimeout(() => { try { inp.focus(); } catch (e) {} }, 60);
+        // Do not open the mobile keyboard until the user chooses to type.
       }
 
       document.getElementById('askPfisForm').addEventListener('submit', e => {
@@ -16737,6 +16827,8 @@
       });
 
       renderAskThread(true);
+      if(state.askPromptsHidden) showAssistantConversation(); else showAssistantHome();
+      const send=document.getElementById('btnAskSubmit'); if(send) send.disabled=Boolean(state.askBusy);
     }
 
     function retryLastAskQuestion(question) {
@@ -16761,6 +16853,7 @@
         return;
       }
       window._copilotActionsRegistry = {};
+      window._assistantLocalActions = {};
       container.innerHTML = state.askThread.map((msg, idx) => {
         if (msg.role === 'user') {
           return '<div class="ai-msg-user">' + esc(maskText(msg.text)) + '</div>';
@@ -16770,12 +16863,16 @@
         const citedIds = Array.isArray(d.citedTransactionIds) ? d.citedTransactionIds : [];
         const citedHtml = citedIds.length
           ? '<div style="margin-top:2px;"><div class="c-muted" style="font-size:9.5px;text-transform:uppercase;letter-spacing:0.05em;">Cited Ledger Transactions</div><div class="cited-id-wrap">' +
-              citedIds.map(id => '<button type="button" class="cited-id-chip" onclick="openTxnWhySheet(\'' + escJsAttr(id) + '\', event)">' + esc(id) + '</button>').join('') +
+              citedIds.map(id => '<button type="button" class="cited-id-chip" onclick="openAssistantSubsheet(\'evidence\',\'' + escJsAttr(id) + '\', event)">' + esc(id) + '</button>').join('') +
             '</div></div>'
           : '';
 
         let handoffHtml = '';
-        if (d.suggestedAction && d.suggestedAction.label) {
+        if (d.localAction && typeof d.localAction.run === 'function') {
+          const localKey='local_'+idx;
+          window._assistantLocalActions[localKey]=d.localAction;
+          handoffHtml='<div class="copilot-handoff-row"><button type="button" class="copilot-handoff-btn" onclick="executeAssistantLocalAction(\''+localKey+'\')">'+esc(d.localAction.label)+'</button></div>';
+        } else if (d.suggestedAction && d.suggestedAction.label) {
           const actKey = 'act_' + idx;
           window._copilotActionsRegistry[actKey] = d.suggestedAction;
           handoffHtml = '<div class="copilot-handoff-row">' +
@@ -16815,7 +16912,8 @@
             '</div>'
           : '';
 
-        const followUps = (idx === state.askThread.length - 1 && Array.isArray(d.followUpQuestions) && d.followUpQuestions.length)
+        const localFollow = d.localAction && idx === state.askThread.length - 1 ? '<div class="ask-chips"><button type="button" class="ask-chip" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat(\'discover\')">Another insight</button><button type="button" class="ask-chip" onclick="showAssistantHome()">Explore topics</button></div>' : '';
+        const followUps = (!d.localAction && idx === state.askThread.length - 1 && Array.isArray(d.followUpQuestions) && d.followUpQuestions.length)
           ? '<div class="ask-chips" style="margin-top:4px;">' + d.followUpQuestions.map(fq =>
               '<button type="button" class="ask-chip" onclick="submitAskPfis(\'' + escJsAttr(fq) + '\')">↳ ' + esc(maskText(fq)) + '</button>'
             ).join('') + '</div>'
@@ -16824,7 +16922,7 @@
         return `
           <div class="ai-msg-bot" style="border-color:${d.errorDetail ? 'rgba(251,113,133,0.32)' : 'rgba(155,131,255,0.22)'};">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-              <span class="panda-reply-tag"><span class="live-pulse-dot"></span> Panda</span>
+              <span class="panda-reply-tag"><span class="live-pulse-dot"></span> Insight</span>
               <span class="badge inv" style="font-size:9.5px;">${esc(d.dataBasis || 'Verified Ledger')} · ${esc(d.confidence || 'Medium')}</span>
             </div>
             ${errorNoticeHtml}
@@ -16834,8 +16932,8 @@
             ${d.recommendation ? '<div style="font-size:11.5px;color:var(--aurora-mint);border-top:1px solid var(--border);padding-top:7px;"><strong>Next Step:</strong> ' + esc(maskText(d.recommendation)) + '</div>' : ''}
             ${editsHtml}
             ${handoffHtml}
-            ${d.assumptions ? '<div class="c-muted" style="font-size:10px;"><strong>Basis:</strong> ' + esc(maskText(d.assumptions)) + (d.model ? (' · ' + esc(d.model)) : '') + '</div>' : ''}
-            ${followUps}
+            ${d.assumptions ? '<div class="c-muted" style="font-size:10px;"><strong>Basis:</strong> ' + esc(maskText(d.assumptions)) + (d.model && d.model !== 'Panda' ? (' · ' + esc(d.model)) : '') + '</div>' : ''}
+            ${localFollow}${followUps}
           </div>
         `;
       }).join('');
@@ -16845,10 +16943,22 @@
         streamWordsIntoElement(document.getElementById('askLatestVerdict'), lastMsg.data.verdict || '', false);
       }
       const scroller = document.getElementById('askScrollArea') || document.getElementById('sheetBody');
-      if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      if (scroller && state.askPromptsHidden) scroller.scrollTop = scroller.scrollHeight;
+    }
+
+    function executeAssistantLocalAction(key) {
+      const act=(window._assistantLocalActions||{})[key];
+      if(!act || act.scope!==assistantScopeKey()) { showToast('info','Context changed','Return Home and discover a fresh insight.');return; }
+      closeSheet();
+      if(act.returnToChat) state.assistantReturn=true;
+      act.run();
     }
 
     function submitAskPfis(question) {
+      if(state.askBusy || !isAiEnabled() || !String(question||'').trim()) return;
+      state.askBusy=true;
+      const askSeq=state.askRequestSeq=(state.askRequestSeq||0)+1;
+      const scope=assistantScopeKey();
       state.lastAskQuestion = question;
       state.askPromptsHidden = true;
       const pw = document.getElementById('askPromptsWrap');
@@ -16875,6 +16985,7 @@
       }));
 
       state.askThread.push({ role: 'user', text: question });
+      showAssistantConversation();
       renderAskThread(true);
 
       const threadEl = document.getElementById('askChatThread');
@@ -16888,7 +16999,7 @@
           ? '<span id="askPendingPanda" class="panda-hero-mini" style="width:46px;height:46px;flex-shrink:0;" data-panda-mood="thinking"></span>'
           : renderAuroraOrbHtml('', 'processing', 'orbGradProc')) +
         '<div style="min-width:0;flex:1;">' +
-          '<div style="font-size:11.5px;font-weight:700;color:var(--text);">Panda is checking your ledger</div>' +
+          '<div style="font-size:11.5px;font-weight:700;color:var(--text);">Checking the ledger</div>' +
           '<div class="c-muted" id="askProcStageText" style="font-size:10.5px;">Reading transactions, balances, active priorities &amp; PFIS_Context...</div>' +
         '</div>';
       if (threadEl) threadEl.appendChild(loaderDiv);
@@ -16901,13 +17012,17 @@
 
       const stageTimer = setTimeout(() => {
         const st = document.getElementById('askProcStageText');
-        if (st) st.textContent = 'Grounding response in exact transaction IDs & 4-Dimension trade-offs...';
+        if (st) st.textContent = 'Preparing a response from the available financial context...';
       }, 1800);
 
       google.script.run
         .withSuccessHandler(res => {
           clearTimeout(stageTimer);
-          if (btn) { btn.disabled = false; btn.textContent = '↑'; }
+          if(askSeq!==state.askRequestSeq) return;
+          state.askBusy=false;
+          if(scope!==assistantScopeKey() || !isAiEnabled()) { setFinoraOrbState('idle','Context changed'); const current=document.getElementById('btnAskSubmit');if(current){current.disabled=false;current.textContent='↑';} return; }
+          const currentBtn=document.getElementById('btnAskSubmit');
+          if (currentBtn) { currentBtn.disabled = false; currentBtn.textContent = '↑'; }
           const pending = document.getElementById('askPendingBubble');
           if (pending) pending.remove();
           if (!res || !res.success || !res.data) {
@@ -16928,7 +17043,11 @@
         })
         .withFailureHandler(err => {
           clearTimeout(stageTimer);
-          if (btn) { btn.disabled = false; btn.textContent = '↑'; }
+          if(askSeq!==state.askRequestSeq) return;
+          state.askBusy=false;
+          if(scope!==assistantScopeKey() || !isAiEnabled()) { setFinoraOrbState('idle','Context changed');const current=document.getElementById('btnAskSubmit');if(current){current.disabled=false;current.textContent='↑';}return; }
+          const currentBtn=document.getElementById('btnAskSubmit');
+          if (currentBtn) { currentBtn.disabled = false; currentBtn.textContent = '↑'; }
           const pending = document.getElementById('askPendingBubble');
           if (pending) pending.remove();
           setFinoraOrbState('idle', 'Offline Ledger Mode');
@@ -16972,6 +17091,7 @@
       openSheet('PFIS_Context — Panda Memory', '<div class="c-muted">Loading PFIS_Context from your Google Sheet...</div>');
       google.script.run
         .withSuccessHandler(res => {
+          if(state.activeSheetKind!=='context') return;
           if (!res || !res.success || !res.data) {
             document.getElementById('sheetBody').innerHTML = '<div class="c-expense">' + esc((res && res.error) || 'Failed to load context.') + '</div>';
             return;
@@ -17030,7 +17150,7 @@
                 }
                 state.aiBriefCache = {};
                 showToast('ok', 'PFIS_Context Saved', 'Updated ' + saveRes.data.savedCount + ' memory rules. Refreshing Panda Brief...', { duration: 3600 });
-                closeSheet();
+                if(state.activeSheetKind==='context') { if(state.assistantReturn) returnToAssistant(); else closeSheet(); }
                 if (state.tab === 'home' || state.tab === 'flow') requestAiBriefIfNeeded(true);
               })
               .withFailureHandler(err => {
@@ -21619,7 +21739,7 @@
           discoverPool.push({
             id: 'disc_runway_' + w.emergencyReserveMonthsCommitted,
             action: 'discover',
-            mood: 'celebrate',
+            mood: 'investigating',
             title: 'Emergency Runway Check',
             body: 'Your verified liquid reserves cover about ' + (state.masked ? '••' : w.emergencyReserveMonthsCommitted) + ' months of confirmed commitments.',
             basis: 'Calculated Metric',
@@ -21632,7 +21752,7 @@
             id: 'disc_sip_' + k.eligibleInvestments,
             action: 'discover',
             mood: 'celebrate',
-            title: 'Growth Flow Active',
+            title: 'Investments recorded this period',
             body: 'You have routed ' + fmtAmt(k.eligibleInvestments) + ' into investments/SIPs in ' + pLbl + ', kept separate from consumption.',
             basis: 'Verified Ledger',
             ctaLabel: 'View Wealth →',
@@ -21656,9 +21776,9 @@
             id: 'disc_clean',
             action: 'discover',
             mood: 'idle',
-            title: 'Ledger Synced Cleanly',
-            body: 'All ' + ((b.transactions || []).length) + ' loaded transactions are organized across your story chapters.',
-            basis: 'Verified Ledger',
+            title: 'Explore the loaded ledger',
+            body: ((b.transactions || []).length) + ' transactions are loaded. Check Data Health for reconciliation and review status.',
+            basis: 'Loaded Data',
             ctaLabel: 'Open Guide →',
             ctaFn: () => { closePopover(); switchTab('guide', true); }
           });
@@ -21726,7 +21846,7 @@
       }
 
       function postSurpriseInChat(actionKey) {
-        if (!isActive() || !config.surpriseMeEnabled) return;
+        if (!isActive() || !config.surpriseMeEnabled || state.askBusy) return;
         const chosen = pickSurprise(actionKey || 'discover');
         if (!chosen) return;
         const labels = {
@@ -21739,6 +21859,7 @@
         const pw = document.getElementById('askPromptsWrap');
         if (pw) pw.classList.add('is-hidden');
 
+        const threadEl=document.getElementById('askChatThread'); if(threadEl) threadEl.hidden=false;
         state.askThread.push({ role: 'user', text: labels[chosen.action] || '✨ Surprise Me' });
 
         let suggestedAction = null;
@@ -21758,13 +21879,14 @@
             model: 'Panda',
             verdict: chosen.title,
             bullets: [chosen.body],
-            recommendation: chosen.ctaLabel ? ('Tap "' + chosen.ctaLabel.replace(' →', '') + '" or pick another Surprise Me mode below.') : '',
+            recommendation: typeof chosen.ctaFn === 'function' && chosen.ctaLabel ? 'Open the linked view to inspect the supporting details.' : '',
             dataBasis: chosen.basis || 'Panda',
             assumptions: 'Deterministic context-aware companion insight (zero external AI call needed).',
             confidence: 'High',
             citedTransactionIds: [],
-            suggestedAction: suggestedAction,
-            followUpQuestions: ['Tell me more about this', 'Show me another insight', 'How does Safe Daily Spend work?']
+            localAction: typeof chosen.ctaFn==='function' && chosen.ctaLabel ? {label:chosen.ctaLabel,run:chosen.ctaFn,scope:[state.period,state.viewMode,state.filterAccount||''].join('|'),returnToChat:chosen.id==='teach_empty'||String(chosen.id).startsWith('teach_chart_')} : null,
+            suggestedAction: null,
+            followUpQuestions: ['What does this mean: ' + chosen.title + '?']
           }
         });
         setMood(chosen.mood || 'celebrate', { transientMs: 2400 });

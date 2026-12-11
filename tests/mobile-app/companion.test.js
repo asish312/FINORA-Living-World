@@ -1103,6 +1103,9 @@ function runFullScriptScenario(opts) {
   assert.ok(rawHtmlForLivingChecks().includes('[data-companion-intensity="balanced"] #btnCopilot .presence-particle:nth-child(n+7)'),'Balanced limits motes to six');
   assert.ok(rawHtmlForLivingChecks().includes('body.finora-page-hidden #btnCopilot .panda-presence-field'),'Hidden pages suppress motes');
   assert.ok(rawHtmlForLivingChecks().includes('@keyframes presenceGather'),'Real processing state must gather particles');
+  assert.ok(rawHtmlForLivingChecks().includes('function showAssistantHome()') && rawHtmlForLivingChecks().includes('function showAssistantConversation()'),'Assistant navigation must preserve the conversation');
+  assert.ok(rawHtmlForLivingChecks().includes('function executeAssistantLocalAction(key)'),'Deterministic discovery CTA must have an actual action');
+  assert.ok(rawHtmlForLivingChecks().includes('let overlayScrollLock = null'),'Modal scroll lock must preserve background position');
   assert.strictEqual(vm.runInContext('getPandaPresence({forecast:{shortfallRisk:true}}).kind',sandbox),'risk');
   assert.strictEqual(vm.runInContext('getPandaPresence({dataIntegrity:{urgentActionableCount:1}}).kind',sandbox),'review');
   assert.strictEqual(vm.runInContext('getPandaPresence({}).kind',sandbox),'quiet');
