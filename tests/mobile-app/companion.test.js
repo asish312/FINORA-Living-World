@@ -1105,6 +1105,7 @@ function runFullScriptScenario(opts) {
   assert.ok(rawHtmlForLivingChecks().includes('@keyframes presenceGather'),'Real processing state must gather particles');
   assert.ok(rawHtmlForLivingChecks().includes('function showAssistantHome()') && rawHtmlForLivingChecks().includes('function showAssistantConversation()'),'Assistant navigation must preserve the conversation');
   assert.ok(rawHtmlForLivingChecks().includes('function executeAssistantLocalAction(key)'),'Deterministic discovery CTA must have an actual action');
+  assert.ok(rawHtmlForLivingChecks().includes('function renderAssistantGuardian()'),'Chat and dock must share guardian visual language');
   assert.ok(rawHtmlForLivingChecks().includes('let overlayScrollLock = null'),'Modal scroll lock must preserve background position');
   assert.strictEqual(vm.runInContext('getPandaPresence({forecast:{shortfallRisk:true}}).kind',sandbox),'risk');
   assert.strictEqual(vm.runInContext('getPandaPresence({dataIntegrity:{urgentActionableCount:1}}).kind',sandbox),'review');
