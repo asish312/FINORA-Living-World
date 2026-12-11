@@ -272,9 +272,20 @@ function pfisRouteRequest(input, method, options) {
 
   // No rejected or failed authentication may enter the private workbook audit path.
   let authorized = false;
+  let heldWriteLock = null;
   try {
     pfisPerfMeasure('authorization', function () { return pfisAuthorize(params, action, routeOpts); });
     authorized = true;
+
+    // Avoid coercing JSON arrays/objects into plausible financial evidence.
+    // Missing/empty strings retain the existing parse-failure/retry contract.
+    if (method === 'POST' && ['', 'ingest', 'ingesttransaction', 'reprocesssource'].indexOf(action) >= 0) {
+      const invalidField = ['sourceType', 'txnString', 'originalText'].find(function (field) {
+        return params[field] !== undefined && params[field] !== null && typeof params[field] !== 'string';
+      });
+      if (invalidField) return { success: false, status: 'BAD_REQUEST', error: 'INVALID_FIELD_TYPE',
+        message: invalidField + ' must be a string.', requestId: requestId };
+    }
 
     const hasReviewIntent = Object.prototype.hasOwnProperty.call(params, 'isReviewNeeded');
     if (Object.prototype.hasOwnProperty.call(params, 'deviceLocked')) {
@@ -357,6 +368,7 @@ function pfisRouteRequest(input, method, options) {
     if (!lockAcquired) {
       return { success: false, error: 'BUSY', message: 'Could not acquire the write lock within 30 seconds.', requestId: requestId };
     }
+    heldWriteLock = lock;
     try {
       pfisAssertSchema();
       if (action === 'update' || action === 'updatetransaction') return pfisPerfMeasure('update_pipeline', function () { return pfisUpdateTransaction(params, requestId); });
@@ -373,7 +385,9 @@ function pfisRouteRequest(input, method, options) {
         return pfisApplyClientReviewIntent(result, params, requestId);
       });
     } finally {
-      lock.releaseLock();
+      // Commit pending Spreadsheet service writes before another ingestion
+      // execution can acquire the lock. A flush error follows the error path.
+      SpreadsheetApp.flush();
     }
   } catch (error) {
     if (!authorized) {
@@ -389,7 +403,12 @@ function pfisRouteRequest(input, method, options) {
     console.error('PFIS request error', requestId, error && error.stack ? error.stack : error);
     let errorLog = { sourceLogLogged: false, changeLogLogged: false };
     try {
-      errorLog = pfisLogUnhandledRequestError(params, action, requestId, error) || errorLog;
+      // Only an authorized writer holding the same lock may write diagnostics.
+      // Read failures or failed lock acquisition must not mutate the workbook.
+      if (heldWriteLock) {
+        errorLog = pfisLogUnhandledRequestError(params, action, requestId, error) || errorLog;
+        SpreadsheetApp.flush();
+      }
     } catch (loggingError) {
       // Diagnostics must never mask the original request error.
       console.error('PFIS error logging failed', requestId, loggingError && loggingError.stack ? loggingError.stack : loggingError);
@@ -404,8 +423,12 @@ function pfisRouteRequest(input, method, options) {
       changeLogLogged: !!errorLog.changeLogLogged
     };
   } finally {
-    pfisPerfFinish(perfContext);
-    PFIS_PERF_CONTEXT = previousPerfContext;
+    try {
+      if (heldWriteLock) heldWriteLock.releaseLock();
+    } finally {
+      pfisPerfFinish(perfContext);
+      PFIS_PERF_CONTEXT = previousPerfContext;
+    }
   }
 }
 
@@ -1681,6 +1704,7 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
     return { kind: 'NO_MATCH' };
   }
   if (!otherwiseSameCore || !withinFive) return { kind: 'NO_MATCH' };
+  if (referenceConflict) return { kind: 'CONFLICT', reason: 'cross_channel_reference_conflict' };
   if (accountConflict) return { kind: 'CONFLICT', reason: 'account_identifier_conflict' };
   if (accountTypeConflict) return { kind: 'CONFLICT', reason: 'account_type_conflict' };
   if (accountIdentityConflict) return { kind: 'CONFLICT', reason: 'account_identity_conflict' };
@@ -4635,6 +4659,16 @@ function pfisGetNextAvailableRow(sheet, keyColIndex) {
   // contain audit data. A row may be reused only when every cell is blank,
   // except literal FALSE values in known checkbox columns that commonly pollute
   // unused PFIS rows. Formula cells always make a row occupied.
+  // Dense logs are the common case. A nonblank key makes a row ineligible
+  // regardless of its remaining values or formulas. Read just that column
+  // first; retain the full original safety check when any gap exists.
+  const keys = sheet.getRange(2, col, lastUsedRow - 1, 1).getValues();
+  const hasGap = keys.some(function (row) { return pfisString(row[0]) === ''; });
+  if (!hasGap) {
+    const next = lastUsedRow + 1;
+    if (next > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), next - sheet.getMaxRows());
+    return next;
+  }
   const width = Math.max(col, Number(sheet.getLastColumn()) || col);
   const range = sheet.getRange(2, 1, lastUsedRow - 1, width);
   const values = range.getValues();
@@ -5344,15 +5378,25 @@ function pfisGenerateTransactionId(dateValue) {
       const number = Number(id.substring(prefix.length)); if (isFinite(number) && number > maxInSheet) maxInSheet = number;
     });
   }
-  let next = maxInSheet + 1;
-  // Isolated tests intentionally do not consume the live production sequence.
-  if (!pfisString(PFIS_RUNTIME_SPREADSHEET_OVERRIDE_ID)) {
-    const properties = PropertiesService.getScriptProperties();
-    const key = 'PFIS_TXN_SEQ_' + period;
-    const previous = Number(properties.getProperty(key)) || 0;
-    next = Math.max(next, previous + 1);
-    properties.setProperty(key, String(next));
+  // The archive may contain a higher historical ID than the active ledger.
+  // Check only its ID column, including synthetic test workbooks. Never
+  // consume live properties during tests.
+  const isTest = !!pfisString(PFIS_RUNTIME_SPREADSHEET_OVERRIDE_ID);
+  const properties = isTest ? null : PropertiesService.getScriptProperties();
+  const key = 'PFIS_TXN_SEQ_' + period;
+  const previous = properties ? Number(properties.getProperty(key)) || 0 : 0;
+  const archive = pfisGetSpreadsheet().getSheetByName(PFIS_SHEETS.archive);
+  if (archive && archive.getLastRow() > 1 &&
+      pfisHeaderToken(archive.getRange(1, 1).getDisplayValue()) === pfisHeaderToken(PFIS_TX_HEADERS[0])) {
+    archive.getRange(2, 1, archive.getLastRow() - 1, 1).getValues().forEach(function (row) {
+      const id = pfisString(row[0]);
+      if (id.indexOf(prefix) !== 0) return;
+      const number = Number(id.substring(prefix.length));
+      if (Number.isSafeInteger(number) && number > maxInSheet) maxInSheet = number;
+    });
   }
+  const next = Math.max(maxInSheet, Number.isSafeInteger(previous) && previous >= 0 ? previous : 0) + 1;
+  if (properties) properties.setProperty(key, String(next));
   return prefix + String(next).padStart(3, '0');
 }
 

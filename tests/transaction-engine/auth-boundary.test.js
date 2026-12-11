@@ -20,7 +20,7 @@ function harness(settings, authFailure = false) {
       createTextOutput: text => ({ setMimeType: () => text })
     },
     console: { warn() {}, error() {}, log() {} },
-    SpreadsheetApp: { openById() { calls.workbook++; throw new Error('unexpected workbook access'); } },
+    SpreadsheetApp: { flush() {}, openById() { calls.workbook++; throw new Error('unexpected workbook access'); } },
     LockService: { getScriptLock() { calls.lock++; throw new Error('unexpected lock'); } }
   });
   vm.runInContext(source, ctx);
@@ -113,12 +113,44 @@ test('configured health/ping still require the matching token', () => {
   assert.deepEqual(calls, { workbook: 0, lock: 0, diagnostic: 0 });
 });
 
-test('authorized runtime error still uses diagnostic path', () => {
+test('lock service failure cannot write diagnostics', () => {
   const { ctx, calls } = harness({ WEB_APP_SECRET: 'synthetic-secret' });
   const result = ctx.pfisRouteRequest({ action: 'ingest', token: 'synthetic-secret' }, 'POST', { isHttp: true });
   assert.equal(result.error, 'SERVER_ERROR');
   assert.equal(calls.lock, 1);
-  assert.equal(calls.diagnostic, 1);
+  assert.equal(calls.diagnostic, 0);
+  assert.equal(calls.workbook, 0);
+});
+
+test('authenticated failure writes diagnostics under lock and flushes before release', () => {
+  const { ctx } = harness({ WEB_APP_SECRET: 'synthetic-secret' });
+  const events = [];
+  ctx.LockService.getScriptLock = () => ({tryLock: () => {events.push('lock');return true;},
+    releaseLock: () => events.push('release')});
+  ctx.SpreadsheetApp.flush = () => events.push('flush');
+  ctx.pfisAssertSchema = () => {throw new Error('synthetic failure');};
+  ctx.pfisLogUnhandledRequestError = () => {events.push('diagnostic');return {sourceLogLogged:true};};
+  const result=ctx.pfisRouteRequest({action:'ingest',token:'synthetic-secret'},'POST',{isHttp:true});
+  assert.equal(result.error,'SERVER_ERROR');
+  assert.equal(result.sourceLogLogged,true);
+  assert.deepEqual(events,['lock','flush','diagnostic','flush','release']);
+});
+
+test('read-only failure cannot write diagnostics', () => {
+  const {ctx,calls}=harness({WEB_APP_SECRET:'synthetic-secret'});
+  ctx.pfisAssertSchema=()=>{throw new Error('synthetic failure');};
+  const result=ctx.pfisRouteRequest({action:'gettransaction',token:'synthetic-secret'},'GET',{isHttp:true});
+  assert.equal(result.error,'SERVER_ERROR');
+  assert.deepEqual(calls,{workbook:0,lock:0,diagnostic:0});
+});
+
+test('authenticated non-string financial payloads rejected before workbook or lock', () => {
+  const {ctx,calls}=harness({WEB_APP_SECRET:'synthetic-secret'});
+  for (const [field,value] of [['txnString',['fake']],['originalText',{text:'fake'}],['sourceType',123]]) {
+    const result=ctx.pfisRouteRequest({action:'ingest',token:'synthetic-secret',[field]:value},'POST',{isHttp:true});
+    assert.equal(result.error,'INVALID_FIELD_TYPE');
+  }
+  assert.deepEqual(calls,{workbook:0,lock:0,diagnostic:0});
 });
 
 test('authenticated ingest and update reach unchanged handlers and release write lock', () => {

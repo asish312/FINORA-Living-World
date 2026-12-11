@@ -78,3 +78,19 @@ Scope: ingestion Apps Script only. Web app modernization follows successful inge
 ## Explicitly deferred
 
 Web app UI, Sankey and calendars, Gemini workbook maintenance, new data-source tabs, agentic enrichment, Gmail polling, AppSheet and other integrations. No automatic financial actions or direct AI ledger changes. Do not add infrastructure simply for modularity. Move to web app only after ingestion passes the acceptance checklist.
+
+
+## Consolidated safe ingestion release checkpoint
+
+Implemented in source (requires staging and production preflight):
+- Mandatory existing token authentication and rejected-auth isolation.
+- SBI date-only opposite-channel matching using corroborated raw purchase evidence; preserve ambiguous cases.
+- Source-visible numeric card purchase suffix precedence using existing Config scorer; preserve conditional rules.
+- Strict JSON types for source input, while retaining supported parser formats and Source Log failure routing.
+- Hold write lock during authenticated failure diagnostics and flush before release; read and lock-acquisition failures do not write financial logs.
+- Prevent precise-time cross-channel matching when references conflict.
+- Reconstruct monthly sequence above active and archived transaction IDs when archive ID header matches.
+- Dense-sheet allocation fast path reads only ID column; gaps retain full formula/partial-row checks.
+- Automated mocked regression suites and dependency-free GitHub Actions gate.
+
+Deferred deliberately: historical parser repair requires redacted failing payloads; merchant enrichment remains Rules-driven; auto-pairing internal transfers needs verified ownership and matched real evidence, and must preserve both legs. No new DLQ, schema, trigger, persistent index or separate deployment. Full module split, comprehensive literal-text write migration, cross-project write coordination and further performance changes require staging evidence. Do not describe these as completed. Existing PreflightTests.gs still must pass in Apps Script; GitHub tests do not simulate actual Sheets behavior. No live workbook edits or deployments from repository commits.
