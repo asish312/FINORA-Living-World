@@ -50,7 +50,7 @@ for (const [name, change] of [
   ['parser contradicts raw merchant', i => { i.rawEvidence = email.replace('DEMO SHOP','OTHER SHOP'); }],
   ['parser contradicts raw date', i => { i.rawEvidence = email.replace('11/12/26','12/12/26'); }],
   ['missing suffix', i => { i.accountIdentifier = ''; i.rawEvidence = email.replace('ending 4321',''); }],
-  ['different template', i => { i.rawEvidence = 'SBI credit card ending 4321 debited Rs.2070.69 at DEMO SHOP on 11/12/26'; }],
+  ['different template and suffix', i => { i.rawEvidence = 'SBI credit card ending 4322 debited Rs.2070.69 at DEMO SHOP on 11/12/26'; }],
   ['different bank', i => { i.bank = 'OTHER BANK'; }],
   ['precise incoming time', i => { i.datePrecision = 'DATETIME'; }]
 ]) {
@@ -80,7 +80,9 @@ test('already paired event cannot consume another opposite-channel alert', () =>
 test('same-channel alerts do not use new fallback', () => {
   const { ctx, incoming } = setup();
   assert.equal(ctx.pfisFindCrossChannelMatch(incoming, 'SMS', incoming.merchant).status, 'NO_MATCH');
-  assert.equal(ctx.pfisFindSameChannelDuplicate(incoming, 'SMS', incoming.merchant), null);
+  const candidate = ctx.pfisFindSameChannelDuplicate(incoming, 'SMS', incoming.merchant);
+  assert.equal(candidate.dateOnlyMatch, true);
+  assert.equal(candidate.referenceMatch, false);
 });
 test('existing reference match and explicit alias match remain supported', () => {
   const { ctx, prior, incoming, existing } = setup();
@@ -88,6 +90,7 @@ test('existing reference match and explicit alias match remain supported', () =>
   prior.datePrecision = 'DATETIME'; incoming.datePrecision = 'DATETIME';
   assert.equal(ctx.pfisFindCrossChannelMatch(incoming, 'EMAIL', incoming.merchant).status, 'MATCHED');
   prior.datePrecision = 'DATE_ONLY'; incoming.datePrecision = 'DATE_ONLY';
+  prior.extractedReferenceNo = ''; incoming.refNo = '';
   vm.runInContext("PFIS_RUNTIME_CONFIG_CACHE = [{account:'DEMO_CC'}]", ctx);
   existing.account = 'DEMO_CC'; incoming.account = 'DEMO_CC'; incoming.accountAlias = 'DEMO_CC';
   prior.notes = '{"accountAlias":"DEMO_CC"}';

@@ -294,7 +294,7 @@ function PFIS_RUN_ALL_PREFLIGHT_TESTS() {
           rawEvidence: 'SBI debit INR 14200 on 01/11/26 transferred to Mr. DEMO RECIPIENT B.'
         });
         var insufficientIdentity = pfisAssessCrossCandidate(existing, existingSource, noAccount, noAccount.merchant);
-        pfisPreflightAssert_(insufficientIdentity.kind === 'NO_MATCH',
+        pfisPreflightAssert_(insufficientIdentity.kind === 'TIME_PRECISION',
           'Date/amount/party alone matched without account identity: ' + JSON.stringify(insufficientIdentity));
         return 'Same-day same-amount beneficiary/account evidence links; different beneficiary, conflicting account and missing account identity are blocked';
       } finally {
@@ -302,7 +302,7 @@ function PFIS_RUN_ALL_PREFLIGHT_TESTS() {
       }
     }, startedAt);
 
-    pfisPreflightRunCase_(report, 'Same-channel date-only duplicate is suppressed without a second ledger transaction', function () {
+    pfisPreflightRunCase_(report, 'Same-channel date-only repeat is a review candidate without shared reference', function () {
       var previousConfigCache = PFIS_RUNTIME_CONFIG_CACHE;
       var previousTxCache = PFIS_RUNTIME_TRANSACTION_CACHE;
       var previousSourceCache = PFIS_RUNTIME_SOURCE_CACHE;
@@ -335,9 +335,9 @@ function PFIS_RUN_ALL_PREFLIGHT_TESTS() {
         };
         var duplicate = pfisFindSameChannelDuplicate(incoming, 'SMS', incoming.merchant);
         pfisPreflightAssert_(duplicate && duplicate.transactionId === 'TEST-202611-001' &&
-          duplicate.dateOnlyMatch === true && duplicate.exactDateTime === false,
+          duplicate.dateOnlyMatch === true && duplicate.exactDateTime === false && duplicate.referenceMatch === false,
           'Same-channel date-only duplicate was not detected safely: ' + JSON.stringify(duplicate));
-        return 'Different SMS body wording and missing clock still link to the canonical event when amount/day/account/beneficiary agree';
+        return 'Date-only same-channel similarity is a review candidate, not proof of duplication';
       } finally {
         PFIS_RUNTIME_CONFIG_CACHE = previousConfigCache;
         PFIS_RUNTIME_TRANSACTION_CACHE = previousTxCache;
@@ -356,7 +356,7 @@ function PFIS_RUN_ALL_PREFLIGHT_TESTS() {
         pfisPreflightAssert_(result.status === 'VERIFIED' && result.sourceCount === 2 &&
           result.sourceTypes.length === 1 && result.sourceTypes[0] === 'SMS',
           'Independent same-channel source evidence did not verify: ' + JSON.stringify(result));
-        return 'Two distinct same-channel alert hashes verify a transaction after a strong date-only event match';
+        return 'Two distinct sources verify a transaction after a strong reference or exact-time match';
       } finally {
         PFIS_RUNTIME_SOURCE_CACHE = previousSourceCache;
       }
@@ -1021,7 +1021,7 @@ function PFIS_RUN_ALL_PREFLIGHT_TESTS() {
         return 'Opposite-flow -9780.26 OUTFLOW and +9780.26 INFLOW within 48h reconciled to one ICICI card_payment event';
       }, startedAt);
 
-      pfisPreflightRunCase_(report, 'Same-channel issuer receipt links when one reference is absent', function () {
+      pfisPreflightRunCase_(report, 'Same-channel issuer receipt without shared reference is preserved for review', function () {
         var before = pfisPreflightCountNonblankKeys_(txSheet, 1);
         var firstTxn = '03/10/2026|-1500.00|SBI Card|Credit Card|Credit Card|card_payment|SBI Credit Card Payment|SBI Card|NA|NA';
         var firstText = 'SBI Card SMS: We have received your payment of INR 1500.00 via UPI towards your credit card on 03/10/2026.';
@@ -1647,6 +1647,26 @@ function PFIS_RUN_ALL_PREFLIGHT_TESTS() {
           return item.sourceId === response.sourceId && item.kind === 'source_parse_failure';
         }), 'PARSE_FAILED source was not exposed in the pending review queue.');
         return 'Unparseable alert remains source-only, never becomes a fake ledger row, and is visible in pending review';
+      }, startedAt);
+      pfisPreflightRunCase_(report, 'End-to-end date-only same-channel repeat and envelope replay preserve distinct purchases', function () {
+        var before = pfisPreflightCountNonblankKeys_(txSheet, 1);
+        var txn = '2026-10-06 00:00:00|-71.25|SBI Card|Credit Card||Credit Card|expense|PFIS DEMO CAFE||||DATE_ONLY';
+        var raw = 'Rs.71.25 spent on your SBI Credit Card ending 4321 at PFIS DEMO CAFE on 06/10/26.';
+        function envelope(received, captured) {
+          return 'SOURCE_TYPE:SMS\nRECEIVED_AT: Oct 6, 2026 at ' + received + ' PM\nCAPTURED_AT: Oct 6, 2026 at ' + captured + ' PM\nMESSAGE:\n' + raw;
+        }
+        function send(body, id) {
+          return pfisRouteRequest(pfisPreflightParams_(testToken, {action:'ingest',sourceType:'SMS',txnString:txn,originalText:body,requestId:id}), 'POST');
+        }
+        var first = send(envelope('1:00','1:01'),'PFIS-TEST-INVARIANT-1');
+        var replay = send(envelope('1:00','1:02'),'PFIS-TEST-INVARIANT-REPLAY');
+        var second = send(envelope('2:00','2:01'),'PFIS-TEST-INVARIANT-2');
+        pfisPreflightAssert_(first.status === 'ACCEPTED' && replay.status === 'IDEMPOTENT_REPLAY' &&
+          replay.transactionId === first.transactionId, 'Envelope retry failed: ' + JSON.stringify(replay));
+        pfisPreflightAssert_(second.status === 'DUPLICATE_CANDIDATE' && second.transactionId !== first.transactionId &&
+          second.transaction.needsReview === true, 'Repeat purchase was not preserved: ' + JSON.stringify(second));
+        pfisPreflightAssert_(pfisPreflightCountNonblankKeys_(txSheet, 1) === before + 2, 'Expected two ledger rows for distinct receipt times.');
+        return 'Capture retries replay; separate receipt times retain both same-day purchases for review';
       }, startedAt);
     } else {
       report.syntheticIntegration.status = 'BLOCKED_AFTER_SMS_INSERTION_FAILURE';

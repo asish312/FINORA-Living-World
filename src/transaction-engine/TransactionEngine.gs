@@ -556,7 +556,7 @@ function pfisIngestSource(params, requestId, options) {
   }
 
   const sourceHash = pfisPerfMeasure('source_hash_calculation', function () { return pfisComputeSourceHash(sourceType, evidenceText); });
-  const previousSource = pfisPerfMeasure('source_replay_lookup', function () { return pfisFindSourceByHash(sourceHash, sourceType, opts.ignoreSourceId || '', !!opts.ignoreParseFailed, !!opts.ignoreOrphaned); });
+  const previousSource = pfisPerfMeasure('source_replay_lookup', function () { return pfisFindSourceByHash(sourceHash, sourceType, opts.ignoreSourceId || '', !!opts.ignoreParseFailed, !!opts.ignoreOrphaned, evidenceText, params); });
   if (previousSource && !opts.allowExistingProcessing) {
     const priorStatus = pfisString(previousSource.parseStatus).toUpperCase();
     if (PFIS_PROCESSING_SOURCE_STATUSES.indexOf(priorStatus) >= 0) {
@@ -631,7 +631,7 @@ function pfisIngestSource(params, requestId, options) {
   // original transaction, and audit the suppression. Exact time alone is not
   // sufficient: the matcher also requires matching amount/bank/merchant and a
   // compatible account identity; conflicting reference numbers disqualify it.
-  if (duplicate && (duplicate.exactDateTime === true || duplicate.dateOnlyMatch === true)) {
+  if (duplicate && (duplicate.exactDateTime === true || duplicate.referenceMatch === true)) {
     return pfisRecordSuppressedSameChannelDuplicate(
       duplicate, parsed, evidenceText, params, requestId, sourceType, sourceHash);
   }
@@ -689,7 +689,7 @@ function pfisIngestSource(params, requestId, options) {
 
   const finalStatus = duplicate ? 'DUPLICATE_CANDIDATE' : 'ACCEPTED';
   pfisFinalizeSource(sourceRowNumber, finalStatus,
-    duplicate ? 'Different same-channel alert resembles transaction ' + duplicate.transactionId + ' within five minutes.' :
+    duplicate ? 'Different same-channel alert resembles transaction ' + duplicate.transactionId + '; review required before rejecting either event.' :
       (crossMatch.timePrecisionCandidate ? 'Potential opposite-channel match not auto-linked because a source lacks time precision.' : 'Source accepted and linked to canonical transaction.'), '');
 
   const transaction = pfisPerfMeasure('response_transaction_read', function () { return pfisGetTransaction(transactionId, false); });
@@ -1064,7 +1064,7 @@ function pfisStoreParseFailure(sourceType, evidenceText, params, requestId, mess
   const opts = options || {};
   const ignoredNonFinancial = pfisIsClearlyNonFinancialAlert(evidenceText);
   const sourceHash = pfisComputeSourceHash(sourceType, evidenceText);
-  const prior = pfisFindSourceByHash(sourceHash, sourceType, opts.ignoreSourceId || '');
+  const prior = pfisFindSourceByHash(sourceHash, sourceType, opts.ignoreSourceId || '', false, false, evidenceText, params);
   if (prior && PFIS_FINAL_SOURCE_STATUSES.indexOf(prior.parseStatus) >= 0) return pfisReplayResponse(prior, requestId);
   if (prior && PFIS_PROCESSING_SOURCE_STATUSES.indexOf(prior.parseStatus) >= 0) {
     return {
@@ -1134,7 +1134,7 @@ function pfisRecoverProcessingSource(source, txnString, params, requestId) {
     const originalTransactionId = pfisString(recoveryMeta.duplicateCandidateId || source.linkedTxnId);
     return pfisCompleteSuppressedSameChannelDuplicate({
       sourceId: source.sourceId, rowNumber: source.rowNumber, sourceType: source.sourceType,
-      transactionId: originalTransactionId
+      transactionId: originalTransactionId, matchReason: recoveryMeta.reason
     }, requestId, 'Recovered interrupted same-channel duplicate suppression.');
   }
   if (source.parseStatus === 'PROCESSING_RECONCILE') {
@@ -1143,7 +1143,11 @@ function pfisRecoverProcessingSource(source, txnString, params, requestId) {
     }
     const reconcileRules = pfisEvaluateRules(parsed, source.rawBody || '');
     const reconcileConfig = pfisResolveConfig(parsed, source.rawBody || '');
-    pfisEnrichBlankTransactionFields(source.linkedTxnId, parsed, reconcileRules, reconcileConfig, requestId);
+    const canonical = pfisGetTransaction(source.linkedTxnId, false);
+    if (recoveryMeta.phase !== 'PAYMENT_EVENT_RECONCILE' || (canonical && pfisSameMoney(canonical.amount, parsed.amount) &&
+        pfisNormalizeBank(canonical.bank) === pfisNormalizeBank(parsed.bank) &&
+        pfisNormalizeAccountType(canonical.accountType) === pfisNormalizeAccountType(parsed.accountType)))
+      pfisEnrichBlankTransactionFields(source.linkedTxnId, parsed, reconcileRules, reconcileConfig, requestId);
     pfisAppendChangeOnce('source-reconciled:' + source.sourceId, {
       transactionId: source.linkedTxnId, targetTable: PFIS_SHEETS.sources, actor: 'system_recovery',
       field: 'Linked Txn ID', oldValue: '', newValue: source.linkedTxnId,
@@ -1177,7 +1181,7 @@ function pfisRecoverProcessingSource(source, txnString, params, requestId) {
     if (conflictTxnId && pfisFindTransactionRow(conflictTxnId) < 2) {
       const ruleResult = pfisEvaluateRules(parsed, source.rawBody || '');
       const configResult = pfisResolveConfig(parsed, source.rawBody || '');
-      const transaction = pfisBuildTransaction(parsed, { sender: source.sender, subject: source.subject },
+      const transaction = pfisBuildTransaction(parsed, { sender: source.sender, subject: source.subject, originalText: source.rawBody, batchId: source.batchId },
         source.sourceType, conflictTxnId, source.sourceId, source.sourceHash,
         ruleResult, configResult, 'source_conflict', null);
       pfisAppendTransaction(transaction, 'Recovered interrupted conflict source ' + source.sourceId);
@@ -1214,13 +1218,13 @@ function pfisRecoverProcessingSource(source, txnString, params, requestId) {
     pfisFinalizeSource(source.rowNumber, finalStatus, 'Recovered interrupted transaction insert.', '');
     return pfisBuildIngestResponse(pfisGetTransaction(transactionId, false), requestId, source.sourceType, 'RECOVERED_WRITE', source.sourceId);
   }
-  const ruleResult = pfisEvaluateRules(parsed, '');
+  const ruleResult = pfisEvaluateRules(parsed, parsed.rawEvidence);
   const configResult = pfisResolveConfig(parsed, parsed.rawEvidence);
   const canonicalMerchant = pfisCleanText(ruleResult.merchantOverride || parsed.merchant);
   const duplicate = source.parseStatus === 'PROCESSING_DUPLICATE'
     ? { transactionId: meta.duplicateCandidateId, reason: 'same_amount_bank_account_merchant_within_5m' } : null;
   const reviewReason = duplicate ? 'duplicate_candidate' : (meta.reviewReason || '');
-  const transaction = pfisBuildTransaction(parsed, params, source.sourceType, transactionId, source.sourceId,
+  const transaction = pfisBuildTransaction(parsed, Object.assign({}, params, { originalText: source.rawBody || params.originalText, batchId: source.batchId || params.batchId }), source.sourceType, transactionId, source.sourceId,
     source.sourceHash, ruleResult, configResult, reviewReason, duplicate);
   pfisAppendTransaction(transaction, 'Recovered interrupted insert from source ' + source.sourceId);
   pfisAppendChangeOnce('transaction-created:' + transactionId, {
@@ -1273,10 +1277,19 @@ function pfisAreCounterpartyVariants(a, b) {
  * only when they are explicitly present in source text; otherwise the supplied
  * canonical account is retained as fallback evidence.
  */
-function pfisGetEvidenceAccountIdentity(rawEvidence, fallbackAccount, explicitAlias) {
-  const rawCompact = pfisString(rawEvidence).toLowerCase().replace(/[^a-z0-9]/g, '');
+function pfisGetEvidenceAccountIdentity(rawEvidence, fallbackAccount, explicitAlias, bank, accountType) {
+  const rawCompact = pfisString(pfisAlertBody_(rawEvidence)).toLowerCase().replace(/[^a-z0-9]/g, '');
   const aliasCompact = pfisCleanText(explicitAlias).toLowerCase().replace(/[^a-z0-9]/g, '');
   const configs = pfisGetConfigRows();
+  const bankKey = pfisNormalizeBank(bank);
+  const typeKey = pfisNormalizeAccountType(accountType);
+  const identifier = pfisNormalizeAccountIdentifier(pfisExtractAccountIdentifier(rawEvidence));
+  const numericAccounts = bankKey && typeKey && identifier ? pfisUnique(configs.filter(function (cfg) {
+    return pfisNormalizeBank(cfg.bank) === bankKey && pfisNormalizeAccountType(cfg.accountType) === typeKey &&
+      !pfisCleanText(cfg.merchantContains) && !pfisCleanText(cfg.textPattern) &&
+      pfisNormalizeConfiguredSuffix(cfg.accountCardSuffix) === identifier && !!pfisCleanText(cfg.account);
+  }).map(function (cfg) { return pfisCleanText(cfg.account); })) : [];
+  if (numericAccounts.length > 1) return { value: '', explicit: false, ambiguous: true };
   const matches = pfisUnique(configs.filter(function (cfg) {
     const account = pfisCleanText(cfg.account);
     const accountCompact = account.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1284,6 +1297,14 @@ function pfisGetEvidenceAccountIdentity(rawEvidence, fallbackAccount, explicitAl
     return (aliasCompact && aliasCompact === accountCompact) ||
       (rawCompact && rawCompact.indexOf(accountCompact) >= 0);
   }).map(function (cfg) { return pfisCleanText(cfg.account); }));
+  if (numericAccounts.length === 1) {
+    const rawAccounts = matches.filter(function (account) {
+      return rawCompact.indexOf(account.toLowerCase().replace(/[^a-z0-9]/g, '')) >= 0;
+    });
+    if (rawAccounts.some(function (account) { return account !== numericAccounts[0]; }))
+      return { value: '', explicit: false, ambiguous: true };
+    return { value: numericAccounts[0], explicit: true, ambiguous: false };
+  }
   if (matches.length > 1) return { value: '', explicit: false, ambiguous: true };
   if (matches.length === 1) return { value: matches[0], explicit: true, ambiguous: false };
   return { value: pfisCleanText(fallbackAccount), explicit: false, ambiguous: false };
@@ -1341,6 +1362,7 @@ function pfisChooseDateOnlyCanonicalCandidate(candidates) {
 }
 
 function pfisShouldSkipDuplicateAnchor(transaction) {
+  if (pfisIsRejectedTransaction_(transaction)) return true;
   const flag = pfisString(transaction && transaction.validationFlag).toUpperCase();
   if (['DUPLICATE_CANDIDATE', 'DUPLICATE_REJECTED', 'SOURCE_CONFLICT', 'REJECTED'].indexOf(flag) >= 0) return true;
   // Rows previously inserted only because the old matcher could not reconcile
@@ -1355,9 +1377,11 @@ function pfisFindCrossChannelMatch(incoming, sourceType, merchant) {
   const exactMatches = [];
   const conflictMatches = [];
   const datePrecisionCandidates = [];
+  const competingReviewIds = [];
 
   txRows.forEach(function (existing) {
-    if (pfisShouldSkipDuplicateAnchor(existing)) return;
+    if (pfisIsRejectedTransaction_(existing)) return;
+    const reviewOnly = pfisShouldSkipDuplicateAnchor(existing);
     const sources = sourceIndex[existing.transactionId] || [];
     const existingTypes = pfisUnique(sources.map(function (s) { return s.sourceType; }));
     if (existingTypes.indexOf(otherType) < 0 || existingTypes.indexOf(sourceType) >= 0) return;
@@ -1365,6 +1389,10 @@ function pfisFindCrossChannelMatch(incoming, sourceType, merchant) {
     const otherSources = sources.filter(function (s) { return s.sourceType === otherType; });
     otherSources.forEach(function (source) {
       const assessment = pfisAssessCrossCandidate(existing, source, incoming, merchant);
+      if (reviewOnly) {
+        if (assessment.kind !== 'NO_MATCH') competingReviewIds.push(existing.transactionId);
+        return;
+      }
       if (assessment.kind === 'MATCH') exactMatches.push({
         transactionId: existing.transactionId, reason: assessment.reason,
         source: source, existing: existing, dateOnlyMatch: assessment.dateOnlyMatch === true
@@ -1385,32 +1413,25 @@ function pfisFindCrossChannelMatch(incoming, sourceType, merchant) {
   }
   // Never pick a date-only suffix/template match from competing candidates.
   const hasSpendFallback = uniqueMatches.some(function (match) {
-    return match.reason === 'sbi_date_only_spend_evidence_match';
+    return match.dateOnlyMatch === true;
   });
-  if (hasSpendFallback && (uniqueMatches.length > 1 || datePrecisionCandidates.some(function (id) {
+  if (hasSpendFallback && (competingReviewIds.length || uniqueMatches.length > 1 || datePrecisionCandidates.some(function (id) {
     return !uniqueMatches.some(function (match) { return match.transactionId === id; });
   }))) {
     return { status: 'CONFLICT', reason: 'ambiguous_date_only_spend_match',
-      candidateTransactionIds: pfisUnique(uniqueMatches.map(function (match) { return match.transactionId; }).concat(datePrecisionCandidates)) };
+      candidateTransactionIds: pfisUnique(uniqueMatches.map(function (match) { return match.transactionId; }).concat(datePrecisionCandidates, competingReviewIds)) };
   }
   if (uniqueMatches.length > 1) {
-    const selected = pfisChooseDateOnlyCanonicalCandidate(uniqueMatches);
-    if (!selected) {
-      return { status: 'CONFLICT', reason: 'ambiguous_cross_channel_match',
-        candidateTransactionIds: uniqueMatches.map(function (x) { return x.transactionId; }) };
-    }
-    return {
-      status: 'MATCHED',
-      transactionId: selected.selected.transactionId,
-      reason: 'date_amount_account_counterparty_match_multiple_legacy_candidates',
-      relatedDuplicateTransactionIds: selected.relatedDuplicateTransactionIds
-    };
+    return { status: 'CONFLICT', reason: 'ambiguous_cross_channel_match',
+      candidateTransactionIds: uniqueMatches.map(function (x) { return x.transactionId; }) };
   }
   if (uniqueMatches.length === 1) return {
     status: 'MATCHED',
     transactionId: uniqueMatches[0].transactionId,
     reason: uniqueMatches[0].reason
   };
+  if (competingReviewIds.length) return { status: 'CONFLICT', reason: 'ambiguous_review_candidate_match',
+    candidateTransactionIds: pfisUnique(competingReviewIds.concat(datePrecisionCandidates)) };
   const timeCandidates = pfisUnique(datePrecisionCandidates);
   if (timeCandidates.length > 1) {
     return { status: 'CONFLICT', reason: 'ambiguous_time_precision_match', candidateTransactionIds: timeCandidates };
@@ -1453,7 +1474,7 @@ function pfisFindCardPaymentEventMatch(incoming, rawEvidence, sourceType) {
     if (pfisNormalizeType(existing.type) !== 'card_payment' && !pfisTruthy(existing.isCardPayment)) return;
 
     const existingAmount = Number(existing.amount);
-    if (!isFinite(existingAmount) || Math.abs(Math.abs(existingAmount) - Math.abs(incomingAmount)) >= 1) return;
+    if (!isFinite(existingAmount) || !pfisSameMoney(Math.abs(existingAmount), Math.abs(incomingAmount))) return;
 
     const existingDate = pfisParseDateValue(existing.dateTime);
     if (!existingDate) return;
@@ -1496,13 +1517,14 @@ function pfisFindCardPaymentEventMatch(incoming, rawEvidence, sourceType) {
       pfisNormalizeAccountType(incoming.accountType) === 'creditcard';
     const existingRef = pfisNormalizeReference(existing.refNo);
     const incomingRef = pfisNormalizeReference(incoming.refNo);
-    if (isSameChannelIssuerReplay && !isOppositeFlow && existingRef && incomingRef && existingRef !== incomingRef) return;
+    if (isSameChannelIssuerReplay && !isOppositeFlow && !(existingRef && existingRef === incomingRef)) return;
     if (bothCreditCardAccounts && accountA && accountB && accountA !== accountB) return;
     if (bothCreditCardAccounts && existing.cardName && incoming.cardName &&
         pfisNormalizeMerchant(existing.cardName) !== pfisNormalizeMerchant(incoming.cardName)) return;
 
     candidates.push({
       transactionId: existing.transactionId,
+      reverseFlow: existingAmount > 0 && incomingAmount < 0,
       reason: isOppositeFlow
         ? 'cross_channel_card_payment_opposite_flow_issuer_amount_48h'
         : (isSameChannelIssuerReplay
@@ -1513,6 +1535,8 @@ function pfisFindCardPaymentEventMatch(incoming, rawEvidence, sourceType) {
 
   const unique = pfisUniqueBy(candidates, 'transactionId');
   if (unique.length === 1) {
+    if (unique[0].reverseFlow) return { status: 'CONFLICT', reason: 'card_payment_reverse_flow_requires_review',
+      candidateTransactionIds: [unique[0].transactionId] };
     return { status: 'MATCHED', transactionId: unique[0].transactionId, reason: unique[0].reason };
   }
   if (unique.length > 1) {
@@ -1556,7 +1580,11 @@ function pfisLinkPaymentEventSource(match, parsed, evidenceText, params, request
     notes: pfisBuildSourceNotes_({ phase: 'PAYMENT_EVENT_RECONCILE', reason: match.reason, transactionId: transactionId }, parsed, params),
     requestId: requestId, batchId: pfisString(params.batchId)
   });
-  pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, configResult, requestId);
+  const canonical = pfisGetTransaction(transactionId, false);
+  if (canonical && pfisSameMoney(canonical.amount, parsed.amount) &&
+      pfisNormalizeBank(canonical.bank) === pfisNormalizeBank(parsed.bank) &&
+      pfisNormalizeAccountType(canonical.accountType) === pfisNormalizeAccountType(parsed.accountType))
+    pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, configResult, requestId);
   pfisAppendChangeOnce('payment-event-source-linked:' + sourceId, {
     transactionId: transactionId, targetTable: PFIS_SHEETS.sources, actor: 'system_payment_event',
     field: 'Payment Event Evidence Linked', oldValue: '', newValue: transactionId,
@@ -1580,8 +1608,8 @@ function pfisLinkPaymentEventSource(match, parsed, evidenceText, params, request
  * fields. This is likely paired evidence, not a unique bank event ID.
  */
 function pfisSbiDateOnlySpendEvidence_(rawEvidence, amount, date, merchant, identifier) {
-  const text = pfisSanitizeRawText(rawEvidence, false);
-  const match = text.match(/^(?:this is to inform you that,\s*)?Rs\.\s*([\d,]+\.\d{2})\s+spent on your SBI Credit Card ending\s+(\d{4})\s+at\s+(.+?)\s+on\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\.(?:\s|$)/i);
+  const text = pfisSanitizeRawText(pfisAlertBody_(rawEvidence), false);
+  const match = text.match(/\bRs\.?\s*([\d,]+(?:\.\d{1,2})?)\s+spent on your SBI Credit Card ending\s+(\d{4})\s+at\s+(.+?)\s+on\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\.(?:\s|$)/i);
   if (!match) return '';
   const sourceAmount = -pfisParseAmount(match[1], false);
   const sourceDate = pfisParseInputDate(match[4]);
@@ -1625,12 +1653,24 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
   const accountTypeConflict = !!existingType && !!incomingType && existingType !== incomingType;
   const existingSourceMeta = pfisParseProcessingMeta(existingSource.notes) || {};
   const existingAccountIdentity = pfisGetEvidenceAccountIdentity(
-    existingSource.rawBody, existing.account, existingSourceMeta.accountAlias);
+    existingSource.rawBody, existing.account, existingSourceMeta.accountAlias, existing.bank, existing.accountType);
   const incomingAccountIdentity = pfisGetEvidenceAccountIdentity(
-    incoming.rawEvidence, incoming.account, incoming.accountAlias);
+    incoming.rawEvidence, incoming.account, incoming.accountAlias, incoming.bank, incoming.accountType);
   const accountIdentityConflict = !!existingAccountIdentity.value && !!incomingAccountIdentity.value &&
     pfisNormalizeMerchant(existingAccountIdentity.value) !== pfisNormalizeMerchant(incomingAccountIdentity.value);
   const accountIdentityAmbiguous = existingAccountIdentity.ambiguous || incomingAccountIdentity.ambiguous;
+
+  if (sameRef && sameDay) {
+    if (!sameAmount || accountConflict || accountTypeConflict || accountIdentityAmbiguous || accountIdentityConflict) {
+      return {
+        kind: 'CONFLICT', reason: !sameAmount ? 'same_reference_amount_conflict' :
+          (accountConflict ? 'account_identifier_conflict' :
+            (accountTypeConflict ? 'account_type_conflict' :
+              (accountIdentityAmbiguous ? 'account_identity_ambiguous' : 'account_identity_conflict')))
+      };
+    }
+    return { kind: 'MATCH', reason: 'exact_reference_amount_bank_day' };
+  }
 
   // Date-only/fallback clocks cannot be compared as precise transaction times.
   // A unique amount + day + party + account match is sufficient corroboration,
@@ -1659,7 +1699,16 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
           return { kind: 'MATCH', reason: 'sbi_date_only_spend_evidence_match', dateOnlyMatch: true };
         }
       }
-      return { kind: 'NO_MATCH', reason: 'date_only_explicit_account_identity_unavailable' };
+      const rawOld = pfisNormalizeAccountIdentifier(pfisExtractAccountIdentifier(existingSource.rawBody));
+      const rawNew = pfisNormalizeAccountIdentifier(pfisExtractAccountIdentifier(incoming.rawEvidence));
+      const sbiSpendTemplate = pfisNormalizeBank(existing.bank) === 'sbicard' &&
+        /\bspent on your SBI Credit Card\b/i.test(existingSource.rawBody || '') &&
+        /\bspent on your SBI Credit Card\b/i.test(incoming.rawEvidence || '');
+      if (!sbiSpendTemplate && existingType && existingType === incomingType && existingId && existingId === incomingId &&
+          /^suffix:\d{4}$/.test(existingId) && rawOld === existingId && rawNew === incomingId) {
+        return { kind: 'MATCH', reason: 'date_only_numeric_account_match', dateOnlyMatch: true };
+      }
+      return { kind: 'TIME_PRECISION', reason: 'date_only_explicit_account_identity_unavailable' };
     }
     return {
       kind: 'MATCH',
@@ -1683,17 +1732,6 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
     return { kind: 'MATCH', reason: 'exact_time_amount_bank_resolved_account_generic_merchant' };
   }
 
-  if (sameRef && sameDay) {
-    if (!sameAmount || accountConflict || accountTypeConflict || accountIdentityAmbiguous || accountIdentityConflict) {
-      return {
-        kind: 'CONFLICT', reason: !sameAmount ? 'same_reference_amount_conflict' :
-          (accountConflict ? 'account_identifier_conflict' :
-            (accountTypeConflict ? 'account_type_conflict' :
-              (accountIdentityAmbiguous ? 'account_identity_ambiguous' : 'account_identity_conflict')))
-      };
-    }
-    return { kind: 'MATCH', reason: 'exact_reference_amount_bank_day' };
-  }
 
   if (otherwiseSameCore && withinFive && (accountConflict || accountTypeConflict || accountIdentityConflict)) {
     return { kind: 'CONFLICT', reason: accountConflict ? 'account_identifier_conflict' :
@@ -1749,40 +1787,46 @@ function pfisFindSameChannelDuplicate(incoming, sourceType, merchant) {
     let timeMatch = false;
     let exactDateTime = false;
     let dateOnlyMatch = false;
+    let sharedReference = false;
     relevantSources.forEach(function (source) {
       const sourceRef = pfisNormalizeReference(source.extractedReferenceNo) ||
         pfisNormalizeReference(existing.refNo);
       if (incomingReference && sourceRef && incomingReference !== sourceRef) return;
+      const sourceId = pfisNormalizeAccountIdentifier(source.accountIdentifier);
+      if (sourceId && incomingId && sourceId !== incomingId) return;
       const sourceDate = pfisParseDateValue(source.extractedDate);
+      const sameSourceRef = !!incomingReference && pfisNormalizeReference(source.extractedReferenceNo) === incomingReference &&
+        pfisSameCalendarDay(source.extractedDate, incoming.datetime);
       const hasPreciseTimes = pfisIsPrecision(source.datePrecision) && pfisIsPrecision(incoming.datePrecision);
-      if (!hasPreciseTimes) {
-        if (!sameDay || !sameAmount || !sameBank) return;
-        const sourceMeta = pfisParseProcessingMeta(source.notes) || {};
-        const sourceAccountIdentity = pfisGetEvidenceAccountIdentity(
-          source.rawBody, existing.account, sourceMeta.accountAlias);
-        const incomingAccountIdentity = pfisGetEvidenceAccountIdentity(
-          incoming.rawEvidence, incoming.account, incoming.accountAlias);
-        if (sourceAccountIdentity.ambiguous || incomingAccountIdentity.ambiguous) return;
-        if (!sourceAccountIdentity.value || !incomingAccountIdentity.value ||
-            !sourceAccountIdentity.explicit || !incomingAccountIdentity.explicit ||
+      const sourceMeta = pfisParseProcessingMeta(source.notes) || {};
+      const sourceAccountIdentity = pfisGetEvidenceAccountIdentity(
+          source.rawBody, existing.account, sourceMeta.accountAlias, existing.bank, existing.accountType);
+      const incomingAccountIdentity = pfisGetEvidenceAccountIdentity(
+          incoming.rawEvidence, incoming.account, incoming.accountAlias, incoming.bank, incoming.accountType);
+      if (sourceAccountIdentity.ambiguous || incomingAccountIdentity.ambiguous) return;
+      if (sourceAccountIdentity.value && incomingAccountIdentity.value &&
             pfisNormalizeMerchant(sourceAccountIdentity.value) !== pfisNormalizeMerchant(incomingAccountIdentity.value)) return;
+      if (!hasPreciseTimes) {
+        if (!sameDay || !pfisSameCalendarDay(source.extractedDate, incoming.datetime)) return;
+        if (sameSourceRef) sharedReference = true;
         dateOnlyMatch = true;
         return;
       }
+      if (sameSourceRef) sharedReference = true;
       if (!sourceDate || !incomingDatetime) return;
       const difference = Math.abs(sourceDate.getTime() - incomingDatetime.getTime());
       if (difference <= PFIS_MATCH_WINDOW_MS) timeMatch = true;
       if (difference === 0) exactDateTime = true;
     });
 
-    if (dateOnlyMatch) {
+    if (dateOnlyMatch || sharedReference) {
       candidates.push({
         transactionId: existing.transactionId,
         sourceId: relevantSources[0].sourceId,
-        reason: 'date_amount_account_counterparty_match',
-        exactDateTime: false,
-        dateOnlyMatch: true,
-        referenceMatch: !!incomingReference && !!existingRef && incomingReference === existingRef,
+        reason: sharedReference ? 'same_channel_shared_reference' : 'date_only_same_channel_review',
+        exactDateTime: exactDateTime,
+        dateOnlyMatch: dateOnlyMatch,
+        referenceMatch: sharedReference,
         source: relevantSources[0],
         existing: existing
       });
@@ -1797,7 +1841,7 @@ function pfisFindSameChannelDuplicate(incoming, sourceType, merchant) {
       exactDateTime: exactDateTime,
       dateOnlyMatch: false,
       referenceConflict: referenceConflict,
-      referenceMatch: !!incomingReference && !!existingRef && incomingReference === existingRef,
+      referenceMatch: sharedReference,
       source: relevantSources[0],
       existing: existing
     });
@@ -1810,27 +1854,27 @@ function pfisFindSameChannelDuplicate(incoming, sourceType, merchant) {
     return a.transactionId.localeCompare(b.transactionId);
   });
 
+  const referenceCandidates = candidates.filter(function (candidate) { return candidate.referenceMatch; });
+  if (referenceCandidates.length === 1) return referenceCandidates[0];
+  if (referenceCandidates.length > 1) return Object.assign({}, referenceCandidates[0], {
+    exactDateTime: false, referenceMatch: false, reason: 'ambiguous_same_channel_reference'
+  });
   const exactCandidates = candidates.filter(function (candidate) { return candidate.exactDateTime; });
   if (exactCandidates.length === 1) return exactCandidates[0];
   if (exactCandidates.length > 1) {
     const withReference = exactCandidates.filter(function (candidate) { return candidate.referenceMatch; });
     if (withReference.length === 1) return withReference[0];
     return Object.assign({}, exactCandidates[0], {
-      exactDateTime: false,
+      exactDateTime: false, referenceMatch: false,
       ambiguousExactMatch: true,
       reason: 'ambiguous_exact_same_channel_duplicate'
     });
   }
 
-  const selected = pfisChooseDateOnlyCanonicalCandidate(candidates);
-  if (selected) {
-    return Object.assign({}, selected.selected, {
-      relatedDuplicateTransactionIds: selected.relatedDuplicateTransactionIds
-    });
-  }
+  if (candidates.length === 1) return candidates[0];
   if (candidates.some(function (candidate) { return candidate.dateOnlyMatch; })) {
     return Object.assign({}, candidates[0], {
-      exactDateTime: false, dateOnlyMatch: false, ambiguousDateOnlyMatch: true,
+      exactDateTime: false, referenceMatch: false, dateOnlyMatch: false, ambiguousDateOnlyMatch: true,
       reason: 'ambiguous_date_only_same_channel_match'
     });
   }
@@ -1874,7 +1918,7 @@ function pfisRecordSuppressedSameChannelDuplicate(duplicate, parsed, evidenceTex
     sourceId: sourceId, rowNumber: sourceRowNumber, sourceType: sourceType,
     transactionId: transactionId, matchReason: reason,
     relatedDuplicateTransactionIds: duplicate.relatedDuplicateTransactionIds || []
-  }, requestId, 'Date-only event identity matched; amount, day, bank, account and recipient/merchant agree. No second Transaction Log row was inserted.');
+  }, requestId, duplicate.exactDateTime ? 'Exact transaction time and compatible facts matched; no second ledger row inserted.' : 'Shared non-empty reference and compatible facts matched; no second ledger row inserted.');
 }
 
 function pfisCompleteSuppressedSameChannelDuplicate(sourceInfo, requestId, notes) {
@@ -1893,9 +1937,9 @@ function pfisCompleteSuppressedSameChannelDuplicate(sourceInfo, requestId, notes
   pfisAppendChangeOnce('same-channel-duplicate-suppressed:' + sourceId, {
     transactionId: transactionId, targetTable: PFIS_SHEETS.sources, actor: 'system_matching',
     field: 'Duplicate Source Suppressed', oldValue: '', newValue: transactionId,
-    reason: pfisString(sourceInfo.matchReason) === 'date_amount_account_counterparty_match'
-      ? 'Same-channel source matched by same signed amount, IST calendar day, bank/account identity and recipient/merchant; source linked without inserting a second ledger row.'
-      : 'Same-channel source matched exact transaction datetime, amount, bank and merchant with compatible account/reference; source linked to existing transaction without a second ledger row.',
+    reason: pfisString(sourceInfo.matchReason) === 'same_channel_shared_reference'
+      ? 'Same-channel source matched a shared non-empty reference and compatible financial facts; source linked without a second ledger row.'
+      : 'Same-channel source matched a strong existing event identity; source linked without a second ledger row.',
     requestId: requestId
   });
   pfisFinalizeSource(sourceRowNumber, 'DUPLICATE_SUPPRESSED',
@@ -2140,15 +2184,26 @@ function pfisAppendChangeOnceBatch(events) {
   return pending.map(function (_, index) { return startRow + index; });
 }
 
-function pfisFindSourceByHash(hash, sourceType, ignoreSourceId, ignoreParseFailed, ignoreOrphaned) {
+function pfisFindSourceByHash(hash, sourceType, ignoreSourceId, ignoreParseFailed, ignoreOrphaned, evidenceText, params) {
   // Source cache is built once per request and invalidated after source writes.
   // Reuse it here so ingest doesn't scan the entire Source Log twice per call.
   const rows = pfisGetSourceCache().allRows;
+  const normalizedBody = evidenceText === undefined ? null : pfisNormalizeEvidence(pfisAlertBody_(evidenceText));
+  const newReceived = evidenceText === undefined ? null : pfisGetSourceReceivedAt(Object.assign({}, params || {}, { originalText: evidenceText }));
   for (let i = rows.length - 1; i >= 0; i--) {
     const source = rows[i];
     if (pfisString(source.sourceId) === pfisString(ignoreSourceId)) continue;
-    if (pfisString(source.sourceHash) !== hash) continue;
     if (pfisNormalizeSourceType(source.sourceType) !== sourceType) continue;
+    // Legacy envelope hashes remain replayable. Real receipt time, unlike
+    // capture time, distinguishes separate notifications with identical text.
+    if (pfisString(source.sourceHash) !== hash &&
+        (evidenceText === undefined || pfisNormalizeEvidence(pfisAlertBody_(source.rawBody)) !==
+          normalizedBody)) continue;
+    if (evidenceText !== undefined) {
+      const oldMeta = pfisParseProcessingMeta(source.notes);
+      const oldReceived = pfisGetSourceReceivedAt({ originalText: source.rawBody, receivedAt: oldMeta.sourceReceivedAt });
+      if (oldReceived && newReceived && oldReceived.getTime() !== newReceived.getTime()) continue;
+    }
     const status = pfisString(source.parseStatus).toUpperCase();
     if (status === 'SUPERSEDED' || status === 'SERVER_ERROR') continue;
     if (ignoreParseFailed && status === 'PARSE_FAILED') continue;
@@ -2284,7 +2339,7 @@ function pfisGetTransaction(transactionId, includeEvidence) {
 }
 
 function pfisGetVerificationState(transactionId, validationFlag) {
-  if (String(validationFlag || '').toUpperCase() === 'REJECTED') {
+  if (['REJECTED', 'DUPLICATE_REJECTED'].indexOf(String(validationFlag || '').toUpperCase()) >= 0) {
     return { status: 'REJECTED', source: '', sourceCount: 0, sourceTypes: [] };
   }
   const allLinked = pfisSourceRowsForTransaction(transactionId).filter(function (source) {
@@ -2329,6 +2384,8 @@ function pfisGetTransactionDatePrecision(transactionId) {
   const index = pfisBuildSourceIndex();
   const sources = index[transactionId] || [];
   if (sources.some(function (s) { return s.datePrecision === 'DATETIME'; })) return 'DATETIME';
+  if (sources.some(function (s) { return s.datePrecision === 'RECEIVED_TIME_FALLBACK'; })) return 'RECEIVED_TIME_FALLBACK';
+  if (sources.some(function (s) { return s.datePrecision === 'CAPTURED_TIME_FALLBACK'; })) return 'CAPTURED_TIME_FALLBACK';
   if (sources.some(function (s) { return s.datePrecision === 'DATE_ONLY'; })) return 'DATE_ONLY';
   return 'UNKNOWN';
 }
@@ -3092,16 +3149,18 @@ function pfisReclassifyTransactionFromEvidence(params, requestId) {
   };
   const ruleResult = pfisEvaluateRules(parsed, rawEvidence);
   const categories = pfisGetCategoryList();
-  const category = pfisCleanText(ruleResult.category);
+  const configOnly = ['config_mapping_ambiguous', 'config_mapping_unresolved'].indexOf(pfisReviewReasonCode_(current.reviewReason)) >= 0 &&
+    !ruleResult.ruleApplied && categories.indexOf(pfisCleanText(current.category)) >= 0;
+  const category = configOnly ? pfisCleanText(current.category) : pfisCleanText(ruleResult.category);
   const type = pfisNormalizeType(ruleResult.typeOverride || current.type);
-  if (!ruleResult.ruleApplied || !category || categories.indexOf(category) < 0 || !type) {
+  if ((!ruleResult.ruleApplied && !configOnly) || !category || categories.indexOf(category) < 0 || !type) {
     return { success: false, status: 'UPDATE_REJECTED', error: 'RULE_CLASSIFICATION_UNRESOLVED',
       message: 'Current Rules did not produce one active category and valid transaction type from the linked evidence. No fields were changed.',
       transactionId: transactionId, suggestedCategory: category, suggestedType: type, requestId: requestId };
   }
 
   const configResult = pfisResolveConfig(parsed, rawEvidence);
-  if (!configResult || configResult.ambiguous || configResult.unresolved) {
+  if (!configResult || configResult.ambiguous || configResult.unresolved || !pfisCleanText(configResult.account)) {
     return { success: false, status: 'UPDATE_REJECTED', error: 'CONFIG_MAPPING_UNRESOLVED',
       message: 'Current Config did not resolve one unambiguous account mapping from source evidence. No fields were changed.',
       transactionId: transactionId, requestId: requestId };
@@ -3121,9 +3180,11 @@ function pfisReclassifyTransactionFromEvidence(params, requestId) {
   if (configResult.identityEvidence || !pfisString(next.account)) next.account = pfisString(configResult.account);
   if (!pfisString(next.cardName)) next.cardName = pfisString(configResult.cardName);
   if (!pfisString(next.instrument)) next.instrument = pfisString(configResult.instrument);
-  next.ruleApplied = pfisSetCategoryFallbackMarker_(ruleResult.ruleApplied, false);
-  next.ruleType = pfisString(ruleResult.ruleType);
-  next.categoryConfidence = pfisParseConfidence(ruleResult.confidence);
+  if (!configOnly) {
+    next.ruleApplied = pfisSetCategoryFallbackMarker_(ruleResult.ruleApplied, false);
+    next.ruleType = pfisString(ruleResult.ruleType);
+    next.categoryConfidence = pfisParseConfidence(ruleResult.confidence);
+  }
   next.isInvestment = type === 'investment';
   next.isCardPayment = type === 'card_payment';
   next.lastUpdatedAt = new Date();
@@ -3142,7 +3203,7 @@ function pfisReclassifyTransactionFromEvidence(params, requestId) {
   // behind. Clear only known classification/configuration reasons; never clear an
   // unrelated/manual review reason or any duplicate/source-conflict flag.
   const canClearClassificationReason =
-    classificationReviewReasons.indexOf(reviewReason) >= 0 &&
+    classificationReviewReasons.indexOf(pfisReviewReasonCode_(reviewReason)) >= 0 &&
     pfisIsMatchableMerchant(pfisNormalizeMerchant(current.merchant));
   if (canClearClassificationReason) {
     next.reviewReason = '';
@@ -3544,9 +3605,20 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
     ['userNotes', pfisGetTrustedPurposeFromRule(
       ruleResult, ruleResult.merchantOverride || parsed.merchant, parsed.datetime)]
   ];
+  // Only corroborating same-account/same-direction evidence may fill balance
+  // and reference. A settlement notification may describe a different leg.
+  const existing = pfisGetTransaction(transactionId, false);
+  if (existing && pfisSameMoney(existing.amount, parsed.amount) &&
+      pfisNormalizeBank(existing.bank) === pfisNormalizeBank(parsed.bank) &&
+      pfisNormalizeAccountType(existing.accountType) === pfisNormalizeAccountType(parsed.accountType) &&
+      (!existing.account || !pfisResolveCanonicalAccount(ruleResult, configResult) ||
+        existing.account === pfisResolveCanonicalAccount(ruleResult, configResult))) {
+    fieldsToFill.push(['refNo', pfisCleanText(parsed.refNo)], ['counterparty', pfisCleanText(parsed.counterparty)],
+      ['balanceAfter', typeof parsed.balanceAfter === 'number' && isFinite(parsed.balanceAfter) ? parsed.balanceAfter : '']);
+  }
   fieldsToFill.forEach(function (item) {
     const col = PFIS_TX_FIELDS.indexOf(item[0]) + 1;
-    if (col < 1 || !item[1]) return;
+    if (col < 1 || item[1] === '' || item[1] === undefined || item[1] === null) return;
     const oldValue = sheet.getRange(rowNumber, col).getValue();
     if (pfisString(oldValue)) return;
     sheet.getRange(rowNumber, col).setValue(item[1]);
@@ -3583,6 +3655,9 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
  * The single Review Reason cell remains a primary reason, not a lossy replacement
  * for independent configuration and reconciliation findings.
  */
+function pfisReviewReasonCode_(reason) {
+  return (pfisString(reason).toLowerCase().match(/^[a-z][a-z0-9_]*/) || [''])[0];
+}
 function pfisIsPersistentReviewReason(reason) {
   return [
     'config_mapping_ambiguous', 'config_mapping_unresolved', 'time_precision_unavailable',
@@ -3590,8 +3665,9 @@ function pfisIsPersistentReviewReason(reason) {
     'same_reference_conflicting_transaction_facts', 'ambiguous_cross_channel_match',
     'ambiguous_time_precision_match', 'ambiguous_exact_same_channel_duplicate',
     'same_channel_reference_conflict_needs_review', 'recovered_conflict',
-    'source_conflict', 'duplicate_candidate', 'client_requested_review'
-  ].indexOf(pfisString(reason).toLowerCase()) >= 0;
+    'source_conflict', 'duplicate_candidate', 'client_requested_review', 'cross_channel_reference_conflict',
+    'card_payment_reverse_flow_requires_review', 'ambiguous_date_only_spend_match'
+  ].indexOf(pfisReviewReasonCode_(reason)) >= 0;
 }
 
 /** Keep legacy Needs Review/Review Status columns synchronized after rule-based
@@ -3604,7 +3680,9 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId) {
   const flag = pfisString(row.validationFlag).toUpperCase();
   if (['DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT'].indexOf(flag) >= 0) return;
 
-  const oldNeedsReview = !!row.needsReview;
+  const oldNeedsReview = pfisTruthy(row.needsReview);
+  // Reconciliation enrichment must not reopen a valid, already approved row.
+  if (!oldNeedsReview && flag === 'VALID' && pfisString(row.reviewStatus).toUpperCase() === 'APPROVED') return;
   const oldReason = pfisString(row.reviewReason);
   let needsReview = oldNeedsReview;
   let reason = oldReason;
@@ -4057,7 +4135,7 @@ function pfisResolveConfig(parsed, rawEvidence) {
   const bankKey = pfisNormalizeBank(parsed.bank);
   const typeKey = pfisNormalizeAccountType(parsed.accountType);
   const merchantKey = pfisNormalizeMerchant(parsed.merchant);
-  const rawText = pfisSanitizeRawText(rawEvidence, false);
+  const rawText = pfisSanitizeRawText(pfisAlertBody_(rawEvidence), false);
   const rawKey = pfisNormalizeMerchant(rawText);
   // Card-product identity is taken from the issuer/product part before "at MERCHANT".
   const cardContextText = rawText.split(/\bat\s+/i)[0];
@@ -4068,9 +4146,9 @@ function pfisResolveConfig(parsed, rawEvidence) {
   // For card purchases, a card-specific suffix in original evidence is stronger
   // than the AI-extracted alias or generic merchant/product hints. Only use
   // unconditional, bank- and type-specific numeric Config mappings here.
-  const cardSuffix = rawText.match(/\b(?:credit\s+card|card)\s*(?:ending|ends?\s+in|no\.?|number|#)\s*[:.-]?\s*(?:[xX*]{2,}\s*)?(\d{4})\b/i);
+  const cardSuffix = rawText.match(/\b(?:credit\s+card|card)\s*(?:ending(?:\s+(?:with|in))?|ends?\s+in|no\.?|number|#)\s*[:.-]?\s*(?:[xX*]{2,}\s*)?(\d{4})\b/i);
   const suffixRows = typeKey === 'creditcard' && bankKey &&
-    pfisNormalizeType(parsed.type) === 'expense' && cardSuffix &&
+    ['expense', 'refund'].indexOf(pfisNormalizeType(parsed.type)) >= 0 && cardSuffix &&
     identifier === pfisNormalizeAccountIdentifier(cardSuffix[1]) ? configs.filter(function (cfg) {
       return !!pfisCleanText(cfg.account) &&
         pfisNormalizeBank(cfg.bank) === bankKey &&
@@ -4310,21 +4388,48 @@ function pfisNormalizeSourceDatePrecision(parsed, evidenceText, params) {
   return parsed;
 }
 
+// Recognize the structured Shortcut envelope, not arbitrary MESSAGE: text.
+function pfisShortcutEnvelope_(value) {
+  const raw = String(value || '').replace(/\r\n?/g, '\n');
+  const match = raw.match(/^\s*SOURCE_TYPE:[^\n]*\n([\s\S]*?)^MESSAGE:[ \t]*(?:\n)?([\s\S]*)$/m);
+  if (!match || match.index !== 0) return { body: raw, metadata: '' };
+  return { body: match[2], metadata: match[1] };
+}
+function pfisAlertBody_(value) { return pfisShortcutEnvelope_(value).body; }
+
 function pfisHasClockTimeInEvidence_(evidenceText) {
-  const raw = String(evidenceText || '');
+  const raw = pfisAlertBody_(evidenceText);
   return /\b\d{1,2}:\d{2}(?::\d{2})?\b/.test(raw) || /\b\d{1,2}\s*(?:AM|PM)\b/i.test(raw);
 }
 
 function pfisParseShortcutTimestamp_(value) {
   if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
-  const text = pfisString(value);
+  const text = pfisSanitizeRawText(value, false);
   if (!text) return null;
+  const named = text.match(/^([A-Za-z]{3,9})\s+(\d{1,2}),\s*(\d{4})\s+at\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  if (named) {
+    const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+    const month = months.findIndex(function (m) { return m === named[1].toLowerCase() || m.slice(0,3) === named[1].toLowerCase(); }) + 1;
+    let hour = Number(named[4]);
+    if (!month || hour < 1 || hour > 12) return null;
+    hour = hour % 12 + (named[7].toUpperCase() === 'PM' ? 12 : 0);
+    const year = Number(named[3]), day = Number(named[2]), minute = Number(named[5]), second = Number(named[6] || 0);
+    if (!pfisValidCalendarDate(null, year, month, day, hour, minute, second)) return null;
+    return pfisCreateIndiaDate(year, month, day, hour, minute, second);
+  }
   const parsed = pfisParseInputDate(text);
   return parsed && parsed.precision === 'DATETIME' ? parsed.date : null;
 }
 
-function pfisGetSourceReceivedAt(params) { return pfisParseShortcutTimestamp_(params && params.receivedAt); }
-function pfisGetCapturedAt(params) { return pfisParseShortcutTimestamp_(params && params.capturedAt); }
+function pfisEnvelopeTime_(params, key, label) {
+  if (!params) return null;
+  if (params[key] !== undefined && params[key] !== null && pfisString(params[key])) return pfisParseShortcutTimestamp_(params[key]);
+  const metadata = pfisShortcutEnvelope_(params.originalText).metadata;
+  const match = metadata.match(new RegExp('^' + label + ':[ \\t]*(.+)$', 'm'));
+  return match ? pfisParseShortcutTimestamp_(match[1]) : null;
+}
+function pfisGetSourceReceivedAt(params) { return pfisEnvelopeTime_(params, 'receivedAt', 'RECEIVED_AT'); }
+function pfisGetCapturedAt(params) { return pfisEnvelopeTime_(params, 'capturedAt', 'CAPTURED_AT'); }
 function pfisGetSourceLogReceivedAt(params) { return pfisGetSourceReceivedAt(params) || pfisGetCapturedAt(params) || new Date(); }
 
 function pfisBuildSourceNotes_(baseMeta, parsed, params) {
@@ -4383,7 +4488,11 @@ function pfisParseTxnString(raw) {
   if (!dateInfo || !isFinite(amount) || amount === 0 || !bank) return null;
   if (!isLegacyTenField && allowedDateBases.indexOf(datetimeBasis) < 0) return null;
   if (datetimeBasis === 'TRANSACTION_TIME' && dateInfo.precision !== 'DATETIME') return null;
-  if (datetimeBasis === 'DATE_ONLY' && dateInfo.precision !== 'DATE_ONLY') return null;
+  if (datetimeBasis === 'DATE_ONLY' && dateInfo.precision !== 'DATE_ONLY') {
+    if (Utilities.formatDate(dateInfo.date, PFIS_TIME_ZONE, 'HH:mm:ss') !== '00:00:00' ||
+        dateInfo.date.getMilliseconds() !== 0) return null;
+    dateInfo.precision = 'DATE_ONLY';
+  }
   if (datetimeBasis.indexOf('_FALLBACK') >= 0 && dateInfo.precision !== 'DATETIME') return null;
 
   return {
@@ -4494,17 +4603,21 @@ function pfisParseAmount(value, allowBlank) {
 }
 
 function pfisExtractAccountIdentifier(rawEvidence) {
-  const text = pfisSanitizeRawText(rawEvidence, false);
+  const text = pfisSanitizeRawText(pfisAlertBody_(rawEvidence), false);
   if (!text) return '';
   const patterns = [
-    /\b(?:a\/c|account)\s*(?:no\.?|number|#)\s*[:.-]?\s*([xX*]{2,}\s*\d{0,8}|\d{4,8})/i,
-    /\bcard\s*(?:no\.?|number|#)\s*[:.-]?\s*([xX*]{2,}\s*\d{0,8}|\d{4,8})/i,
-    /\b(?:ending|ends?\s+in|last\s+(?:four|4|digits?))\s*[:.-]?\s*(?:[xX*]{2,}\s*)?(\d{4})\b/i,
-    /\b(?:a\/c|account|card)\s*[:.-]?\s*([xX*]{2,}\s*\d{0,8}|\d{4,8})/i
+    /\b(?:a\/c|account)\s*(?:no\.?|number|#)\s*[:.-]?\s*([xX*]{2,}\s*\d*|\d{4,})/i,
+    /\bcard\s*(?:no\.?|number|#)\s*[:.-]?\s*([xX*]{2,}\s*\d*|\d{4,})/i,
+    /\b(?:ending(?:\s+(?:with|in))?|ends?\s+in|last\s+(?:four|4|digits?))\s*[:.-]?\s*(?:[xX*]{2,}\s*)?(\d{4})\b/i,
+    /\b(?:a\/c|account|card)\s*[:.-]?\s*([xX*]{2,}\s*\d*|\d{4,})/i
   ];
   for (let i = 0; i < patterns.length; i++) {
     const match = text.match(patterns[i]);
-    if (match && match[1]) return String(match[1]).replace(/\s+/g, '').trim();
+    if (match && match[1]) {
+      const token = String(match[1]).replace(/\s+/g, '').trim();
+      const digits = token.match(/\d{4,}$/);
+      return digits ? digits[0].slice(-4) : token;
+    }
   }
   return '';
 }
@@ -4512,9 +4625,9 @@ function pfisExtractAccountIdentifier(rawEvidence) {
 function pfisNormalizeAccountIdentifier(value) {
   let token = pfisCleanText(value).toLowerCase().replace(/[\s-]/g, '');
   if (!token || /^(?:x+|\*+|na|n\/a|unknown|none|null|notavailable|xx|-)$/i.test(token)) return '';
-  const masked = token.match(/^[x*]+(\d{2,8})$/i);
+  const masked = token.match(/^[x*]+(\d{2,})$/i);
   if (masked) return 'suffix:' + masked[1].slice(-4);
-  if (/^\d{4,8}$/.test(token)) return 'suffix:' + token.slice(-4);
+  if (/^\d{4,}$/.test(token)) return 'suffix:' + token.slice(-4);
   // Don't allow arbitrary descriptive words to act as identity.
   if (!/[0-9]/.test(token)) return '';
   return 'id:' + token.replace(/[^a-z0-9]/g, '');
@@ -5051,6 +5164,7 @@ function pfisSearchTransactions(params, requestId) {
   const minAmount = filters.minAmount === undefined || filters.minAmount === '' ? null : Number(filters.minAmount);
   const maxAmount = filters.maxAmount === undefined || filters.maxAmount === '' ? null : Number(filters.maxAmount);
   const all = pfisReadTransactions().filter(function (tx) {
+    if (!pfisTruthy(filters.includeRejected) && pfisIsRejectedTransaction_(tx)) return false;
     const date = pfisParseDateValue(tx.dateTime);
     if (date && bounds.start && date < bounds.start) return false;
     if (date && bounds.endExclusive && date >= bounds.endExclusive) return false;
@@ -5249,10 +5363,10 @@ function pfisFindSuspectedInventedMidnightTimestamps(transactions) {
     if (pfisString(source.datePrecision).toUpperCase() !== 'DATETIME') return;
     const sourceDate = pfisParseDateValue(source.extractedDate);
     if (!sourceDate || Utilities.formatDate(sourceDate, PFIS_TIME_ZONE, 'HH:mm:ss') !== '00:00:00') return;
-    const raw = String(source.rawBody || '');
+
     // Any time-like token suppresses this heuristic because it may be source context
     // rather than transaction time; false negatives are preferred to risky rewrites.
-    if (/\b\d{1,2}:\d{2}(?::\d{2})?\b/.test(raw) || /\b\d{1,2}\s*(?:AM|PM)\b/i.test(raw)) return;
+    if (pfisHasClockTimeInEvidence_(source.rawBody)) return;
     findings.push({
       transactionId: tx.transactionId, dateTime: tx.dateTime, merchant: tx.merchant,
       sourceId: source.sourceId, sourceType: source.sourceType,
@@ -5304,9 +5418,15 @@ function pfisGetDataQuality(params, requestId) {
   return { success: true, period: data.bounds.label, generatedAt: new Date().toISOString(), data: result, requestId: requestId };
 }
 
+function pfisIsRejectedTransaction_(tx) {
+  return ['REJECTED', 'DUPLICATE_REJECTED'].indexOf(pfisString(tx && tx.validationFlag).toUpperCase()) >= 0 ||
+    /^rejected/i.test(pfisString(tx && tx.reviewStatus));
+}
+
 function pfisPeriodTransactions(params) {
   const bounds = pfisGetPeriodBounds(params.period, params.startDate, params.endDate);
   const transactions = pfisReadTransactions().filter(function (tx) {
+    if (pfisIsRejectedTransaction_(tx)) return false;
     const date = pfisParseDateValue(tx.dateTime);
     if (!date) return false;
     if (bounds.start && date < bounds.start) return false;
@@ -5403,7 +5523,7 @@ function pfisGenerateTransactionId(dateValue) {
 function pfisMakeId(prefix) { return prefix + Utilities.getUuid().replace(/-/g, '').substring(0, 12); }
 
 function pfisComputeSourceHash(sourceType, evidenceText) {
-  return pfisComputeHash(pfisNormalizeEvidence(evidenceText) + '\nCHANNEL:' + sourceType);
+  return pfisComputeHash(pfisNormalizeEvidence(pfisAlertBody_(evidenceText)) + '\nCHANNEL:' + sourceType);
 }
 
 function pfisComputeHash(value) {
@@ -5567,6 +5687,8 @@ function pfisBuildIngestResponse(transaction, requestId, sourceType, status, sou
   const response = pfisBuildTransactionResponse(transaction, requestId, status, []);
   response.sourceType = sourceType;
   response.sourceId = sourceId || null;
+  if (['RECONCILED', 'IDEMPOTENT_REPLAY', 'DUPLICATE_SUPPRESSED'].indexOf(status) >= 0)
+    response.transactionInserted = false;
   if (transaction && transaction.validationFlag === 'SOURCE_CONFLICT') response.recorded = true;
   return response;
 }
@@ -5590,12 +5712,18 @@ function pfisApplyClientReviewIntent(response, params, requestId) {
   }
   const storedFlag = pfisString(response.transaction && response.transaction.validationFlag).toUpperCase();
   const storedReviewStatus = pfisString(response.transaction && response.transaction.reviewStatus).toUpperCase();
-  if (storedFlag === 'DUPLICATE_REJECTED' || storedReviewStatus === 'REJECTED - DUPLICATE') {
+  if (pfisIsRejectedTransaction_(response.transaction)) {
     response.reviewRequestStatus = 'NOT_APPLICABLE_ARCHIVED';
     response.nextAction = 'SHOW_RECEIPT';
     return response;
   }
 
+  if (['RECONCILED', 'IDEMPOTENT_REPLAY', 'DUPLICATE_SUPPRESSED'].indexOf(pfisString(response.status).toUpperCase()) >= 0 &&
+      storedFlag === 'VALID' && storedReviewStatus === 'APPROVED' &&
+      response.transaction && !pfisTruthy(response.transaction.needsReview)) {
+    response.reviewRequestStatus = 'ALREADY_APPROVED';
+    return response;
+  }
   const outcome = pfisMarkTransactionForClientReview(
     response.transactionId, response.sourceId, requestId);
   if (!outcome.success) {
