@@ -4619,6 +4619,25 @@
       .topbar .filter-strip { grid-column:1;grid-row:1;margin-top:0;min-width:0; }
       .topbar .nav-breadcrumb-bar { grid-column:1/-1;margin-top:2px; }
     }
+    /* Mobile keeps status actionable without a second timestamp in the toolbar. */
+    #compactDataStatus { display:none; }
+    @media(max-width:1023px) {
+      #btnAlertsPill { flex-wrap:nowrap;min-height:32px;padding-inline:7px;white-space:nowrap; }
+      #btnAlertsPill #reconBadgeText,#btnAlertsPill #freshnessLabel { display:none; }
+      #compactDataStatus { display:inline-flex;align-items:center;gap:4px;font-size:10px;line-height:1.2; }
+      #compactDataStatus::before { content:"";width:6px;height:6px;border-radius:50%;flex:none;background:currentColor; }
+      #btnAlertsPill[data-status-tone="ok"] #compactDataStatus { color:var(--accent); }
+      #btnAlertsPill[data-status-tone="sync"] #compactDataStatus { color:var(--living); }
+      #btnAlertsPill[data-status-tone="warn"] #compactDataStatus { color:var(--amber); }
+      .topbar-actions { margin-left:auto;justify-content:flex-end; }
+      .story-header-chips { align-items:stretch; }
+      .story-header-chips .hdr-stat-chip { text-align:left;min-height:40px;border-radius:12px; }
+    }
+    @media(max-width:420px) {
+      .topbar-actions .icon-btn { width:32px;height:32px; }
+      .topbar-actions #btnGuideTop { min-height:32px; }
+      #btnAlertsPill { padding-inline:6px; }
+    }
     .phase2-proof { padding:0;background:transparent;border:0; }
     [data-theme="light"] .phase2-proof { background:transparent; }
     .phase2-proof .prov-strip-summary { justify-content:flex-start; gap:8px; font-size:10px; }
@@ -4705,7 +4724,7 @@
             <span>Report</span>
           </button>
           <button class="alert-pill-btn clean" id="btnAlertsPill" aria-label="Open Data Integrity Centre">
-            <span id="reconBadgeText">Checking data</span><span class="brand-sub" id="freshnessLabel">Initializing…</span>
+            <span id="reconBadgeText">Checking data</span><span class="brand-sub" id="freshnessLabel">Initializing…</span><span id="compactDataStatus" aria-hidden="true">Checking</span>
           </button>
           <button class="icon-btn" id="btnSearch" aria-label="Search ledger">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -6527,6 +6546,36 @@
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.stopLoadingSequence();
     }
 
+    function getCompactDataStatus(healthText, freshnessText) {
+      const health=String(healthText||'Checking data');
+      const freshness=String(freshnessText||'');
+      const failed=/History incomplete/i.test(freshness);
+      const syncing=/Syncing|Initializing/i.test(freshness);
+      const fix=health.match(/^(\d+) to Fix$/i);
+      const map=health.match(/^(\d+) Unmapped$/i);
+      const issue=fix?fix[1]+' fix':map?map[1]+' map':health==='Data OK'?'':health==='Checking data'?'':'Review';
+      if(failed) return {text:issue?issue+' · Retry':'Retry',tone:'warn'};
+      if(issue) return {text:issue+(syncing?' · Sync':''),tone:'warn'};
+      if(syncing) return {text:'Syncing',tone:'sync'};
+      return health==='Data OK'?{text:'Data OK',tone:'ok'}:{text:'Checking',tone:'sync'};
+    }
+
+    function syncCompactDataStatus() {
+      const pill=document.getElementById('btnAlertsPill');
+      const health=document.getElementById('reconBadgeText');
+      const fresh=document.getElementById('freshnessLabel');
+      const compact=document.getElementById('compactDataStatus');
+      if(!pill||!health||!fresh||!compact) return;
+      const status=getCompactDataStatus(health.textContent,fresh.textContent);
+      compact.textContent=status.text;
+      pill.setAttribute('data-status-tone',status.tone);
+      const detail=[health.textContent,fresh.textContent,fresh.title].filter(Boolean).join(' · ');
+      pill.setAttribute('aria-label','Open Data Health: '+detail);
+      pill.title=detail;
+      const healthDetail=document.getElementById('dataHealthSyncDetail');
+      if(healthDetail) healthDetail.textContent=fresh.textContent+(fresh.title?' · '+fresh.title:'');
+    }
+
     function syncBootstrapChromeMetadata(data, meta) {
       const reviewItemsNow = (data && data.review && Array.isArray(data.review.items)) ? data.review.items : [];
       const accSel = document.getElementById('accountFilterSelect');
@@ -6557,7 +6606,17 @@
           freshEl.title = (data.transactions ? data.transactions.length : 0) + ' txns';
         }
       }
+      syncCompactDataStatus();
       return reviewItemsNow;
+    }
+
+    function markHistorySyncIncomplete() {
+      const freshEl=document.getElementById('freshnessLabel');
+      if(freshEl&&state.bootstrap&&state.bootstrap.isPartialHistory) {
+        freshEl.textContent='History incomplete · Refresh';
+        freshEl.title='Full history could not be synchronized';
+        syncCompactDataStatus();
+      }
     }
 
     function hydrateFullHistoryInBackground(seq, targetPeriod, targetViewMode) {
@@ -6567,7 +6626,7 @@
         .withSuccessHandler(res => {
           if (seq !== state.bootSeq) return;
           state.historySyncing = false;
-          if (!res || !res.success || !res.data) return;
+          if (!res || !res.success || !res.data) { markHistorySyncIncomplete(); return; }
           const prevTab = state.tab;
           const prevPeriod = state.period;
           const prevViewMode = state.viewMode;
@@ -6591,11 +6650,7 @@
         .withFailureHandler(() => {
           if (seq !== state.bootSeq) return;
           state.historySyncing = false;
-          const freshEl = document.getElementById('freshnessLabel');
-          if (freshEl && state.bootstrap && state.bootstrap.isPartialHistory) {
-            freshEl.textContent = 'History incomplete · Refresh';
-            freshEl.title = 'Full history could not be synchronized';
-          }
+          markHistorySyncIncomplete();
         })
         .PFIS_MOBILE_GET_BOOTSTRAP({
           sessionTicket: SESSION_TICKET,
@@ -18720,6 +18775,7 @@
                 <span class="badge ${trustCls}">${esc(trustGrade)}</span>
               </div>
               <div style="font-family:var(--font-display);font-size:17px;font-weight:700;margin-top:4px;">Ledger Verification Centre</div>
+              <div id="dataHealthSyncDetail" class="c-muted" style="font-size:11px;margin:4px 0;" role="status">${esc((document.getElementById('freshnessLabel')||{}).textContent||'Checking synchronization')}${(document.getElementById('freshnessLabel')||{}).title?' · '+esc(document.getElementById('freshnessLabel').title):''}</div>
               <div class="c-muted" style="font-size:11px;">Only genuine items needing your decision are counted here. Normal card balances &amp; historical date-only records never create noise.</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
