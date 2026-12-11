@@ -14,13 +14,17 @@
   <a href="#see-finora-in-action">Live App Tour</a> ·
   <a href="#four-dimensions-one-connected-life">Philosophy</a> ·
   <a href="#architecture-and-trust-boundaries">Architecture</a> ·
-  <a href="#future-enhancements--roadmap">Roadmap</a> ·
+  <a href="#release-status--roadmap">Release Status</a> ·
   <a href="#quick-start--verification">Quick Start</a>
 </p>
 
 ---
 
 **Project resources:** [Live project TODO & handover](TODO.md) · [Demo Transaction Log — Google Sheets](https://docs.google.com/spreadsheets/d/1hqta4MgdaTUduJVlqZs2WXzzZZw6JvsYiFGTBceKO0g/edit?usp=sharing) · [Reference workbook guide](files/README.md)
+
+**Release contract: v1.0.0** · Read-only intelligence source release · [Web-app CI: passing](https://github.com/asish312/FINORA-Living-World/actions/runs/48872386518) · [Ingestion CI: passing](https://github.com/asish312/FINORA-Living-World/actions/runs/48834024175)
+
+> Source development and synthetic regression checks are not production certification. Live acceptance remains open; see [TODO.md](TODO.md).
 
 ## Act I: The Story Inside Your Ledger
 
@@ -31,18 +35,18 @@ Most expense trackers flatten all of that into noisy red and green totals — co
 
 **FINORA reads the whole story instead:**
 1. **Capture the Truth** — Bank SMS/email notifications arrive via iOS Shortcuts and are checked against `Rules`, `Config`, and `Categories`, preserving raw source evidence and audit logs.
-2. **Keep the Math Honest** — Consumption, investments/SIPs, internal self-transfers, and credit-card settlements stay strictly separated so zero rupees are double-counted.
+2. **Keep the Math Honest** — Consumption, investments/SIPs, internal self-transfers, and credit-card settlements stay strictly separated to avoid double-counting financial events.
 3. **See What Comes Next** — Look ahead 30/60/90 days across confirmed commitments, safe daily spend runway, financial weather dips, and 5-shock stress tests.
-4. **Stay Human** — Connect your cash flow to four balanced life dimensions (**Security**, **Growth**, **Living**, **Giving**) with **Panda**, a quiet context-aware companion grounded strictly in your verified ledger.
+4. **Stay Human** — Connect your cash flow to four balanced life dimensions (**Security**, **Growth**, **Living**, **Giving**) with **FINORA Guardian**, a quiet optional companion that connects deterministic financial evidence to AI interpretation.
 
 ---
 
 ## See FINORA in Action
 
-> *All screenshots below use strictly synthetic sample figures (`Employer Payroll`, `Apex Primary Savings`, `Crest Reserve Savings`, `Apt 4B Rent`). No personal accounts, workbooks, or credentials appear anywhere in this repository.*
+> *The existing synthetic demo screenshots illustrate the product's visual direction, not the exact latest Phase 2/3 rendering. The private workbook and credentials must never be published.*
 
 ### 1. Executive Overview — Dark & Light Themes
-Follow your month in 15 seconds: AI narrative brief (*Panda Brief*), 4 KPI sparkline cards, live **Money Flow Journey** with animated particle streams, **Financial Health** readiness ring, and an always-reachable docked **Panda** assistant.
+Follow your month through a compact financial header, optional Financial Brief, core KPIs, live **Money Flow Journey**, and **Financial Health**. A personalized arrival fades away without taking permanent screen space. Evidence and calculation details remain available on demand.
 
 <table>
   <tr>
@@ -58,7 +62,7 @@ Follow your month in 15 seconds: AI narrative brief (*Panda Brief*), 4 KPI spark
 </table>
 
 ### 2. Meet Panda & Mobile-First Design
-Ask natural questions with clickable ledger transaction citations, switch Panda's mood preset (`Calm`, `Curious`, `Playful`, `Sleepy`), explore **Discover / Explore / Lighten Up / Teach Me** cards, or manage reviews cleanly on your phone.
+Ask natural questions with bounded server evidence and clickable ledger citations, explore **Discover / Explore / Lighten Up / Teach Me**, or manage reviews on your phone. The Guardian docks beside quick-add, can be dragged freely within safe bounds, glows on hover and returns home after inactivity.
 
 <table>
   <tr>
@@ -128,7 +132,9 @@ Money is a tool for a balanced life — not a high score built by cutting everyt
 - **Accounts & Net Worth** — Calm account intelligence cards, credit card utilization & settlement tracking, planned-vs-verified savings sweeps, **Net Worth Storyline**, and **Household Pulse**.
 - **Plan & Decision Theatre** — 90-day Cash Projection, Major Bill Dip alerts, 12-Month Scenario Simulator sliders, Decision Trade-Off Queue, and 5-Shock Financial Stress Test.
 - **Data Health (`Verification Centre`)** — Separates urgent fixes (`urgentActionableCount`: source conflicts, duplicates, parse failures, pending reviews, reconciliation variances) from optional historical account-mapping cleanup.
-- **Panda Companion (Option A — Executive Minimal)** — Clean bottom-right dock beside `+`, synchronized progressive skeleton loading (`15% → 100%`), chat window with guided human-like auto-typing triggers from **FINORA Guide**, and optional consent-based preferences in `PFIS_Context`.
+- **Adaptive Experience** — Manrope/Inter/JetBrains Mono typography, transparent glass chrome, compact mobile Data Health state, right-aligned desktop actions, session-scoped slow welcome, optional motion and progressive disclosure.
+- **FINORA Guardian** — Optional event-driven companion beside `+`, free drag, viewport protection, hover glow and inactivity return. Guided exploration and user-controlled preferences remain available.
+- **Agentic Intelligence** — Fresh server-owned financial evidence, comparable period analysis, category/merchant/daily drivers, risk signals, configured forecast estimates, hypothetical purchase decisions and read-only navigation. Gemini is optional.
 
 ---
 
@@ -148,14 +154,18 @@ flowchart LR
   H --> I[Mobile Data Service]
   I --> J[FINORA Web / Mobile App]
   J --> K[Interactive Analytics & Planning]
-  J --> L[Optional Panda / Gemini Advisor]
+  I --> M[Scoped Evidence and Fact Catalog]
+  M --> N[Deterministic Intelligence API]
+  M --> L[Optional Gemini Interpretation]
+  N --> J
+  L --> J
 ```
 
 | Layer | File(s) | Responsibility |
 |---|---|---|
 | **Ingestion & Accounting Engine** | [TransactionEngine.gs](src/transaction-engine/TransactionEngine.gs) | Deterministic SMS/email parsing, deduplication, rules engine, card settlement pairing, and audit logging. |
 | **Web App Backend & API** | [code.gs](src/mobile-app/code.gs), [MobileDataService.gs](src/mobile-app/MobileDataService.gs) | Session ticket auth, period analytics, trajectories, forecasts, stress tests, and ledger CRUD endpoints. |
-| **Optional AI & Context** | [AIAdvisor.gs](src/mobile-app/AIAdvisor.gs) | Optional Gemini integration (`PFIS_AI_ENABLED` / `GEMINI_API_KEY`) grounded in verified ledger snapshots & `PFIS_Context`. |
+| **Optional AI & Context** | [AIAdvisor.gs](src/mobile-app/AIAdvisor.gs) | Optional Gemini integration (`PFIS_AI_ENABLED` / `GEMINI_API_KEY`) grounded in server-owned ledger evidence, calculated facts and explicitly labelled saved preferences; no model-generated financial writes. |
 | **Frontend Application** | [Index.html](src/mobile-app/Index.html) | Responsive dark/light web & mobile UI, ECharts visualizations, synchronized loader, and Panda companion. |
 | **Verification Suites** | [companion.test.js](tests/mobile-app/companion.test.js), [VerificationSuite.gs](tests/mobile-app/VerificationSuite.gs), [PreflightTests.gs](tests/transaction-engine/PreflightTests.gs) | Automated JS syntax, backend parser, DOM/state regression checks, and Apps Script preflight suites. |
 
@@ -163,44 +173,61 @@ See [Architecture](docs/architecture.md), [Accounting Model](docs/finance/accoun
 
 ---
 
+## Intelligence with evidence, not invented numbers
+
+FINORA separates five kinds of information: recorded ledger facts, calculated metrics, forecast estimates, user preferences/assumptions and AI interpretation.
+
+| Capability | Current behavior |
+|---|---|
+| Investigate | Explicit period, accounting mode and account; up to 50 evidence rows ranked by relevance, recency and amount for AI requests. |
+| Understand | Category, merchant and daily drivers; comparable previous-period spending and review signals. |
+| Anticipate | Conditional cash-flow forecasts, upcoming commitments, Safe Daily and operating-buffer estimates from existing builders. |
+| Decide | Hypothetical purchase now or after 15/30 days, compared within a fixed 30-day forecast horizon. |
+| Explain | Gemini references server fact keys; the server renders their values and rejects unknown references, unsupported numeric digits and out-of-scope citations. |
+| Guide | Allowlisted read-only navigation; same-scope user-question continuity and saved financial priorities. |
+| Operate without AI | Authenticated deterministic intelligence API; local analytics remain useful. |
+
+The five authenticated intelligence operations are documented in [Architecture](docs/architecture.md). Forecasts require eligible current-period all-account INR data and sufficient configuration. Exact portfolio/health-specific AI grounding is not complete. Server income privacy disables external AI; visual masking alone is not provider privacy. Model-generated edit proposals are suspended pending write-safety acceptance. Citation/number checks do not guarantee narrative correctness.
+
 ## Quick Start & Verification
 
 **Sample workbook:** [Demo Transaction Log — Google Sheets reference](https://docs.google.com/spreadsheets/d/1hqta4MgdaTUduJVlqZs2WXzzZZw6JvsYiFGTBceKO0g/edit?usp=sharing). This owner-provided synthetic reference is for inspecting the expected sheet layout and example workflow only. It is not the production ledger, a runtime dependency, or an automated test fixture. The versioned engine schema and synthetic preflight tests remain authoritative. Make your own private copy for experiments; never point production `SPREADSHEET_ID` at the shared reference.
 
 ### 1. Clone & Run Local Automated Checks (Zero Google Sheet Required)
 ```bash
-git clone https://github.com/asish312/finora-beyond-money.git
-cd finora-beyond-money
+git clone https://github.com/asish312/FINORA-Living-World.git
+cd FINORA-Living-World
+node --test tests/transaction-engine/*.test.js
 node tests/mobile-app/companion.test.js
 ```
-Validates Apps Script template syntax across `.gs`/`.html`, backend companion config/clamping/preference parsers, account-filtered analytics, theme contrasts, and UI regression guards.
+Run with Node.js 22, matching repository CI. Covers synthetic ingestion/authentication, accounting, UI behavior, strict evidence reads, mocked Gemini, fact references, forecast gating and scenario arithmetic. No live workbook or Gemini key is required for these checks.
 
 ### 2. Deploy to Google Apps Script
 1. Open the standalone Apps Script project bound/connected to your private FINORA Google Sheet ([Deployment Guide](docs/deployment.md)).
 2. Copy `src/mobile-app/code.gs`, `MobileDataService.gs`, `AIAdvisor.gs`, and `Index.html` into the Mobile Web App Apps Script project (and keep `TransactionEngine.gs` in the ingestion script project).
 3. Run `runAllPfisVerificationTests()` inside Apps Script ([VerificationSuite.gs](tests/mobile-app/VerificationSuite.gs)) before creating a new Web App deployment.
-4. *(Optional)* Set `GEMINI_API_KEY` in Script Properties to enable live narrative briefs and conversational Panda answers. Toggle privacy/AI anytime via `PFIS_HIDE_INCOME`, `PFIS_MASK_DEFAULT`, and `PFIS_AI_ENABLED`.
+4. *(Optional)* Set `GEMINI_API_KEY` in Script Properties and enable `PFIS_AI_ENABLED`. `PFIS_HIDE_INCOME` blocks external AI; `PFIS_MASK_DEFAULT` is display masking. Deploy matching source files together and follow the [release acceptance checklist](docs/operations/release-acceptance.md).
 
 ---
 
-## Future Enhancements & Roadmap
+## Release Status & Roadmap
 
-Planned enhancements for post-`v1.0.0` releases:
+| Phase | Source status | Remaining acceptance |
+|---|---|---|
+| 0 — Reliable ingestion | Feature-frozen; synthetic ingestion CI passed | Private workbook and Shortcut smoke tests |
+| 1 — Web app modernization | Security, cache, write safeguards and loading improvements committed | Real Sheets behavior, latency, accounting parity and cross-project write safety |
+| 2 — Intelligent minimalism | Adaptive UI source frozen | Actual phone/laptop rendering, interaction and accessibility |
+| 3A–D — Evidence, investigation, prediction and decisions | Read-only core implemented and regression tested | Live provider/ledger validation; advanced historical and portfolio grounding |
+| 3E — Controlled actions | Read-only guidance available; AI-generated writes restricted | Atomicity/idempotency and human-approved write contract |
 
-- **FINORA Living Companion (Expanded Studio & Runtime)**:
-  - **Modular Rive / Micro-Scene Pack**: Optional downloadable character animations and subtle ambient particle themes with battery/reduced-motion auto-throttling.
-  - **Proactive Financial Milestones**: Gentle celebration beats synced to verified emergency-buffer milestones, debt payoff completion, and multi-month consistency streaks.
-  - **Guided Voice & Interactive Walkthroughs**: Expanded step-by-step interactive tutorials inside **FINORA Guide** for reconciliation and priority planning.
-- **Performance & Bundle Modularization**:
-  - **Lazy Section Loading**: Compute only the active `(period, viewMode)` during `PFIS_MOBILE_GET_BOOTSTRAP` and fetch alternate view modes / deeper Insights projections on demand via `PFIS_MOBILE_GET_SECTION` for faster initial cold starts.
-  - **Apps Script HTML Partials**: Split `Index.html` styles, ECharts helpers, and companion scripts into dedicated Apps Script `HtmlService` partials (`Styles.html`, `Charts.html`, `Companion.html`).
+**Next milestone: staged release validation, not new decorative features.** Keep the compatibility version at v1.0.0; deploy only after acceptance gates pass. See [Living TODO](TODO.md), [Changelog](CHANGELOG.md), and [Release Acceptance](docs/operations/release-acceptance.md).
 
 ---
 
 ## Privacy and Repository Boundaries
 
 - Your live Google Sheets workbook stays completely private and must never be committed to Git.
-- Never commit bank exports, `.xlsx`/`.csv` files, `.clasp.json`, Script Properties, deployment URLs, or API tokens (enforced in [.gitignore](.gitignore)).
+- Never commit bank exports, `.xlsx`/`.csv` files, `.clasp.json`, Script Properties, deployment URLs, or API tokens. [.gitignore](.gitignore) is a guardrail, not a secret scanner.
 - Public compatibility contract preserves **v1.0.0** backend API names and `PFIS` action prefixes ([CHANGELOG.md](CHANGELOG.md), [Security & Privacy](docs/security-and-privacy.md)).
 
 ---
