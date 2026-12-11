@@ -1,8 +1,8 @@
 # FINORA — Living TODO & Project Handover
 
 **Product:** FINORA — See Beyond Your Money.  
-**Last verified:** 2026-12-11 (IST)  
-**Current focus:** Phase 2 — intelligent minimalism & adaptive experience (source batch); Phase 0/1 live acceptance remains open.  
+**Last verified:** 2026-12-12 (IST)  
+**Current focus:** Phase 3A — read-only agentic intelligence foundation and evidence audit. Phase 2 UI source frozen; Phase 0/1/2 live acceptance remains open.  
 **Release contract:** engine, parser and schema remain v1.0.0.
 
 This is the single active cross-phase checklist. Read it at the beginning of each development session, update it in the same commit as completed work, and record test evidence and blockers. Keep detailed specifications in their existing docs; do not duplicate them here. Checked items mean verified source work, not an unobserved live deployment. Keep completed milestones concise; archive this file only when the owner decides the project no longer needs it.
@@ -101,7 +101,19 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [ ] Validate calculations and recommendations against deterministic financial logic; preserve user control and meaningful visual explanations.
 - [ ] Test usefulness, correctness and trust before expanding AI capabilities.
 
-## Phase 3 — Agentic FINORA (planned)
+## Phase 3 — Agentic FINORA (read-only foundation kickoff)
+
+**Sequence:** carry forward unfinished Phase 2 financial-intelligence backlog as the first gate of Phase 3A. No new write capabilities before prior acceptance and evidence validation. Freeze decorative UI; fix only verified usability regressions.
+
+### Phase 3A — evidence and intelligence contract
+
+- [x] Initial source audit: `AIAdvisor.gs` has brief, ask and chart explanation endpoints; `MobileDataService.gs` has canonical analytics, forecast, search and integrity builders; `Index.html` has client snapshot, chart evidence and deterministic fallback. Reuse these instead of adding a parallel intelligence engine.
+- [ ] Audit server-side canonical evidence sourcing: current AI endpoints consume client-supplied snapshot/chart context and citation validation checks membership in that supplied data, not independent server verification. Specify bounded server-owned evidence lookup, requested period/view/account, snapshot identity, freshness, partial coverage, provenance and privacy before modifying AI behavior.
+- [ ] Validate evidence scope and numeric semantics against existing analytics; test missing/stale data, mismatched periods, invented IDs, hide-income behavior, untrusted text and AI disabled. Do not trust model confidence labels as verification.
+- [ ] Add a small read-only investigation path using existing deterministic builders, with bounded queries and clear missing-data responses. No new dependency, trigger, sheet, or autonomous write. Keep existing assistant and UI; use synthetic fixtures only.
+- [ ] Later Phase 3B: prioritized evidence-backed opportunities and risk signals; Phase 3C: explicit human-approved prepared actions only after cross-project write safety and owner acceptance gates are resolved.
+
+### Original Phase 3 goals (retained)
 
 - [ ] Define bounded agent-readable operations and permissions based on actual user workflows.
 - [ ] Enable context-aware investigation, recommendations and prepared actions with explicit approval for canonical changes.
@@ -163,3 +175,7 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 
 - Mobile toolbar displays compact health/sync state (Data OK, Syncing, Retry, review/map counts); full timestamp and transaction count remain in desktop toolbar/Data Health, with accessible detail on the status control. Equal-height readiness and Safe Daily chips; desktop toolbar unchanged. Failed full-history application responses now surface retry state rather than leaving an indefinite syncing label.
 - Source [e43b84c](https://github.com/asish312/FINORA-Living-World/commit/e43b84c6a3ee50a334542b4302814744927dba9f), tests [16f4680](https://github.com/asish312/FINORA-Living-World/commit/16f4680f0b2c422052d5739bb740f466e1577857). JS syntax and five isolated compact-status checks passed. Latest CI and live iPhone acceptance to verify.
+
+### Phase 3 kickoff — 2026-12-12
+
+- Latest mobile UI regression CI [48867702073](https://github.com/asish312/FINORA-Living-World/actions/runs/48867702073) passed. UI source frozen, real-device deployment acceptance still open. Source audit only: no runtime, model, schema, or financial logic change in this kickoff. Next implementation: bounded server-owned evidence contract (Phase 3A); validate on synthetic data before live rollout.
