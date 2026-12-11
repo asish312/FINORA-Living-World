@@ -497,7 +497,7 @@ function PFIS_MOBILE_SAVE_AI_CONTEXT(request) {
  * Rich read-only intelligence. All quantities originate in the same normalized
  * ledger read or explicitly labelled configured/forecast calculations.
  */
-function buildAiIntelligence_(rows,e,ss,question) {
+function buildAiIntelligence_(rows,e,ss,question,explicitPurchaseAmount) {
   const scope=e.scope, current=e.observedAt.slice(0,7), currency=e.coverage.currency;
   const scoped=rows.filter(t=>classifyTransaction_(t)!=='excluded'&&(!scope.accountCode||t.accountCode===scope.accountCode));
   const month=scoped.filter(t=>getPeriodForMode_(t,scope.viewMode)===scope.period);
@@ -579,15 +579,24 @@ function buildAiIntelligence_(rows,e,ss,question) {
         (f.milestones||[]).filter(Boolean).forEach((m,i)=>add('forecast.horizon.'+i,'Projected balance in '+m.horizonDays+' days',m.projectedConfirmed,'INR','FORECAST_ESTIMATE'));
         (f.upcomingEvents||[]).slice(0,8).forEach((ev,i)=>{add('event.'+i,aiText_(ev.label,100)+' · '+ev.date+' · projected cash movement',ev.amount,'INR','FORECAST_ESTIMATE');});
         // Immediate one-off purchase scenario; only an unambiguous explicit INR amount and purchase intent.
-        const q=String(question||''),matches=Array.from(q.matchAll(/(?:₹|\bINR\s*|\bRs\.?\s*)(\d[\d,]*(?:\.\d{1,2})?)(?![\d.])/gi));
-        if(matches.length===1&&/\b(buy|purchase|spend|afford)\b/i.test(q)&&! /\d\s*(?:lakh|crore|k\b|million|thousand)/i.test(q)){
-          const cost=Number(matches[0][1].replace(/,/g,''));
-          if(Number.isFinite(cost)&&cost>0&&cost<=1e9){
-            add('scenario.purchase','User hypothetical immediate purchase',cost,'INR','USER_ASSUMPTION');
-            add('scenario.low30','Projected thirty-day low after immediate purchase',f.lowest30dBalance-cost,'INR','FORECAST_ESTIMATE');
-            add('scenario.bufferGap','Projected buffer shortfall after immediate purchase',Math.max(0,f.minOperatingBuffer-(f.lowest30dBalance-cost)),'INR','FORECAST_ESTIMATE');
-            context.scenario='Immediate cash outlay; all other forecast assumptions unchanged. No payment initiated.';
+        const q=String(question||''),matches=Array.from(q.matchAll(/(?:₹\s*|\bINR\s*|\bRs\.?\s*)(\d[\d,]*(?:\.\d{1,2})?)(?![\d.])/gi));
+        let cost=typeof explicitPurchaseAmount==='number'?explicitPurchaseAmount:null;
+        if(cost===null&&matches.length===1&&/\b(buy|purchase|spend|afford)\b/i.test(q)&&! /\d\s*(?:lakh|crore|k\b|million|thousand)/i.test(q)){
+          cost=Number(matches[0][1].replace(/,/g,''));
+        }
+        if(Number.isFinite(cost)&&cost>0&&cost<=1e9){
+          add('scenario.purchase','User hypothetical immediate purchase',cost,'INR','USER_ASSUMPTION');
+          add('scenario.low30','Projected thirty-day low after immediate purchase',f.lowest30dBalance-cost,'INR','FORECAST_ESTIMATE');
+          add('scenario.bufferGap','Projected buffer shortfall after immediate purchase',Math.max(0,f.minOperatingBuffer-(f.lowest30dBalance-cost)),'INR','FORECAST_ESTIMATE');
+          const daily=(f.weatherDays||[]).filter(p=>p.dayOffset>=1&&p.dayOffset<=30);
+          if(daily.length===30&&new Set(daily.map(p=>p.dayOffset)).size===30&&daily.every(p=>typeof p.balance==='number'&&Number.isFinite(p.balance))){
+            [15,30].forEach(delay=>{
+              const low=Math.min(f.actualTodayLiquid,...daily.map(p=>p.balance-(p.dayOffset>=delay?cost:0)));
+              add('scenario.delay'+delay+'.low30','Projected low within thirty-day horizon if purchase delayed '+delay+' days',low,'INR','FORECAST_ESTIMATE');
+              add('scenario.delay'+delay+'.bufferGap','Projected buffer shortfall within thirty-day horizon if purchase delayed '+delay+' days',Math.max(0,f.minOperatingBuffer-low),'INR','FORECAST_ESTIMATE');
+            });
           }
+          context.scenario='Hypothetical immediate or delayed one-off cash outlay; fixed thirty-day observation horizon, all other forecast assumptions unchanged. No payment initiated.';
         }
       }else context.limitations.push('Forecast withheld: configured balances, card reconciliation or commitments incomplete.');
     }catch(err){context.limitations.push('Configured financial forecast unavailable.');}
@@ -603,7 +612,7 @@ function getAiLedgerEvidence_(req, privacy, ss) {
   const rows=readTransactions_(ss,warnings,true);
   const e=buildIntelligenceEvidence_(rows,scope,privacy,
     Utilities.formatDate(new Date(),PFIS_TIMEZONE,"yyyy-MM-dd'T'HH:mm:ssXXX"),Utilities.getUuid(),warnings);
-  if(e.status==='available'&&e.metrics){
+  if(e.status==='available'&&e.metrics&&!privacy.hideIncome){
     const q=String(req.question||'').toLowerCase();
     const inScope=rows.filter(t=>classifyTransaction_(t)!=='excluded'&&getPeriodForMode_(t,scope.viewMode)===scope.period&&(!scope.accountCode||t.accountCode===scope.accountCode)&&!(privacy.hideIncome&&t.txnType==='income'));
     const matching=inScope.filter(t=>{
@@ -617,11 +626,35 @@ function getAiLedgerEvidence_(req, privacy, ss) {
     const sample=buildIntelligenceEvidence_(selected,scope,privacy,e.observedAt,e.snapshotId,[]);
     e.evidence=sample.evidence;e.coverage.returnedRows=e.evidence.length;e.coverage.evidenceTruncated=e.coverage.eligibleVisibleRows>e.evidence.length;
     e.coverage.sampleStrategy='matching question terms, recent activity and largest amounts';
-    e.intelligence=buildAiIntelligence_(rows,e,ss,req.question);
+    e.intelligence=buildAiIntelligence_(rows,e,ss,req.question,req.purchaseAmount);
     e.limitations=e.limitations.filter(x=>x!=='No balance, forecast, historical completeness or investment return is inferred.');
     e.limitations.push('Historical completeness and market returns are not established. Config-derived forecasts are estimates, not live bank data.');
   }
   return e;
+}
+
+/**
+ * Provider-independent read-only intelligence endpoint. No model, cache, payment or write.
+ * A numeric purchaseAmount is only a scenario assumption, not ledger data.
+ * Income-private sessions receive the restricted ledger evidence contract only.
+ */
+function PFIS_MOBILE_GET_INTELLIGENCE(request) {
+  const reqId=Utilities.getUuid().slice(0,8);
+  try {
+    const req=isPlainObject_(request)?request:{};
+    verifyRequestAuth_(req);
+    const scope=normalizeIntelligenceScope_({period:req.period,viewMode:req.viewMode,
+      accountCode:req.accountCode===undefined?'':req.accountCode,limit:PFIS_MAX_LIMIT});
+    if(!scope||(req.purchaseAmount!==undefined&&(!Number.isFinite(req.purchaseAmount)||req.purchaseAmount<=0||req.purchaseAmount>1e9)))
+      return buildResponse_(false,400,null,reqId,[],'Invalid intelligence scope or hypothetical purchase amount.');
+    const privacy=getMobilePrivacySettings_();
+    const e=getAiLedgerEvidence_(req,privacy,openPfisSpreadsheet_());
+    const after=getMobilePrivacySettings_();
+    if(after.hideIncome!==privacy.hideIncome)return buildResponse_(false,409,null,reqId,[],'Privacy settings changed. Retry.');
+    return buildResponse_(true,200,e,reqId,[],null);
+  } catch(err) {
+    return buildResponse_(false,500,null,reqId,[],'Financial intelligence unavailable. Check authorization or retry.');
+  }
 }
 
 function renderAiGroundedText_(value,e,max) {
