@@ -1,6 +1,18 @@
 # Changelog
 
-## v1.0.0 — First Production Release & Executive Minimal Companion
+## v1.0.0 — Phases 0–3 read-only source release (2026-12-12)
+
+Compatibility version unchanged. Source release and automated verification only; live acceptance is open.
+
+- **Phase 0 — Ingestion:** mandatory API secret, cross-channel matching, date precision and replay safeguards, review retention, ID allocation, recovery and synthetic schema checks. Public demo workbook is reference-only.
+- **Phase 1 — Modernization:** faster-path bootstrap/cache privacy and freshness guards, background history hydration, timing instrumentation, targeted write protections, formula guards and optional quiet Guardian.
+- **Phase 2 — Adaptive experience:** transparent glass chrome, right-aligned desktop controls, compact mobile health/sync status, Manrope/Inter/JetBrains Mono, slow session-scoped fading welcome, contextual navigation and evidence disclosure. Guardian free drag, safe bounds, hover glow and home return after inactivity.
+- **Phase 3 — Read-only intelligence:** fresh authenticated scoped ledger evidence, strict raw ledger validation, numeric fact catalog, relevant transaction sampling, comparable MTD/category/merchant/daily drivers, risk signals, saved preferences and conditional forecasts. Immediate/15/30-day purchase scenarios; provider-independent intelligence API; Gemini references server facts and allowed IDs; bounded user-question continuity and read-only navigation. Income-hidden mode blocks external AI; model-generated financial edits are suspended.
+- **Verification:** [ingestion CI](https://github.com/asish312/FINORA-Living-World/actions/runs/48834024175) and [web-app CI](https://github.com/asish312/FINORA-Living-World/actions/runs/48872386518) passed synthetic suites. Real workbook/provider behavior, browser acceptance, performance and cross-project write safety remain open. See [release acceptance](docs/operations/release-acceptance.md).
+
+## v1.0.0 — Original release baseline (historical)
+
+The following entries describe the earlier baseline, not the current UI or AI contract.
 
 - **FINORA Web & Mobile Experience (`src/mobile-app/Index.html`)**:
   - Added story-first Overview with KPI sparkline strip, **Money Flow Journey** animated particle ribbons, **Financial Health** readiness ring, Key Insights, and collapsible **Panda Brief**.
