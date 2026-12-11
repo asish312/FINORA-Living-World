@@ -851,10 +851,10 @@ function pfisLinkOppositeSource(match, parsed, evidenceText, params, requestId, 
   });
   pfisPerfMeasure('source_finalize', function () { return pfisFinalizeSource(sourceRowNumber, 'RECONCILED', 'Cross-channel match: ' + match.reason, ''); });
   const relatedDuplicateIds = pfisUnique((match.relatedDuplicateTransactionIds || []).filter(function (id) {
-    return id && id !== transactionId;
+    return id && id !== match.transactionId;
   }));
   if (relatedDuplicateIds.length) {
-    pfisFlagTransactionsForReview(relatedDuplicateIds, 'duplicate_candidate_of:' + transactionId,
+    pfisFlagTransactionsForReview(relatedDuplicateIds, 'duplicate_candidate_of:' + match.transactionId,
       'DUPLICATE_CANDIDATE', requestId, sourceId,
       'Multiple legacy rows matched the same date-only event identity. The best-supported survivor was selected; human confirmation is required before archive.');
   }
@@ -1360,6 +1360,16 @@ function pfisFindCrossChannelMatch(incoming, sourceType, merchant) {
       .concat(uniqueMatches.map(function (x) { return x.transactionId; })));
     return { status: 'CONFLICT', reason: uniqueConflicts[0].reason, candidateTransactionIds: candidates };
   }
+  // Never pick a date-only suffix/template match from competing candidates.
+  const hasSpendFallback = uniqueMatches.some(function (match) {
+    return match.reason === 'sbi_date_only_spend_evidence_match';
+  });
+  if (hasSpendFallback && (uniqueMatches.length > 1 || datePrecisionCandidates.some(function (id) {
+    return !uniqueMatches.some(function (match) { return match.transactionId === id; });
+  }))) {
+    return { status: 'CONFLICT', reason: 'ambiguous_date_only_spend_match',
+      candidateTransactionIds: pfisUnique(uniqueMatches.map(function (match) { return match.transactionId; }).concat(datePrecisionCandidates)) };
+  }
   if (uniqueMatches.length > 1) {
     const selected = pfisChooseDateOnlyCanonicalCandidate(uniqueMatches);
     if (!selected) {
@@ -1541,6 +1551,27 @@ function pfisLinkPaymentEventSource(match, parsed, evidenceText, params, request
   return response;
 }
 
+/**
+ * Match a supported SBI date-only spend sentence across SMS/email wrappers.
+ * Require raw amount, merchant, date and card suffix to corroborate parsed
+ * fields. This is likely paired evidence, not a unique bank event ID.
+ */
+function pfisSbiDateOnlySpendEvidence_(rawEvidence, amount, date, merchant, identifier) {
+  const text = pfisSanitizeRawText(rawEvidence, false);
+  const match = text.match(/^(?:this is to inform you that,\s*)?Rs\.\s*([\d,]+\.\d{2})\s+spent on your SBI Credit Card ending\s+(\d{4})\s+at\s+(.+?)\s+on\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\.(?:\s|$)/i);
+  if (!match) return '';
+  const sourceAmount = -pfisParseAmount(match[1], false);
+  const sourceDate = pfisParseInputDate(match[4]);
+  const sourceMerchant = pfisNormalizeMerchant(match[3]);
+  const sourceIdentifier = pfisNormalizeAccountIdentifier(match[2]);
+  if (!sourceDate || !(sourceAmount < 0) || !pfisSameMoney(sourceAmount, amount) ||
+      !pfisSameCalendarDay(sourceDate.date, date) ||
+      !pfisIsMatchableMerchant(sourceMerchant) || sourceMerchant !== pfisNormalizeMerchant(merchant) ||
+      (identifier && sourceIdentifier !== pfisNormalizeAccountIdentifier(identifier))) return '';
+  return JSON.stringify([sourceAmount, sourceIdentifier, sourceMerchant,
+    Utilities.formatDate(sourceDate.date, PFIS_TIME_ZONE, 'yyyy-MM-dd')]);
+}
+
 function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMerchant) {
   const sameBank = pfisNormalizeBank(existing.bank) === pfisNormalizeBank(incoming.bank);
   if (!sameBank) return { kind: 'NO_MATCH' };
@@ -1590,6 +1621,21 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
     if (accountIdentityConflict) return { kind: 'CONFLICT', reason: 'account_identity_conflict' };
     if (!existingAccountIdentity.value || !incomingAccountIdentity.value ||
         !existingAccountIdentity.explicit || !incomingAccountIdentity.explicit) {
+      // Source-visible suffix and matching purchase sentence can corroborate
+      // the SMS/email pair even when Config cannot resolve the account alias.
+      // This never assigns an account or clears an unrelated review.
+      if (pfisNormalizeBank(existing.bank) === 'sbicard' &&
+          existingType === 'creditcard' && incomingType === 'creditcard' &&
+          !pfisIsPrecision(existingSource.datePrecision) && !pfisIsPrecision(incoming.datePrecision)) {
+        const oldEvidence = pfisSbiDateOnlySpendEvidence_(existingSource.rawBody,
+          existing.amount, existingSource.extractedDate, existingSource.extractedMerchant || existing.merchant,
+          existingSource.accountIdentifier);
+        const newEvidence = pfisSbiDateOnlySpendEvidence_(incoming.rawEvidence,
+          incoming.amount, incoming.datetime, incoming.merchant, incoming.accountIdentifier);
+        if (oldEvidence && oldEvidence === newEvidence) {
+          return { kind: 'MATCH', reason: 'sbi_date_only_spend_evidence_match', dateOnlyMatch: true };
+        }
+      }
       return { kind: 'NO_MATCH', reason: 'date_only_explicit_account_identity_unavailable' };
     }
     return {
