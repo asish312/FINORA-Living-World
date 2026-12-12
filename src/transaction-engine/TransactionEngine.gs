@@ -338,7 +338,7 @@ function pfisRouteRequest(input, method, options) {
       return { success: true, count: data.length, data: data, requestId: requestId };
     }
     if (action === 'getneedsenrichment') {
-      const data = pfisGetNeedsEnrichment(params.limit);
+      const data = pfisGetNeedsEnrichment(params.limit, params.includeMissingPurpose === true);
       return { success: true, count: data.length, data: data, requestId: requestId };
     }
     if (action === 'searchtransactions') {
@@ -883,7 +883,10 @@ function pfisLinkOppositeSource(match, parsed, evidenceText, params, requestId, 
     field: 'Linked Txn ID', oldValue: '', newValue: match.transactionId,
     reason: 'Opposite-channel evidence matched: ' + match.reason, requestId: requestId
   });
-  pfisAppendChangeOnce('verification-updated:' + sourceId, {
+  if (['SMS', 'EMAIL'].indexOf(sourceType) >= 0 && pfisSourceRowsForTransaction(match.transactionId).some(function (source) {
+    return ['SMS', 'EMAIL'].indexOf(source.sourceType) >= 0 && source.sourceType !== sourceType &&
+      ['ACCEPTED', 'RECONCILED', 'DUPLICATE_SUPPRESSED'].indexOf(source.parseStatus) >= 0;
+  })) pfisAppendChangeOnce('verification-updated:' + sourceId, {
     transactionId: match.transactionId, targetTable: PFIS_SHEETS.transactions, actor: 'system_reconciliation',
     field: 'Verification', oldValue: '', newValue: 'VERIFIED',
     reason: 'Both SMS and EMAIL evidence are linked to the same transaction.', requestId: requestId
@@ -1171,7 +1174,10 @@ function pfisRecoverProcessingSource(source, txnString, params, requestId) {
       field: 'Linked Txn ID', oldValue: '', newValue: source.linkedTxnId,
       reason: 'Completed interrupted cross-channel reconciliation.', requestId: requestId
     });
-    pfisAppendChangeOnce('verification-updated:' + source.sourceId, {
+    if (['SMS', 'EMAIL'].indexOf(source.sourceType) >= 0 && pfisSourceRowsForTransaction(source.linkedTxnId).some(function (prior) {
+      return ['SMS', 'EMAIL'].indexOf(prior.sourceType) >= 0 && prior.sourceType !== source.sourceType &&
+        ['ACCEPTED', 'RECONCILED', 'DUPLICATE_SUPPRESSED'].indexOf(prior.parseStatus) >= 0;
+    })) pfisAppendChangeOnce('verification-updated:' + source.sourceId, {
       transactionId: source.linkedTxnId, targetTable: PFIS_SHEETS.transactions, actor: 'system_recovery',
       field: 'Verification', oldValue: '', newValue: 'VERIFIED', reason: 'Recovered interrupted reconciliation.', requestId: requestId
     });
@@ -2471,18 +2477,20 @@ function pfisGetPendingReview(limitInput) {
   return txns.concat(sources).slice(0, limit);
 }
 
-function pfisGetNeedsEnrichment(limitInput) {
+function pfisGetNeedsEnrichment(limitInput, includeMissingPurpose) {
   const limit = pfisClampLimit(limitInput, 50);
   const pending = pfisReadTransactions().map(function (txn) {
+    if (pfisIsRejectedTransaction_(txn)) return null;
     const enrichment = pfisGetEnrichmentState(txn.category, txn.userNotes, undefined, txn.merchant, txn.ruleApplied, txn.type);
-    if (!enrichment.requiresCategoryClassification) return null;
+    if (!enrichment.requiresCategoryClassification && !(includeMissingPurpose === true && enrichment.requiresPurpose)) return null;
     const item = {
       transactionId: txn.transactionId, dateTime: txn.dateTime, amount: txn.amount,
       merchant: txn.merchant, category: txn.category, userNotes: txn.userNotes, type: txn.type,
       requiresPurpose: enrichment.requiresPurpose,
       requiresCategoryClassification: enrichment.requiresCategoryClassification,
       isDefaultCategoryFallback: enrichment.isDefaultCategoryFallback,
-      classificationReason: enrichment.isDefaultCategoryFallback ? 'DEFAULT_FALLBACK' : 'MISSING_OR_INVALID_CATEGORY',
+      classificationReason: enrichment.isDefaultCategoryFallback ? 'DEFAULT_FALLBACK' :
+        (enrichment.requiresCategoryClassification ? 'MISSING_OR_INVALID_CATEGORY' : 'MISSING_PURPOSE'),
       verificationStatus: pfisGetVerificationState(txn.transactionId, txn.validationFlag).status,
       // Retained as compatibility fields; purpose is optional and never queued.
       purposeSuggestion: '',
@@ -2534,9 +2542,10 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
   const rowWidth = Math.max(txSheet.getLastColumn(), PFIS_TX_FIELDS.length);
   const originalValues = txSheet.getRange(duplicateRow, 1, 1, rowWidth).getValues()[0];
   const record = pfisObjectFromRow(originalValues.slice(0, PFIS_TX_FIELDS.length), PFIS_TX_FIELDS);
-  if (pfisString(record.validationFlag).toUpperCase() !== 'DUPLICATE_CANDIDATE') {
+  const priorFlag = pfisString(record.validationFlag).toUpperCase();
+  if (['DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT'].indexOf(priorFlag) < 0) {
     return { success: false, status: 'UPDATE_REJECTED', error: 'NOT_DUPLICATE_CANDIDATE',
-      message: 'Only a transaction explicitly flagged DUPLICATE_CANDIDATE can be archived this way.',
+      message: 'Only a transaction flagged DUPLICATE_CANDIDATE or SOURCE_CONFLICT can be archived this way.',
       transactionId: transactionId, requestId: requestId };
   }
   const now = new Date();
@@ -2587,20 +2596,38 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
 
   // Re-point all source evidence to the surviving canonical transaction. The
   // detailed Change Log is written before the destructive active-row clear.
+  if (!pfisString(primary.userNotes) && pfisIsMeaningfulPurpose(record.userNotes, primary.merchant)) {
+    txSheet.getRange(primaryRow, 8).setValue(pfisLiteralSheetValue_(record.userNotes));
+    txSheet.getRange(primaryRow, 29).setValue(now);
+    pfisAppendChangeOnce('duplicate-purpose:' + transactionId + ':' + duplicateOf, {
+      transactionId: duplicateOf, targetTable: PFIS_SHEETS.transactions, actor: actor,
+      field: 'userNotes', oldValue: '', newValue: record.userNotes,
+      reason: 'Preserved meaningful user purpose from confirmed duplicate ' + transactionId, requestId: requestId
+    });
+  }
   const sourceSheet = pfisGetRequiredSheet(PFIS_SHEETS.sources);
   const sourceRows = pfisReadFixedRows(sourceSheet, PFIS_SOURCE_FIELDS.length);
+  const survivorChannels = pfisUnique(sourceRows.map(function (row) { return pfisObjectFromRow(row, PFIS_SOURCE_FIELDS); })
+    .filter(function (source) { return source.linkedTxnId === duplicateOf && ['ACCEPTED', 'RECONCILED', 'DUPLICATE_SUPPRESSED'].indexOf(source.parseStatus) >= 0; })
+    .map(function (source) { return source.sourceType; }));
   sourceRows.forEach(function (row, i) {
     const source = pfisObjectFromRow(row, PFIS_SOURCE_FIELDS);
     if (pfisString(source.linkedTxnId) !== transactionId) return;
     const sourceRow = i + 2;
     sourceSheet.getRange(sourceRow, 16).setValue(duplicateOf);
-    sourceSheet.getRange(sourceRow, 9).setValue('DUPLICATE_SUPPRESSED');
-    sourceSheet.getRange(sourceRow, 19).setValue(true);
+    const channel = pfisNormalizeSourceType(source.sourceType);
+    const eligible = ['ACCEPTED', 'RECONCILED', 'DUPLICATE_SUPPRESSED', 'DUPLICATE_CANDIDATE', 'CONFLICT'].indexOf(source.parseStatus) >= 0;
+    const finalStatus = !eligible ? source.parseStatus :
+      (['SMS', 'EMAIL'].indexOf(channel) >= 0 && survivorChannels.indexOf(channel) < 0 ? 'RECONCILED' : 'DUPLICATE_SUPPRESSED');
+    if (eligible && survivorChannels.indexOf(channel) < 0) survivorChannels.push(channel);
+    sourceSheet.getRange(sourceRow, 9).setValue(finalStatus);
+    if (eligible) sourceSheet.getRange(sourceRow, 18).setValue('');
+    sourceSheet.getRange(sourceRow, 19).setValue(finalStatus !== 'RECONCILED');
     const duplicateSourceNote = 'Human-confirmed duplicate archived as ' + transactionId +
       '; linked to surviving transaction ' + duplicateOf + '. Reason: ' + reason;
     const duplicateSourceMeta = pfisParseProcessingMeta(source.notes);
     if (duplicateSourceMeta && Object.keys(duplicateSourceMeta).length) {
-      duplicateSourceMeta.finalStatus = 'DUPLICATE_SUPPRESSED';
+      duplicateSourceMeta.finalStatus = finalStatus;
       duplicateSourceMeta.finalNotes = duplicateSourceNote;
       duplicateSourceMeta.deduplication = { duplicateOf: duplicateOf, reason: reason };
       sourceSheet.getRange(sourceRow, 20).setValue(JSON.stringify(duplicateSourceMeta));
@@ -2612,7 +2639,7 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
   pfisAppendChangeOnceBatch([
     { eventKey: 'duplicate-archived:' + transactionId, change: {
       transactionId: transactionId, targetTable: PFIS_SHEETS.archive, actor: actor,
-      field: 'Archive Status', oldValue: 'DUPLICATE_CANDIDATE', newValue: 'DUPLICATE_REJECTED',
+      field: 'Archive Status', oldValue: priorFlag, newValue: 'DUPLICATE_REJECTED',
       reason: 'Human-confirmed duplicate of ' + duplicateOf + ': ' + reason, requestId: requestId
     }},
     { eventKey: 'duplicate-survivor:' + transactionId + ':' + duplicateOf, change: {
@@ -3285,15 +3312,40 @@ function pfisReclassifyTransactionFromEvidence(params, requestId) {
     reviewCleared ? 'RECLASSIFIED_REVIEW_CLEARED' : 'RECLASSIFIED', changed);
 }
 
+function pfisResolveCanonicalId_(transactionId) {
+  let id = transactionId;
+  const visited = [];
+  const archive = pfisGetSpreadsheet().getSheetByName(PFIS_SHEETS.archive);
+  for (let hop = 0; hop <= 3; hop++) {
+    if (!id || visited.indexOf(id) >= 0) return '';
+    visited.push(id);
+    if (pfisFindTransactionRow(id) >= 2) return id;
+    if (!archive || hop === 3) return '';
+    const row = pfisFindRowByValue(archive, 1, id);
+    if (row < 2) return '';
+    const tx = pfisObjectFromRow(archive.getRange(row, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
+    if (pfisString(tx.validationFlag).toUpperCase() !== 'DUPLICATE_REJECTED') return '';
+    id = pfisGetDuplicateTargetFromReason_(tx.reviewReason);
+  }
+  return '';
+}
+
 function pfisUpdateTransaction(params, requestId) {
-  const transactionId = pfisString(params.transactionId || params.txnId);
+  const requestedId = pfisString(params.transactionId || params.txnId);
+  let transactionId = requestedId;
   if (!transactionId) {
     return {
       success: false, status: 'UPDATE_REJECTED', error: 'BAD_REQUEST',
       message: 'transactionId is required.', requestId: requestId
     };
   }
-  const rowNumber = pfisFindTransactionRow(transactionId);
+  let rowNumber = pfisFindTransactionRow(transactionId);
+  if (rowNumber < 2) {
+    const resolved = pfisResolveCanonicalId_(transactionId);
+    if (resolved) { transactionId = resolved; rowNumber = pfisFindTransactionRow(resolved); }
+  }
+  const redirected = transactionId !== requestedId;
+  function withRedirect(response) { if (redirected) response.redirectedFrom = requestedId; return response; }
   if (rowNumber < 2) {
     return {
       success: false, status: 'NOT_FOUND', error: 'NOT_FOUND',
@@ -3388,6 +3440,20 @@ function pfisUpdateTransaction(params, requestId) {
     };
   }
 
+  if (pfisIsRejectedTransaction_(current)) return withRedirect({ success: false, status: 'UPDATE_REJECTED', error: 'TRANSACTION_REJECTED', transactionId: transactionId, requestId: requestId });
+  const expected = pfisParseDateValue(params.expectedLastUpdatedAt);
+  const actual = pfisParseDateValue(current.lastUpdatedAt);
+  const stale = has('expectedLastUpdatedAt') && (!expected || !actual || expected.getTime() !== actual.getTime());
+  if ((redirected || stale) && params.allowOverwrite !== true) {
+    const conflicts = ['category', 'userNotes'].filter(function (field) {
+      return Object.prototype.hasOwnProperty.call(patch, field) && !!pfisString(current[field]) &&
+        String(current[field]) !== String(patch[field]) &&
+        !(field === 'category' && pfisIsDefaultCategoryFallback_(current.category, current.ruleApplied));
+    });
+    if (conflicts.length) return withRedirect({ success: false, status: 'UPDATE_CONFLICT', error: 'CONCURRENT_USER_EDIT',
+      transactionId: transactionId, requestId: requestId, conflictingFields: conflicts,
+      message: 'Existing context differs; reload the canonical transaction before explicitly overwriting.' });
+  }
   const mutableFields = ['category', 'userNotes', 'type', 'merchant', 'ruleApplied'];
   const changed = mutableFields.filter(function (field) {
     if (!Object.prototype.hasOwnProperty.call(patch, field)) return false;
@@ -3397,7 +3463,7 @@ function pfisUpdateTransaction(params, requestId) {
 
   if (!changed.length) {
     // Truthful idempotent update: no write, no audit noise, but return current state.
-    return pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'NO_CHANGE', []);
+    return withRedirect(pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'NO_CHANGE', []));
   }
 
   const updateAuditEvents = [];
@@ -3462,7 +3528,7 @@ function pfisUpdateTransaction(params, requestId) {
   sheet.getRange(rowNumber, 29).setValue(new Date());
   pfisInvalidateTransactionCache();
   pfisWriteLegacyTransactionAux(rowNumber, latest, 'Updated ' + changed.join(', ') + ' by ' + (pfisString(params.actor) || 'user'));
-  return pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'UPDATED', changed);
+  return withRedirect(pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'UPDATED', changed));
 }
 
 
@@ -3618,66 +3684,77 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
   const rowNumber = pfisFindTransactionRow(transactionId);
   if (rowNumber < 2) return;
   const sheet = pfisGetRequiredSheet(PFIS_SHEETS.transactions);
+  const existing = pfisObjectFromRow(sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
+  if (pfisIsRejectedTransaction_(existing)) return;
+  const account = pfisResolveCanonicalAccount(ruleResult, configResult);
+  if (!pfisSameMoney(existing.amount, parsed.amount) ||
+      pfisNormalizeBank(existing.bank) !== pfisNormalizeBank(parsed.bank) ||
+      (existing.accountType && parsed.accountType && pfisNormalizeAccountType(existing.accountType) !== pfisNormalizeAccountType(parsed.accountType)) ||
+      (existing.account && account && pfisNormalizeMerchant(existing.account) !== pfisNormalizeMerchant(account)) ||
+      (configResult && configResult.ambiguous)) return;
+  const oldRef = pfisNormalizeReference(existing.refNo), incomingRef = pfisNormalizeReference(parsed.refNo);
+  if (oldRef && incomingRef && oldRef !== incomingRef) return;
   const activeCategories = pfisGetCategoryList();
   const configuredCategory = pfisCleanText(ruleResult.category);
-  const categoryFallback = activeCategories.indexOf(configuredCategory) < 0 &&
-    activeCategories.indexOf('Miscellaneous') >= 0;
-  const resolvedCategory = activeCategories.indexOf(configuredCategory) >= 0
-    ? configuredCategory
-    : (categoryFallback ? 'Miscellaneous' : '');
-  const fieldsToFill = [
+  const validCategory = activeCategories.indexOf(configuredCategory) >= 0;
+  const fields = [
     ['accountType', pfisFormatAccountType(parsed.accountType)],
     ['instrument', pfisCleanText(parsed.instrument || ruleResult.instrumentOverride || configResult.instrument)],
     ['type', pfisNormalizeType(ruleResult.typeOverride || parsed.type)],
-    ['account', pfisResolveCanonicalAccount(ruleResult, configResult)],
-    ['cardName', pfisCleanText(ruleResult.cardNameOverride || configResult.cardName)],
-    ['category', resolvedCategory],
-    ['userNotes', pfisGetTrustedPurposeFromRule(
-      ruleResult, ruleResult.merchantOverride || parsed.merchant, parsed.datetime)]
+    ['account', account], ['cardName', pfisCleanText(ruleResult.cardNameOverride || configResult.cardName)],
+    ['category', validCategory ? configuredCategory : (activeCategories.indexOf('Miscellaneous') >= 0 ? 'Miscellaneous' : '')],
+    ['userNotes', pfisGetTrustedPurposeFromRule(ruleResult, ruleResult.merchantOverride || parsed.merchant, parsed.datetime)],
+    ['refNo', pfisCleanText(parsed.refNo)], ['counterparty', pfisCleanText(parsed.counterparty)],
+    ['balanceAfter', typeof parsed.balanceAfter === 'number' && isFinite(parsed.balanceAfter) ? parsed.balanceAfter : ''],
+    ['merchant', pfisCleanText(ruleResult.merchantOverride || parsed.merchant)]
   ];
-  // Only corroborating same-account/same-direction evidence may fill balance
-  // and reference. A settlement notification may describe a different leg.
-  const existing = pfisGetTransaction(transactionId, false);
-  if (existing && pfisSameMoney(existing.amount, parsed.amount) &&
-      pfisNormalizeBank(existing.bank) === pfisNormalizeBank(parsed.bank) &&
-      pfisNormalizeAccountType(existing.accountType) === pfisNormalizeAccountType(parsed.accountType) &&
-      (!existing.account || !pfisResolveCanonicalAccount(ruleResult, configResult) ||
-        existing.account === pfisResolveCanonicalAccount(ruleResult, configResult))) {
-    fieldsToFill.push(['refNo', pfisCleanText(parsed.refNo)], ['counterparty', pfisCleanText(parsed.counterparty)],
-      ['balanceAfter', typeof parsed.balanceAfter === 'number' && isFinite(parsed.balanceAfter) ? parsed.balanceAfter : '']);
+  const rank = { UNKNOWN: 0, DATE_ONLY: 1, CAPTURED_TIME_FALLBACK: 2, RECEIVED_TIME_FALLBACK: 3, DATETIME: 4 };
+  // Incoming source is still PROCESSING; only prior finalized evidence counts.
+  const oldPrecision = pfisGetTransactionDatePrecision(transactionId);
+  const timeUpgrade = (rank[parsed.datePrecision] || 0) > (rank[oldPrecision] || 0) &&
+    pfisSameCalendarDay(existing.dateTime, parsed.datetime);
+  if (timeUpgrade) fields.push(['dateTime', parsed.datetime]);
+  const changes = [];
+  function write(field, value) {
+    const oldValue = existing[field];
+    if (String(oldValue) === String(value)) return;
+    sheet.getRange(rowNumber, PFIS_TX_FIELDS.indexOf(field) + 1).setValue(pfisLiteralSheetValue_(value));
+    existing[field] = value;
+    changes.push({ eventKey: 'reconcile-upgrade:' + transactionId + ':' + requestId + ':' + field, change: {
+      transactionId: transactionId, targetTable: PFIS_SHEETS.transactions, actor: 'system_reconciliation',
+      field: field, oldValue: String(oldValue), newValue: String(value),
+      reason: 'Matching source supplied stronger or previously missing evidence.', requestId: requestId
+    } });
   }
-  fieldsToFill.forEach(function (item) {
-    const col = PFIS_TX_FIELDS.indexOf(item[0]) + 1;
-    if (col < 1 || item[1] === '' || item[1] === undefined || item[1] === null) return;
-    const oldValue = sheet.getRange(rowNumber, col).getValue();
-    if (pfisString(oldValue)) return;
-    sheet.getRange(rowNumber, col).setValue(pfisLiteralSheetValue_(item[1]));
-    pfisAppendChangeOnce('reconcile-fill:' + transactionId + ':' + item[0], {
-      transactionId: transactionId, targetTable: PFIS_SHEETS.transactions,
-      actor: 'system_reconciliation', field: item[0], oldValue: '', newValue: String(item[1]),
-      reason: 'Filled previously blank canonical field from matching source; no non-empty value overwritten.', requestId: requestId
-    });
-    if (item[0] === 'category') {
-      const ruleAppliedCol = PFIS_TX_FIELDS.indexOf('ruleApplied') + 1;
-      const oldRuleApplied = pfisString(sheet.getRange(rowNumber, ruleAppliedCol).getValue());
-      const newRuleApplied = pfisSetCategoryFallbackMarker_(oldRuleApplied, categoryFallback);
-      if (oldRuleApplied !== newRuleApplied) {
-        sheet.getRange(rowNumber, ruleAppliedCol).setValue(newRuleApplied);
-        pfisAppendChangeOnce('reconcile-category-provenance:' + transactionId, {
-          transactionId: transactionId, targetTable: PFIS_SHEETS.transactions,
-          actor: 'system_reconciliation', field: 'Rule Applied',
-          oldValue: oldRuleApplied, newValue: newRuleApplied,
-          reason: categoryFallback
-            ? 'Category was assigned to active Miscellaneous because no reliable active rule category was available.'
-            : 'A rule-derived active category replaced a previously blank category.',
-          requestId: requestId
-        });
-      }
+  fields.forEach(function (item) {
+    const field = item[0], value = item[1], old = existing[field];
+    if (value === '' || value === undefined || value === null) return;
+    if (field === 'merchant') {
+      if (!pfisIsMatchableMerchant(pfisNormalizeMerchant(old)) && pfisIsMatchableMerchant(pfisNormalizeMerchant(value))) write(field, value);
+      return;
     }
+    if (field === 'dateTime') { write(field, value); return; }
+    if (field === 'category') {
+      if (!pfisString(old) || (validCategory && pfisIsDefaultCategoryFallback_(old, existing.ruleApplied))) {
+        write(field, value);
+        write('ruleApplied', pfisSetCategoryFallbackMarker_(existing.ruleApplied, !validCategory));
+      }
+      return;
+    }
+    // Zero balance is evidence, not blank. Never overwrite non-empty purpose.
+    if (old !== '' && old !== null && old !== undefined) return;
+    write(field, value);
   });
-  sheet.getRange(rowNumber, 29).setValue(new Date());
-  pfisInvalidateTransactionCache();
-  pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId);
+  if (changes.length) {
+    sheet.getRange(rowNumber, 29).setValue(new Date());
+    pfisAppendChangeOnceBatch(changes);
+    pfisInvalidateTransactionCache();
+    pfisWriteLegacyTransactionAux(rowNumber, existing, 'Reconciled stronger source evidence');
+  }
+  const precisionResolved = parsed.datePrecision === 'DATETIME' &&
+    pfisSameCalendarDay(existing.dateTime, parsed.datetime) &&
+    (!configResult.unresolved || !!existing.account);
+  pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionResolved);
 }
 
 /**
@@ -3703,7 +3780,7 @@ function pfisIsPersistentReviewReason(reason) {
 /** Keep legacy Needs Review/Review Status columns synchronized after rule-based
  * reconciliation enrichment. Never clear duplicate, conflict, configuration,
  * or time-precision review states automatically. */
-function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId) {
+function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionResolved) {
   const sheet = pfisGetRequiredSheet(PFIS_SHEETS.transactions);
   const row = pfisObjectFromRow(
     sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
@@ -3717,7 +3794,8 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId) {
   let needsReview = oldNeedsReview;
   let reason = oldReason;
 
-  if (pfisIsPersistentReviewReason(oldReason)) {
+  const resolvedTimeReview = precisionResolved && oldReason === 'time_precision_unavailable';
+  if (pfisIsPersistentReviewReason(oldReason) && !resolvedTimeReview) {
     needsReview = true;
   } else if (!pfisNormalizeType(row.type)) {
     needsReview = true;
@@ -3730,7 +3808,7 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId) {
     if (enrichment.requiresHumanReview) {
       needsReview = true;
       reason = 'enrichment_required';
-    } else if (['enrichment_required', 'unknown_transaction_type', 'merchant_missing_or_unusable'].indexOf(oldReason) >= 0) {
+    } else if (resolvedTimeReview || ['enrichment_required', 'unknown_transaction_type', 'merchant_missing_or_unusable'].indexOf(oldReason) >= 0) {
       needsReview = false;
       reason = '';
     }
@@ -5840,17 +5918,18 @@ function pfisAcknowledgeClientReview(transactionId, reason, actor, requestId) {
   const sheet = pfisGetRequiredSheet(PFIS_SHEETS.transactions);
   const current = pfisObjectFromRow(
     sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
-  if (pfisString(current.reviewReason).toLowerCase() !== 'client_requested_review' ||
+  if (['client_requested_review', 'time_precision_unavailable'].indexOf(pfisString(current.reviewReason).toLowerCase()) < 0 ||
       !pfisTruthy(current.needsReview) ||
       pfisString(current.reviewStatus).toUpperCase() !== 'PENDING' ||
       pfisString(current.validationFlag).toUpperCase() !== 'NEEDS_REVIEW') {
     return { success: false, status: 'UPDATE_REJECTED', error: 'NOT_CLIENT_REQUESTED_REVIEW',
-      message: 'ACKNOWLEDGE_REVIEW applies only to an open client-requested review; no fields were changed.',
+      message: 'ACKNOWLEDGE_REVIEW applies only to an open client-requested or time-precision review; no fields were changed.',
       transactionId: transactionId, requestId: requestId };
   }
 
   const categories = pfisGetCategoryList();
   const missing = [];
+  if (!pfisParseDateValue(current.dateTime) || !isFinite(Number(current.amount)) || !Number(current.amount) || !pfisString(current.bank)) missing.push('financial facts');
   if (!pfisNormalizeType(current.type)) missing.push('type');
   if (!pfisIsMatchableMerchant(pfisNormalizeMerchant(current.merchant))) missing.push('merchant');
   if (!current.category || categories.indexOf(pfisCleanText(current.category)) < 0) missing.push('active category');
@@ -6007,7 +6086,7 @@ function pfisTransactionResponseView(transaction) {
     'userNotes', 'type', 'instrument', 'account', 'cardName', 'isRecurring',
     'isInternalTransfer', 'needsReview', 'counterparty', 'refNo', 'balanceAfter',
     'reviewStatus', 'reviewReason', 'reviewedBy', 'reviewedAt', 'ruleApplied',
-    'ruleType', 'validationFlag', 'datePrecision'
+    'ruleType', 'validationFlag', 'datePrecision', 'lastUpdatedAt'
   ];
   const view = {};
   fields.forEach(function (field) {
