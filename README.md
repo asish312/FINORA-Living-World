@@ -62,4 +62,8 @@ Open http://localhost:8000. See [demo documentation](docs/public-demo.md) for th
 
 **Release contract: v1.0.0.** The accounting and ingestion contract remains maintenance-first; staging and live acceptance are still required. The public demo is not production certification. Never commit private financial data or deployment secrets.
 
-[MIT License](LICENSE)
+[GNU GPL-3.0](LICENSE)
+
+## License
+
+Current project releases are licensed under [GNU GPL-3.0-only](LICENSE). Earlier MIT-licensed releases retain their original permissions; their copyright and permission notice is preserved in [LICENSES/previous-MIT.txt](LICENSES/previous-MIT.txt). Separately licensed third-party components retain their own terms.
