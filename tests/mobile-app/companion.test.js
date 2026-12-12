@@ -1061,7 +1061,7 @@ function runFullScriptScenario(opts) {
   const docListeners = {};
   const winListeners = {};
   const docAttrs = {};
-  const storage = {};
+  const storage = Object.assign({}, o.initialStorage || {});
   const sandbox = {
     console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, Intl, Set, Map,
     encodeURIComponent, decodeURIComponent,
@@ -1133,6 +1133,10 @@ function runFullScriptScenario(opts) {
     assert.ok(docListeners.DOMContentLoaded && docListeners.DOMContentLoaded.length > 0, 'DOMContentLoaded listener missing');
     docListeners.DOMContentLoaded.forEach(fn => fn());
   }
+  assert.strictEqual(docAttrs['data-surface'], o.expectedSurface || 'obsidian', 'Default Obsidian Black; saved surface preferences must win');
+  assert.strictEqual(docAttrs['data-theme'], o.expectedTheme || 'dark', 'Saved light preference must win');
+  assert.strictEqual(vm.runInContext('state.surfaceTheme', sandbox), o.expectedSurface || 'obsidian');
+  assert.strictEqual(vm.runInContext('(() => { const saved=state.surfaceTheme; const result=applySurfaceTheme("invalid"); applySurfaceTheme(saved); return result; })()', sandbox), 'obsidian', 'Invalid surface falls back to Obsidian Black');
   assert.strictEqual(docAttrs['data-companion-active'], 'true', 'data-companion-active should be true after boot');
   assert.strictEqual(sandbox.__bootCalled, true, 'PFIS_MOBILE_GET_BOOTSTRAP should have been called on boot');
   assert.ok(elCache.mainView && elCache.mainView.innerHTML.includes('finoraLoaderStage'), 'mainView should contain clean skeleton loader');
@@ -1578,6 +1582,7 @@ function runFullScriptScenario(opts) {
 function testFullScriptBoot() {
   runFullScriptScenario({ readyState: 'loading', throwStorage: false });
   runFullScriptScenario({ readyState: 'complete', throwStorage: true, nullQuerySelector: true });
+  runFullScriptScenario({ readyState: 'loading', initialStorage: { pfis_surface_theme: 'cosmic', pfis_theme: 'light' }, expectedSurface: 'cosmic', expectedTheme: 'light' });
   console.log('[PASS] Full Index.html script execution, restricted-storage & late-readyState boot tests');
 }
 
