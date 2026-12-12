@@ -356,3 +356,111 @@ test('AMOUNT+MERCHANT rules use scoped party evidence, not greetings',()=>{
   const a=w.ingest('EMAIL',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),raw);
   assert.equal(a.transaction.merchant,'BUKYA BEECHA');
 });
+
+test('getneedsenrichment accepts GET string truth values and POST booleans',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS);
+  w.ctx.pfisAssertSchema=()=>{};
+  for(const [method,value,count] of [['GET','true',1],['POST',true,1],['GET','false',0],['POST',false,0],['GET',undefined,0]]){
+    const result=w.ctx.pfisRouteRequest({action:'getneedsenrichment',includeMissingPurpose:value},method);
+    assert.equal(result.success,true);assert.equal(result.count,count);
+    if(count)assert.equal(result.data[0].transactionId,a.transactionId);
+  }
+});
+test('category upgrade records actual rule provenance and protects user context',()=>{
+  for(const blank of [false,true]){
+    const w=workbook(),a=w.ingest('EMAIL',ridePipe('10:48:05','Unspecified','',''),rideBody('10:48:05',''));
+    assert.equal(a.transaction.category,'Miscellaneous');assert.match(a.transaction.ruleApplied,/DEFAULT_CATEGORY:MISCELLANEOUS/);
+    if(blank)w.cell(a.transactionId,7,'');
+    assert.equal(w.update(a.transactionId,{purpose:'Ride to metro'}).success,true);
+    // update(purpose) does not change category or rule provenance.
+    const b=w.ingest('EMAIL',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+    assert.equal(b.status,'DUPLICATE_SUPPRESSED');assert.equal(b.transaction.category,'Transportation');
+    assert.equal(b.transaction.ruleApplied,'RULE-3');assert.equal(b.transaction.ruleType,'MERCHANT');
+    assert.equal(b.transaction.userNotes,'Ride to metro');
+    for(const field of ['category','ruleApplied','ruleType'])assert.ok(w.tables['Change Log'].rows.some(r=>r[5]===field));
+  }
+  const w=workbook(),a=w.ingest('EMAIL',ridePipe('10:48:05','Unspecified','',''),rideBody('10:48:05',''));
+  assert.equal(w.update(a.transactionId,{category:'Transfers',purpose:'User classified expense'}).success,true);
+  const b=w.ingest('EMAIL',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+  assert.equal(b.transaction.category,'Transfers');assert.equal(b.transaction.userNotes,'User classified expense');
+  assert.notEqual(b.transaction.ruleApplied,'RULE-3');
+});
+test('explicit instrument upgrades a proven Config default, with audit, but not earlier explicit evidence',()=>{
+  for(const firstInstrument of ['', 'Net Banking']){
+    const w=workbook();
+    w.tables.Config.getRange(3,7).setValue('Net Banking');
+    const a=w.ingest('EMAIL',ridePipe('10:48:05','BUKYA BEECHA','931191410029',firstInstrument),
+      rideBody('10:48:05','BUKYA BEECHA','931191410029')+(firstInstrument?' Net Banking':''));
+    assert.equal(a.transaction.instrument,'Net Banking');
+    const meta=JSON.parse(w.tables['Source Log'].rows[1][19]);
+    assert.equal(meta.extractedInstrument,firstInstrument);
+    assert.equal(meta.configDefaultInstrument,firstInstrument?'':'Net Banking');
+    const b=w.ingest('SMS',ridePipe('10:48:05','BUKYA BEECHA','931191410029','UPI'),
+      rideBody('10:48:05','BUKYA BEECHA','931191410029')+' via UPI');
+    assert.equal(b.status,'RECONCILED');assert.equal(w.active().length,1);
+    assert.equal(b.transaction.instrument,firstInstrument?'Net Banking':'UPI');
+    const changes=w.tables['Change Log'].rows.filter(r=>r[5]==='instrument');
+    assert.equal(changes.length,firstInstrument?0:1);
+    if(!firstInstrument){assert.equal(changes[0][6],'Net Banking');assert.equal(changes[0][7],'UPI');}
+    const c=w.ingest('SMS',ridePipe('10:48:05','BUKYA BEECHA','931191410029','IMPS'),
+      rideBody('10:48:05','BUKYA BEECHA','931191410029')+' via IMPS');
+    assert.equal(c.transaction.instrument,firstInstrument?'Net Banking':'UPI');
+  }
+});
+test('legacy source without instrument provenance and Rule override are not treated as proven Config defaults',()=>{
+  for(const legacy of [true,false]){
+    const w=workbook();w.tables.Config.getRange(3,7).setValue('Net Banking');
+    if(!legacy){
+      const headers=w.tables.Rules.rows[0];
+      const col=headers.findIndex(h=>h==='Instrument Override')+1;assert.ok(col);
+      w.tables.Rules.getRange(3,col).setValue('Net Banking');
+    }
+    const a=w.ingest('EMAIL',ridePipe('10:48:05','BUKYA BEECHA','931191410029',''),rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+    assert.equal(a.transaction.instrument,'Net Banking');
+    if(legacy){
+      const meta=JSON.parse(w.tables['Source Log'].rows[1][19]);
+      delete meta.extractedInstrument;delete meta.configDefaultInstrument;
+      w.tables['Source Log'].getRange(2,20).setValue(JSON.stringify(meta));w.ctx.pfisInvalidateSourceCache();
+    }else assert.equal(JSON.parse(w.tables['Source Log'].rows[1][19]).configDefaultInstrument,'');
+    const b=w.ingest('SMS',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),rideBody('10:48:05','BUKYA BEECHA','931191410029')+' via UPI');
+    assert.equal(b.status,'RECONCILED');assert.equal(b.transaction.instrument,'Net Banking');
+    assert.ok(!w.tables['Change Log'].rows.some(r=>r[5]==='instrument'));
+  }
+});
+test('Config distinctive raw bill phrases map internal card payments without loosening Rules scope',()=>{
+  const w=workbook();
+  const config=w.tables.Config;
+  const rows=[['Axis','Savings Account','','SBI Credit Card Bill','AXIS_SAVINGS','SBI Cashback','Net Banking',true,1,''],
+    ['Axis','Savings Account','','ICICI Bank Credit Card Bill','AXIS_SAVINGS','ICICI Amazon Pay','Net Banking',true,1,''],
+    ['Axis','Savings Account','','Bill','SHORT_MATCH','','Net Banking',true,1,'']];
+  rows.forEach((r,i)=>config.getRange(4+i,1,1,r.length).setValues([r]));
+  const rules=w.tables.Rules;rules.getRange(4,1,1,13).setValues([[true,'MERCHANT','','SBI Credit Card Bill','Transfers','','','',false,'transfer','','',1]]);
+  for(const [phrase,card] of [['SBI Credit Card Bill','SBI Cashback'],['ICICI Bank Credit Card Bill','ICICI Amazon Pay']]){
+    const p=w.ctx.pfisParseTxnString('2026-12-12 10:48:05|-200|Axis|Savings Account|||card_payment|Unspecified||||TRANSACTION_TIME');
+    const raw='Axis account INR 200 debited on 12/12/2026 10:48:05 for '+phrase;
+    const mapped=w.ctx.pfisResolveConfig(p,raw);assert.equal(mapped.isInternal,true);assert.equal(mapped.cardName,card);
+    assert.equal(w.ctx.pfisEvaluateRules(p,raw).ruleApplied,'');
+  }
+  const p={bank:'Axis',accountType:'Savings Account',merchant:'Unspecified',counterparty:''};
+  assert.equal(w.ctx.pfisResolveConfig(p,'Axis generic Bill payment').isInternal,false);
+  assert.equal(w.ctx.pfisResolveConfig({...p,counterparty:'Bill'},'Axis debit').account,'SHORT_MATCH');
+});
+test('Match Scope header accepts normalized variants',()=>{
+  const w=workbook({greetingRule:true,ruleScope:'RAW_TEXT'});
+  const rules=w.tables.Rules;rules.getRange(1,rules.getLastColumn()).setValue(' match_scope ');
+  assert.equal(w.ctx.pfisGetRuleRows()[2].matchScope,'RAW_TEXT');
+  const result=w.ingest('EMAIL',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),
+    'Dear Asish Kumar Panda, '+rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+  assert.equal(result.transaction.merchant,'ASISH KUMAR');
+});
+test('strong reference lookup falls back from placeholder source ref to canonical ref',()=>{
+  const w=workbook(),a=w.ingest('SMS',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+  const incoming=w.ctx.pfisParseTxnString(ridePipe('10:48:05','BUKYA BEECHA','931191410029'));
+  for(const placeholder of ['NA','N/A','unknown','']){
+    w.tables['Source Log'].getRange(2,15).setValue(placeholder);w.ctx.pfisInvalidateSourceCache();
+    const match=w.ctx.pfisFindStrongReferenceMatch_(incoming,'EMAIL');
+    assert.equal(match.status,'MATCHED');assert.equal(match.transactionId,a.transactionId);
+  }
+  w.tables['Source Log'].getRange(2,15).setValue('OTHER-REF');w.ctx.pfisInvalidateSourceCache();
+  assert.equal(w.ctx.pfisFindStrongReferenceMatch_(incoming,'EMAIL').status,'NO_MATCH');
+});

@@ -338,7 +338,7 @@ function pfisRouteRequest(input, method, options) {
       return { success: true, count: data.length, data: data, requestId: requestId };
     }
     if (action === 'getneedsenrichment') {
-      const data = pfisGetNeedsEnrichment(params.limit, params.includeMissingPurpose === true);
+      const data = pfisGetNeedsEnrichment(params.limit, pfisTruthy(params.includeMissingPurpose));
       return { success: true, count: data.length, data: data, requestId: requestId };
     }
     if (action === 'searchtransactions') {
@@ -660,7 +660,9 @@ function pfisIngestSource(params, requestId, options) {
     phase: 'INSERT',
     duplicateCandidateId: duplicate ? duplicate.transactionId : '',
     reviewReason: reviewReason,
-    datePrecision: parsed.datePrecision
+    datePrecision: parsed.datePrecision,
+    configDefaultInstrument: !pfisCleanText(parsed.instrument) && !pfisCleanText(ruleResult.instrumentOverride)
+      ? pfisCleanText(configResult.instrument) : ''
   };
   let sourceRowNumber = opts.existingSourceRowNumber || 0;
 
@@ -917,7 +919,9 @@ function pfisRecordSourceConflict(match, parsed, evidenceText, params, requestId
     phase: 'CONFLICT',
     reason: match.reason,
     candidateTransactionIds: candidates,
-    newTransactionId: transactionId
+    newTransactionId: transactionId,
+    configDefaultInstrument: !pfisCleanText(parsed.instrument) && !pfisCleanText(ruleResult.instrumentOverride)
+      ? pfisCleanText(configResult.instrument) : ''
   };
   const sourceRow = pfisAppendSourceRow({
     sourceId: sourceId, receivedAt: pfisGetSourceLogReceivedAt(params), sourceType: sourceType,
@@ -1394,7 +1398,7 @@ function pfisFindStrongReferenceMatch_(incoming, sourceType) {
   pfisReadTransactions().forEach(function (existing) {
     if (pfisIsRejectedTransaction_(existing) || pfisNormalizeBank(existing.bank) !== pfisNormalizeBank(incoming.bank)) return;
     (index[existing.transactionId] || []).forEach(function (source) {
-      if (pfisNormalizeReference(source.extractedReferenceNo || existing.refNo) !== reference ||
+      if ((pfisNormalizeReference(source.extractedReferenceNo) || pfisNormalizeReference(existing.refNo)) !== reference ||
           !pfisSameCalendarDay(source.extractedDate, incoming.datetime)) return;
       const assessment = pfisAssessCrossCandidate(existing, source, incoming, incoming.merchant);
       if (assessment.kind === 'CONFLICT') conflicts.push(existing.transactionId);
@@ -3787,6 +3791,23 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
   const timeUpgrade = (rank[parsed.datePrecision] || 0) > (rank[oldPrecision] || 0) &&
     pfisSameCalendarDay(existing.dateTime, parsed.datetime);
   if (timeUpgrade) fields.push(['dateTime', parsed.datetime]);
+  // An existing nonblank instrument is replaceable only when prior finalized
+  // sources prove it was a Config default, never an explicit extraction.
+  // Older sources without instrument provenance are unknown, not blank.
+  const explicitInstrument = pfisCleanText(parsed.instrument);
+  const priorSources = explicitInstrument && pfisCleanText(existing.instrument) &&
+    pfisNormalizeMerchant(explicitInstrument) !== pfisNormalizeMerchant(existing.instrument)
+    ? (pfisBuildSourceIndex()[transactionId] || []) : [];
+  const priorInstrumentMeta = priorSources.map(function (source) {
+    return pfisParseProcessingMeta(source.notes) || {};
+  });
+  const upgradeInstrument = priorInstrumentMeta.length > 0 &&
+    priorInstrumentMeta.every(function (meta) {
+      return Object.prototype.hasOwnProperty.call(meta, 'extractedInstrument') && !pfisCleanText(meta.extractedInstrument);
+    }) && priorInstrumentMeta.some(function (meta) {
+      return !!pfisCleanText(meta.configDefaultInstrument) &&
+        pfisNormalizeMerchant(meta.configDefaultInstrument) === pfisNormalizeMerchant(existing.instrument);
+    });
   const changes = [];
   function write(field, value) {
     const oldValue = existing[field];
@@ -3810,10 +3831,12 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
     if (field === 'category') {
       if (!pfisString(old) || (validCategory && pfisIsDefaultCategoryFallback_(old, existing.ruleApplied))) {
         write(field, value);
-        write('ruleApplied', pfisSetCategoryFallbackMarker_(existing.ruleApplied, !validCategory));
+        write('ruleApplied', pfisSetCategoryFallbackMarker_(validCategory ? ruleResult.ruleApplied : existing.ruleApplied, !validCategory));
+        if (validCategory) write('ruleType', pfisCleanText(ruleResult.ruleType));
       }
       return;
     }
+    if (field === 'instrument' && upgradeInstrument) { write(field, explicitInstrument); return; }
     // Zero balance is evidence, not blank. Never overwrite non-empty purpose.
     if (old !== '' && old !== null && old !== undefined) return;
     write(field, value);
@@ -4277,7 +4300,7 @@ function pfisGetRuleRows() {
     console.warn('Rules!V ignored because its header is not exactly "Calendar Scope".');
   }
 
-  const scopeCol = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0].indexOf('Match Scope') + 1;
+  const scopeCol = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getDisplayValues()[0].map(pfisHeaderToken).indexOf('matchscope') + 1;
   const scopeValues = scopeCol && baseRows.length ? sheet.getRange(2, scopeCol, baseRows.length, 1).getDisplayValues() : [];
   const mappedRows = baseRows.map(function (row, i) {
     const obj = pfisObjectFromRow(row, PFIS_RULE_FIELDS);
@@ -4347,7 +4370,10 @@ function pfisResolveConfig(parsed, rawEvidence) {
     const cfgType = pfisNormalizeAccountType(cfg.accountType);
     if (cfgType && typeKey && cfgType !== typeKey) return;
     const cfgMerchant = pfisNormalizeMerchant(cfg.merchantContains);
-    if (cfgMerchant && !pfisMerchantPatternMatches_(cfg.merchantContains, parsed, rawEvidence)) return;
+    // Config account/payment mappings may use a distinctive raw alert phrase.
+    // Rules continue to use their own explicit Match Scope.
+    if (cfgMerchant && !pfisMerchantPatternMatches_(cfg.merchantContains, parsed, rawEvidence) &&
+        !pfisMerchantPatternMatches_(cfg.merchantContains, parsed, rawEvidence, 'RAW_TEXT')) return;
 
     const configuredSuffixRaw = pfisCleanText(cfg.accountCardSuffix);
     const suffixCompact = configuredSuffixRaw.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -4595,6 +4621,7 @@ function pfisBuildSourceNotes_(baseMeta, parsed, params) {
   const receivedAt = pfisGetSourceReceivedAt(params);
   const capturedAt = pfisGetCapturedAt(params);
   meta.accountAlias = pfisCleanText(parsed && parsed.accountAlias);
+  if (parsed) meta.extractedInstrument = pfisCleanText(parsed.instrument);
   meta.datetimeBasis = pfisString(parsed && parsed.datetimeBasis) || 'DATE_ONLY';
   meta.sourceReceivedAt = receivedAt ? receivedAt.toISOString() : '';
   meta.capturedAt = capturedAt ? capturedAt.toISOString() : '';
