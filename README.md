@@ -29,7 +29,7 @@ Choose a chapter to open it directly in the interactive demo.
 | [**Data Health**](https://asish312.github.io/FINORA-Living-World/#health) | Understand the evidence, reconciliation and unresolved exceptions. |
 | [**Guide**](https://asish312.github.io/FINORA-Living-World/#guide) | Connect financial decisions to your personal priorities. |
 
-FINORA is responsive on phone and laptop, with light and dark themes, privacy masking and optional motion. The private installation also supports an optional AI companion grounded in financial evidence.
+FINORA is responsive on phone and laptop, with universal search, compact mobile controls, a morning brief, financial checkup, light and dark themes, privacy masking and optional motion. [Explore the new financial tools](docs/intelligent-simplicity.md). The private installation also supports an optional AI companion grounded in financial evidence.
 
 ## Four dimensions. One connected life.
 
@@ -60,6 +60,6 @@ Open http://localhost:8000. See [demo documentation](docs/public-demo.md) for th
 - [Architecture](docs/architecture.md) · [Accounting model](docs/finance/accounting-model.md) · [Security](docs/security-and-privacy.md)
 - [Development checklist](TODO.md) · [Changelog](CHANGELOG.md) · [Automated checks](https://github.com/asish312/FINORA-Living-World/actions)
 
-**Release contract: v1.0.0.** Production remains maintenance-first; staging and live acceptance are still required. The public demo is not production certification. Never commit private financial data or deployment secrets.
+**Release contract: v1.0.0.** The accounting and ingestion contract remains maintenance-first; staging and live acceptance are still required. The public demo is not production certification. Never commit private financial data or deployment secrets.
 
 [MIT License](LICENSE)

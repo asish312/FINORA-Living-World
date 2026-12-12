@@ -1585,3 +1585,52 @@ testSyntax();
 testBackendParsers();
 testFrontendCompanion();
 testFullScriptBoot();
+
+
+function testIntelligentSimplicity() {
+  const html=read('src/mobile-app/Index.html');
+  const section=(a,b)=>{const i=html.indexOf('    function '+a+'('),j=html.indexOf('    function '+b+'(',i);assert.ok(i>=0&&j>i);return html.slice(i,j);};
+  const sandbox={};
+  vm.createContext(sandbox);
+  vm.runInContext(section('discoveryNorm','resetDiscoveryLedger')+
+    section('finoraWealthDelta','openFinoraProtection')+
+    section('finoraRatios','openFinoraBrief')+
+    section('finoraLoan','openFinoraCalculators'),sandbox);
+  const rows=[
+    {transactionId:'1',merchant:'Cafe Juniper',period:'2026-12',budgetMonth:'2026-12',incomeMonth:'2026-12',accountCode:'A',txnType:'expense',signedAmount:-500},
+    {transactionId:'2',period:'2026-11',budgetMonth:'2026-12',incomeMonth:'2026-11',accountCode:'A',txnType:'expense'},
+    {transactionId:'3',period:'2026-12',accountCode:'B',txnType:'expense'},
+    {transactionId:'4',period:'2026-12',accountCode:'A',txnType:'income'},
+    {transactionId:'5',period:'2026-12',accountCode:'A',isExcluded:true},
+    {transactionId:'6',period:'2026-12',accountCode:'A',reviewStatus:'Rejected - Duplicate'},
+    {transactionId:'7',period:'2026-12',accountCode:'A',txnType:'refund',accountingClass:'reimbursement'}
+  ];
+  const b={transactions:rows,privacy:{hideIncome:true}};
+  assert.deepStrictEqual(Array.from(sandbox.discoveryRows(b,'2026-12','budget_month','A'),x=>x.transactionId),['1','2']);
+  assert.deepStrictEqual(Array.from(sandbox.discoveryRows(b,'2026-12','income_month','A'),x=>x.transactionId),['1']);
+  const items=[{title:'Cafe Juniper',kind:'Transactions',amount:-500,sub:'Food',keywords:'TXN-1'},{title:'Cafe Juniper',kind:'Merchants',keywords:'merchant'},{title:'Financial Weather',kind:'Tools',keywords:'forecast',suggest:true}];
+  assert.equal(sandbox.discoveryRank(items,'junipre',false).length,2);
+  assert.equal(sandbox.discoveryRank(items,'Cafe Juniper',false)[0].kind,'Merchants');
+  assert.equal(sandbox.discoveryRank(items,'₹500',false)[0].kind,'Transactions');
+  assert.equal(sandbox.discoveryRank(items,'500',true).length,0);
+  assert.equal(sandbox.discoveryRank(items,'',false)[0].title,'Financial Weather');
+  assert.equal(sandbox.finoraRatios({eligibleIncome:0,netConsumption:100},{}).consumption,null);
+  assert.equal(sandbox.finoraRatios({eligibleIncome:1000,netConsumption:250},{}).consumption,25);
+  const tx=[{isRecurring:true,accountingClass:'consumption',merchant:'Rent',date:'2026-12-01',signedAmount:-2000,accountCode:'A',currency:'INR'},{isRecurring:true,accountingClass:'consumption',merchant:'Rent',date:'2026-11-01',signedAmount:-1800,accountCode:'A',currency:'INR'},{isRecurring:true,accountingClass:'consumption',merchant:'Rent',date:'2026-12-02',signedAmount:-100,accountCode:'B',currency:'INR'}];
+  assert.equal(sandbox.finoraRecurring(tx)[0].previous,1800);
+  assert.equal(sandbox.finoraRecurring(tx).length,2);
+  assert.equal(sandbox.finoraInsuranceEvents([{name:'Health insurance',nextPaymentDate:'2026-12-20',verificationStatus:'UNCONFIRMED'},{name:'Life insurance',nextPaymentDate:'2026-12-25',verificationStatus:'CONFIRMED'}]).length,1);
+  const movement=sandbox.finoraWealthDelta([{period:'2026-11',liquidAssets:100,trackedInvestments:100,liabilities:30,netWorth:170},{period:'2026-12',liquidAssets:120,trackedInvestments:130,liabilities:20,netWorth:230}]);
+  assert.equal(movement.total,60);assert.equal(movement.residual,0);
+  const loan=sandbox.finoraLoan(100000,12,5000,1000);
+  assert.ok(loan.saved>0&&loan.accelerated.months<loan.base.months);
+  assert.equal(sandbox.finoraLoan(100000,12,1000,0),null);
+  assert.equal(sandbox.finoraLoan(100000,0,10000,0).base.months,10);
+  assert.ok(Math.abs(sandbox.finoraXirr([{time:0,amount:-10000},{time:31536000000,amount:11200}])-.12)<1e-8);
+  assert.equal(sandbox.finoraXirr([{time:0,amount:-100},{time:1,amount:10},{time:2,amount:100}]),null);
+  assert.ok(html.includes("btnSearch').addEventListener('click', () => openCommandPalette())"));
+  assert.ok(html.includes('if (discoveryFirst) executeCommandPaletteItem(discoveryFirst)'));
+  assert.ok(html.includes('plan_weather')&&html.includes('home_flow_journey')&&html.includes('flow_heatmap'));
+  console.log('[PASS] Intelligent Simplicity search scope, privacy, deterministic financial calculations and preserved chart destinations');
+}
+testIntelligentSimplicity();

@@ -2,7 +2,7 @@
 
 **Product:** FINORA — See Beyond Your Money.  
 **Last verified:** 2026-12-12 (IST)  
-**Current focus:** Production feature development closed; Phase 4 maintenance and staged release acceptance. Owner-approved Intelligent Simplicity phase 1 is isolated public demo and documentation work. Phase 5 is a future, need-driven direction. Live acceptance and cross-project write-safety gates remain open.  
+**Current focus:** Owner-approved Intelligent Simplicity experience upgrades, deterministic read-only financial tools and staged release acceptance. Canonical accounting, ingestion and production write safety remain frozen. Phase 5 is a future, need-driven direction. Live acceptance and cross-project write-safety gates remain open.  
 **Release contract:** engine, parser and schema remain v1.0.0.
 
 This is the single active cross-phase checklist. Read it at the beginning of each development session, update it in the same commit as completed work, and record test evidence and blockers. Keep detailed specifications in their existing docs; do not duplicate them here. Checked items mean verified source work, not an unobserved live deployment. Keep completed milestones concise; archive this file only when the owner decides the project no longer needs it.
@@ -236,3 +236,13 @@ Earlier statuses and design choices are retained for traceability; the current r
 - [ ] Separate future work: universal search, mobile layout hierarchy, refresh behavior and additional financial modules (explicit scope approval).
 
 See [public demo documentation](docs/public-demo.md). The synthetic builder executed successfully against the current backend; public deployment and device acceptance are not yet verified.
+
+## Intelligent Simplicity — owner-approved follow-on
+
+- [x] Universal search, mobile header disclosure, Overview ordering, keyboard-aware palette and deferred hydration in source.
+- [x] Read-only morning brief, financial ratios, recurring charge comparisons, reconstructed wealth attribution, manual XIRR/loan/after-tax/reward calculations, configured insurance commitments.
+- [x] Regression assertions for search privacy, scope and calculator boundaries.
+- [ ] CI and public demo deployment, mobile/laptop visual acceptance and owner staging.
+- [ ] Persistent daily history, scheduled email, verified insurance/reward data and portfolio lot/market/tax integrations require explicit private data contracts. No new schema or trigger in this upgrade.
+
+See [Intelligent Simplicity](docs/intelligent-simplicity.md).
