@@ -8,7 +8,8 @@ function setup() {
   const props = {};
   const ctx=vm.createContext({Date,console:{warn(){},log(){},error(){}},
     PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>{props[k]=v;}})},
-    Utilities:{formatDate:(d,z,f)=>{const day=new Date(d.getTime()+330*60000).toISOString().slice(0,10);return f==='yyyyMM'?day.slice(0,7).replace('-',''):day;}}
+    Utilities:{formatDate:(d,z,f)=>{const iso=new Date(d.getTime()+330*60000).toISOString();const day=iso.slice(0,10);
+      return ({yyyyMM:day.slice(0,7).replace('-',''),'yyyy-MM-dd':day,yyyy:day.slice(0,4),M:String(Number(day.slice(5,7))),'HH:mm:ss':iso.slice(11,19),'yyyy-MM-dd HH:mm:ss':day+' '+iso.slice(11,19)})[f]||day;}}
   });
   vm.runInContext(source,ctx);
   vm.runInContext('PFIS_RUNTIME_CONFIG_CACHE = []',ctx);
@@ -99,4 +100,223 @@ test('formula-like input is escaped only at spreadsheet write boundary',()=>{
   ctx.pfisAppendSourceRow({rawBody:raw});
   assert.ok(stored.includes("'"+raw));
   assert.ok(!stored.includes(raw));
+});
+
+
+// Exercise the production pipeline with isolated, fixed-header in-memory sheets.
+// No test calls a live Apps Script deployment or writes a production workbook.
+function mutableSheet(name, headers, initial = []) {
+  const rows = [Array.from(headers), ...initial.map(row => Array.from(row))];
+  let width = headers.length;
+  let maxRows = 500;
+  const get = (r,c) => (rows[r-1] || [])[c-1] ?? '';
+  const set = (r,c,v) => {
+    while(rows.length<r) rows.push([]);
+    rows[r-1][c-1]=v;
+  };
+  return {
+    rows, getName:()=>name, getLastRow:()=>rows.length, getLastColumn:()=>width,
+    getMaxRows:()=>maxRows, getMaxColumns:()=>width,
+    insertRowsAfter:(a,b)=>{maxRows+=b;},
+    insertColumnsAfter:(a,b)=>{width+=b;},
+    getRange:(r,c,n=1,w=1)=>{
+      const read=()=>Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>get(r+i,c+j)));
+      return {
+        getValues:read, getValue:()=>get(r,c), getDisplayValue:()=>String(get(r,c)),
+        getDisplayValues:()=>read().map(row=>row.map(String)),
+        getFormulas:()=>Array.from({length:n},()=>Array(w).fill('')),
+        setValue:v=>set(r,c,v),
+        setValues:values=>{assert.equal(values.length,n);values.forEach((row,i)=>{
+          assert.equal(row.length,w);row.forEach((v,j)=>set(r+i,c+j,v));
+        });},
+        clearContent:()=>{for(let i=0;i<n;i++)for(let j=0;j<w;j++)set(r+i,c+j,'');}
+      };
+    }
+  };
+}
+function workbook({ruleScope='MERCHANT_OR_COUNTERPARTY', greetingRule=false}={}) {
+  const {ctx}=setup();
+  const readConst=name=>vm.runInContext(name,ctx);
+  const txHeaders=[...readConst('PFIS_TX_HEADERS'),...readConst('PFIS_LEGACY_TX_HEADERS'),'Flow Direction','Audit Trail'];
+  const rulesHeaders=[...readConst('PFIS_RULE_HEADERS'),...readConst('PFIS_RULE_OPTIONAL_HEADERS'),
+    'Auto Purpose','Purpose Trigger','Calendar Scope','Budget Month Offset','','','','','','Match Scope'];
+  const rules=[
+    [true,'MERCHANT','','ARJUN TVS','Transportation','','','',false,'','','',1],
+    [true,'MERCHANT','','BUKYA BEECHA','Transportation','','','',false,'','','',1]
+  ];
+  if(greetingRule){
+    const row=[true,'MERCHANT','','ASISH KUMAR','Transfers','ASISH KUMAR','','',false,'transfer','','',0];
+    while(row.length<rulesHeaders.length)row.push('');
+    row[rulesHeaders.indexOf('Match Scope')]=ruleScope;rules.push(row);
+  }
+  const tables={
+    'Transaction Log':mutableSheet('Transaction Log',txHeaders),
+    'Rejected & Archive Log':mutableSheet('Rejected & Archive Log',txHeaders),
+    'Source Log':mutableSheet('Source Log',readConst('PFIS_SOURCE_HEADERS')),
+    'Change Log':mutableSheet('Change Log',readConst('PFIS_CHANGE_HEADERS')),
+    'Rules':mutableSheet('Rules',rulesHeaders,rules),
+    'Config':mutableSheet('Config',[...readConst('PFIS_CONFIG_HEADERS'),'Text Pattern'],[
+      ['Axis','Credit Card','AIRTELAXIS_CC','','AXIS_AIRTELAXIS_CC','Airtel Axis','Credit Card',false,1,'AIRTELAXIS_CC'],
+      ['Axis','Savings Account','','','AXIS_SAVINGS','','',false,1,'']
+    ])
+  };
+  ctx.pfisGetRequiredSheet=name=>{assert.ok(tables[name],name);return tables[name];};
+  ctx.pfisGetSpreadsheet=()=>({getSheetByName:name=>tables[name]||null});
+  ctx.pfisGetCategoryList=()=>['Transportation','Transfers','Miscellaneous'];
+  // Deterministic ID/hash substitutes; all matching and persistence code remains real.
+  const hashes=new Map();let next=0,uuid=0,requests=0;
+  ctx.pfisComputeHash=value=>{
+    if(!hashes.has(value))hashes.set(value,(++next).toString(16).padStart(16,'0')+'0'.repeat(48));
+    return hashes.get(value);
+  };
+  ctx.Utilities.getUuid=()=> (++uuid).toString(16).padStart(12,'0')+'0'.repeat(20);
+  vm.runInContext('PFIS_RUNTIME_CONFIG_CACHE = null; PFIS_RUNTIME_RULE_CACHE = null; PFIS_RUNTIME_SPREADSHEET_OVERRIDE_ID = "synthetic"',ctx);
+  function ingest(sourceType,txnString,originalText,extra={}) {
+    const requestId=extra.requestId||'REQ-'+(++requests);
+    return ctx.pfisIngestSource({sourceType,txnString,originalText,requestId,...extra},requestId);
+  }
+  function active(){return ctx.pfisReadTransactions();}
+  function get(id){return ctx.pfisGetTransaction(id,true);}
+  function update(id,fields){return ctx.pfisUpdateTransaction({transactionId:id,...fields},'UPDATE-'+(++requests));}
+  function cell(id,col,v){
+    const n=ctx.pfisFindTransactionRow(id);assert.ok(n>=2);tables['Transaction Log'].getRange(n,col).setValue(v);
+    ctx.pfisInvalidateTransactionCache();
+  }
+  return {ctx,tables,ingest,active,get,update,cell};
+}
+const cardPipe=(date,basis,ref='')=>[date,-2079,'Axis','Credit Card','AIRTELAXIS_CC','Credit Card','expense','ARJUN TVS','',ref,'',basis].join('|');
+const cardSMS='Airtel Axis Bank Credit Card: INR 2079 spent at ARJUN TVS on 12/12/2026 17:57:01.';
+const cardEmail='AIRTELAXIS_CC: INR 2079 spent at ARJUN TVS on 12/12/2026';
+const exactCard=cardPipe('2026-12-12 17:57:01','TRANSACTION_TIME');
+const dateCard=cardPipe('2026-12-12','DATE_ONLY');
+const ridePipe=(time,merchant,ref,instrument='UPI')=>['2026-12-12 '+time,-20,'Axis','Savings Account','AXIS_SAVINGS',instrument,'expense',merchant,'',ref,'','TRANSACTION_TIME'].join('|');
+const rideBody=(time,merchant,ref='')=>'Axis account INR 20 debited on 12/12/2026 '+time+(merchant?' to '+merchant:'')+(ref?' UPI Ref '+ref:'');
+test('SMS first, date-only email with configured symbolic identity reconciles once',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS),b=w.ingest('EMAIL',dateCard,cardEmail);
+  assert.equal(a.status,'ACCEPTED');assert.equal(b.status,'RECONCILED');
+  assert.equal(b.transactionId,a.transactionId);assert.equal(w.active().length,1);
+  assert.equal(b.verificationStatus,'VERIFIED');assert.equal(b.nextAction,'SHOW_RECEIPT');
+  assert.equal(w.get(a.transactionId).account,'AXIS_AIRTELAXIS_CC');
+  assert.equal(w.ctx.pfisGetEvidenceAccountIdentity('no card label','', 'AIRTELAXIS_CC','Axis','Credit Card').explicit,false);
+});
+test('date-only email first, user purpose, then SMS upgrades clock without overwriting context',()=>{
+  const w=workbook(),a=w.ingest('EMAIL',dateCard,cardEmail);
+  assert.equal(a.transaction.datePrecision,'DATE_ONLY');
+  assert.equal(w.update(a.transactionId,{purpose:'Scooter annual service'}).success,true);
+  const b=w.ingest('SMS',exactCard,cardSMS);
+  assert.equal(b.status,'RECONCILED');assert.equal(w.active().length,1);
+  assert.equal(b.verificationStatus,'VERIFIED');assert.equal(b.nextAction,'SHOW_RECEIPT');
+  assert.equal(b.transaction.userNotes,'Scooter annual service');
+  assert.equal(b.transaction.datePrecision,'DATETIME');
+  assert.equal(b.transaction.dateTime.getTime(),w.ctx.pfisCreateIndiaDate(2026,12,12,17,57,1).getTime());
+  assert.ok(w.tables['Change Log'].rows.some(r=>r[5]==='dateTime'));
+});
+test('reformatted SMS replay beats competing date-only fuzzy conflict even with precision review flag',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS);
+  w.cell(a.transactionId,15,true);w.cell(a.transactionId,20,'Pending');
+  w.cell(a.transactionId,21,'time_precision_unavailable');w.cell(a.transactionId,27,'NEEDS_REVIEW');
+  // A pre-existing competing email row is simulated without changing the matcher.
+  const competitor=w.ingest('MANUAL',dateCard,'AIRTELAXIS_CC duplicate imported for review',{confirmDistinct:true});
+  w.tables['Source Log'].getRange(3,3).setValue('EMAIL');
+  w.ctx.pfisInvalidateSourceCache();
+  const replay=w.ingest('SMS',exactCard,'AXISBK-S: '+cardSMS.slice(0,-1));
+  assert.equal(replay.status,'DUPLICATE_SUPPRESSED');
+  assert.equal(replay.transactionId,a.transactionId);assert.equal(w.active().length,2);
+  assert.notEqual(w.get(a.transactionId).validationFlag,'SOURCE_CONFLICT');
+  assert.notEqual(competitor.transactionId,a.transactionId);
+  assert.equal(replay.nextAction,'SHOW_RECEIPT');
+});
+test('truncated same-channel alert upgraded from fuller same-time evidence',()=>{
+  const w=workbook(),a=w.ingest('EMAIL',ridePipe('10:48:05','Unspecified','',''),rideBody('10:48:05',''));
+  const b=w.ingest('EMAIL',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+  assert.equal(b.status,'DUPLICATE_SUPPRESSED');assert.equal(w.active().length,1);
+  assert.equal(b.transactionId,a.transactionId);assert.equal(b.transaction.merchant,'BUKYA BEECHA');
+  assert.equal(b.transaction.refNo,'931191410029');assert.equal(b.transaction.instrument,'UPI');
+  assert.equal(w.tables['Transaction Log'].rows[1][34],'bukya beecha');
+  assert.equal(b.verificationStatus,'EMAIL_ONLY');assert.equal(b.sourceCount,2);
+  assert.ok(w.tables['Change Log'].rows.some(r=>r[5]==='refNo'));
+});
+test('same-channel independent alerts remain SMS_ONLY, even with two sources',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS);
+  const b=w.ingest('SMS',exactCard,'REFORMATTED '+cardSMS);
+  assert.equal(b.status,'DUPLICATE_SUPPRESSED');assert.equal(b.verificationStatus,'SMS_ONLY');
+  assert.equal(b.sourceCount,2);assert.equal(w.active().length,1);
+  assert.equal(w.get(a.transactionId).verificationSource,'SMS');
+});
+test('Match Scope header enforces party-only default and explicit RAW_TEXT opt-in',()=>{
+  const raw='Dear Asish Kumar Panda, '+rideBody('10:48:05','BUKYA BEECHA','931191410029');
+  const parsed=ridePipe('10:48:05','BUKYA BEECHA','931191410029');
+  for(const [scope,expected] of [['MERCHANT_OR_COUNTERPARTY','BUKYA BEECHA'],['','BUKYA BEECHA'],['RAW_TEXT','ASISH KUMAR']]){
+    const w=workbook({ruleScope:scope,greetingRule:true});
+    assert.equal(w.ctx.pfisGetRuleRows()[2].matchScope,scope);
+    const a=w.ingest('EMAIL',parsed,raw);
+    assert.equal(a.transaction.merchant,expected);
+  }
+});
+test('late update redirects archive ID, fills blank purpose, rejects conflicting purpose and stale edit',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS);
+  const dup=w.ingest('MANUAL',exactCard,'Manual duplicate correction',{confirmDistinct:true});
+  w.cell(dup.transactionId,27,'DUPLICATE_CANDIDATE');
+  const archived=w.ctx.pfisArchiveConfirmedDuplicate(dup.transactionId,a.transactionId,'Human verified same event','user','ARCHIVE-1');
+  assert.equal(archived.success,true);
+  const first=w.update(dup.transactionId,{purpose:'Scooter annual service'});
+  assert.equal(first.success,true);assert.equal(first.redirectedFrom,dup.transactionId);
+  assert.equal(first.transactionId,a.transactionId);
+  const conflict=w.update(dup.transactionId,{purpose:'Different purchase'});
+  assert.equal(conflict.status,'UPDATE_CONFLICT');assert.equal(conflict.error,'CONCURRENT_USER_EDIT');
+  assert.equal(w.update(a.transactionId,{purpose:'Another purpose',expectedLastUpdatedAt:'2020-01-01T00:00:00Z'}).error,'CONCURRENT_USER_EDIT');
+  assert.equal(w.get(a.transactionId).userNotes,'Scooter annual service');
+  assert.equal(w.update(dup.transactionId,{purpose:'Service and parts',allowOverwrite:true}).success,true);
+});
+test('CONFIRM_DUPLICATE accepts SOURCE_CONFLICT and preserves purpose and first email evidence',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS);
+  const dup=w.ingest('MANUAL',dateCard,'AIRTELAXIS_CC duplicate email',{confirmDistinct:true});
+  w.cell(dup.transactionId,27,'SOURCE_CONFLICT');w.cell(dup.transactionId,8,'Scooter servicing and repairs');
+  w.tables['Source Log'].getRange(3,3).setValue('EMAIL');
+  w.tables['Source Log'].getRange(3,9).setValue('CONFLICT');w.ctx.pfisInvalidateSourceCache();
+  const result=w.ctx.pfisResolveTransactionException({transactionId:dup.transactionId,resolution:'CONFIRM_DUPLICATE',
+    duplicateOf:a.transactionId,reason:'Bank notification confirmed the same expense'},'ARCHIVE-2');
+  assert.equal(result.status,'DUPLICATE_ARCHIVED');assert.equal(w.active().length,1);
+  assert.equal(w.get(a.transactionId).userNotes,'Scooter servicing and repairs');
+  assert.equal(w.get(a.transactionId).verificationStatus,'VERIFIED');
+  assert.equal(w.tables['Source Log'].rows[2][8],'RECONCILED');
+  assert.equal(w.get(dup.transactionId).validationFlag,'DUPLICATE_REJECTED');
+});
+test('two real same-day ₹20 rides with different timestamps and UTRs remain distinct',()=>{
+  const w=workbook(),a=w.ingest('SMS',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+  const b=w.ingest('SMS',ridePipe('10:50:05','BUKYA BEECHA','931191410030'),rideBody('10:50:05','BUKYA BEECHA','931191410030'));
+  assert.equal(a.status,'ACCEPTED');assert.equal(b.status,'ACCEPTED');assert.notEqual(a.transactionId,b.transactionId);
+  assert.equal(w.active().length,2);
+});
+test('controlled MANUAL request creates distinct event, is idempotent and later bank alert corroborates it',()=>{
+  const w=workbook();
+  const pipe=ridePipe('10:48:05','BUKYA BEECHA','931191410029');
+  const a=w.ingest('MANUAL',pipe,'Auto ride to metro',{confirmDistinct:true,requestId:'MANUAL-1'});
+  assert.equal(a.status,'ACCEPTED');assert.equal(a.verificationStatus,'MANUAL_ONLY');
+  const replay=w.ingest('MANUAL',pipe,'Auto ride to metro',{confirmDistinct:true,requestId:'MANUAL-1'});
+  assert.equal(replay.status,'IDEMPOTENT_REPLAY');
+  assert.equal(w.ingest('MANUAL',ridePipe('10:49:05','BUKYA BEECHA','different'),'Auto ride to metro',{confirmDistinct:true,requestId:'MANUAL-1'}).error,'REQUEST_ID_REUSED');
+  const b=w.ingest('SMS',pipe,rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+  assert.equal(b.status,'RECONCILED');assert.equal(b.transactionId,a.transactionId);
+  assert.equal(b.verificationStatus,'SMS_ONLY');assert.equal(w.active().length,1);
+  const distinct=w.ingest('MANUAL',pipe,'Another deliberate ride',{confirmDistinct:true,requestId:'MANUAL-2'});
+  assert.equal(distinct.status,'ACCEPTED');assert.equal(w.active().length,2);
+});
+test('optional missing-purpose queue includes expenses and excludes rejected rows',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS);
+  const b=w.ingest('MANUAL',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),'Ride rejected',{confirmDistinct:true});
+  w.cell(b.transactionId,27,'REJECTED');
+  assert.equal(w.ctx.pfisGetNeedsEnrichment(50).length,0);
+  const pending=w.ctx.pfisGetNeedsEnrichment(50,true);
+  assert.equal(pending.length,1);assert.equal(pending[0].transactionId,a.transactionId);
+  assert.equal(pending[0].requiresPurpose,true);
+});
+test('ACKNOWLEDGE_REVIEW may clear valid time-precision review without modifying financial facts',()=>{
+  const w=workbook(),a=w.ingest('EMAIL',dateCard,cardEmail);
+  w.cell(a.transactionId,15,true);w.cell(a.transactionId,20,'Pending');
+  w.cell(a.transactionId,21,'time_precision_unavailable');w.cell(a.transactionId,27,'NEEDS_REVIEW');
+  const result=w.ctx.pfisResolveTransactionException({transactionId:a.transactionId,resolution:'ACKNOWLEDGE_REVIEW',
+    reason:'Verified against card statement'},'REVIEW-1');
+  assert.equal(result.success,true);assert.equal(w.get(a.transactionId).validationFlag,'VALID');
+  assert.equal(w.get(a.transactionId).datePrecision,'DATE_ONLY');
 });
