@@ -649,7 +649,7 @@ function pfisIngestSource(params, requestId, options) {
 
   let reviewReason = '';
   if (!pfisNormalizeType(ruleResult.typeOverride || parsed.type)) reviewReason = 'unknown_transaction_type';
-  else if (!canonicalMerchant || !pfisIsMatchableMerchant(canonicalMerchant)) reviewReason = 'merchant_missing_or_unusable';
+  else if (!pfisIsMatchableMerchant(pfisNormalizeMerchant(canonicalMerchant))) reviewReason = 'merchant_missing_or_unusable';
   if (crossMatch.timePrecisionCandidate && !reviewReason) reviewReason = 'time_precision_unavailable';
   if (duplicate) reviewReason = 'duplicate_candidate';
 
@@ -1400,7 +1400,8 @@ function pfisFindStrongReferenceMatch_(incoming, sourceType) {
       if (assessment.kind === 'CONFLICT') conflicts.push(existing.transactionId);
       else if (assessment.kind === 'MATCH' && !pfisShouldSkipDuplicateAnchor(existing))
         matches.push({ transactionId: existing.transactionId, sourceId: source.sourceId,
-          sameChannel: source.sourceType === sourceType, referenceMatch: true, reason: assessment.reason });
+          sameChannel: source.sourceType === sourceType, referenceMatch: true,
+          reason: source.sourceType === sourceType ? 'same_channel_shared_reference' : assessment.reason });
       else if (assessment.kind === 'MATCH') conflicts.push(existing.transactionId);
     });
   });
@@ -1706,7 +1707,8 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
       !pfisAreCounterpartyVariants(rawOldParty, rawNewParty) && !party.matched;
     const canonicalRefConflict = !!pfisNormalizeReference(existing.refNo) &&
       pfisNormalizeReference(existing.refNo) !== incomingRef;
-    if (knownPartyConflict || canonicalRefConflict)
+    if (knownPartyConflict || canonicalRefConflict ||
+        (hasTime && existingDate && incomingDate && Math.abs(existingDate.getTime() - incomingDate.getTime()) > PFIS_MATCH_WINDOW_MS))
       return { kind: 'CONFLICT', reason: 'same_reference_conflicting_transaction_facts' };
     if (!sameAmount || accountConflict || accountTypeConflict || accountIdentityAmbiguous || accountIdentityConflict) {
       return {
@@ -1824,6 +1826,17 @@ function pfisFindSameChannelDuplicate(incoming, sourceType, merchant) {
       !pfisIsMatchableMerchant(pfisNormalizeMerchant(incoming.merchant)) ||
       relevantSources.some(function (source) { return !pfisIsMatchableMerchant(pfisNormalizeMerchant(source.extractedMerchant)); });
     if (!sameAmount || !sameBank || (!sameMerchant && !party.sameParty && !genericParty)) return;
+    // An older truncated alert must not conceal contradictory fuller evidence.
+    const incomingParties = [incoming.merchant, incoming.counterparty].filter(function (value) {
+      return pfisIsMatchableMerchant(pfisNormalizeMerchant(value));
+    });
+    const knownSourceParties = relevantSources.map(function (source) { return source.extractedMerchant; }).filter(function (value) {
+      return pfisIsMatchableMerchant(pfisNormalizeMerchant(value));
+    });
+    if (incomingParties.length && knownSourceParties.length &&
+        !knownSourceParties.some(function (oldParty) {
+          return incomingParties.some(function (newParty) { return pfisAreCounterpartyVariants(oldParty, newParty); });
+        }) && !party.sameParty && !sameMerchant) return;
 
     const accountTypeA = pfisNormalizeAccountType(existing.accountType);
     const accountTypeB = pfisNormalizeAccountType(incoming.accountType);
@@ -2560,7 +2573,8 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
   }
   const primary = pfisObjectFromRow(
     txSheet.getRange(primaryRow, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
-  if (['DUPLICATE_CANDIDATE', 'DUPLICATE_REJECTED', 'SOURCE_CONFLICT'].indexOf(pfisString(primary.validationFlag).toUpperCase()) >= 0) {
+  const primaryFlag = pfisString(primary.validationFlag).toUpperCase();
+  if (pfisIsRejectedTransaction_(primary) || primaryFlag === 'DUPLICATE_CANDIDATE') {
     return { success: false, status: 'UPDATE_REJECTED', error: 'PRIMARY_NOT_CANONICAL',
       message: 'duplicateOf must identify a surviving canonical transaction, not another duplicate candidate or rejected row.',
       transactionId: transactionId, duplicateOf: duplicateOf, requestId: requestId };
@@ -2573,6 +2587,20 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
     return { success: false, status: 'UPDATE_REJECTED', error: 'NOT_DUPLICATE_CANDIDATE',
       message: 'Only a transaction flagged DUPLICATE_CANDIDATE or SOURCE_CONFLICT can be archived this way.',
       transactionId: transactionId, requestId: requestId };
+  }
+  // A conflict may have flagged both rows. Let the human choose its survivor,
+  // but do not automatically merge incompatible financial facts in that case.
+  if (primaryFlag === 'SOURCE_CONFLICT' &&
+      (!pfisSameMoney(primary.amount, record.amount) ||
+       pfisNormalizeBank(primary.bank) !== pfisNormalizeBank(record.bank) ||
+       !pfisSameCalendarDay(primary.dateTime, record.dateTime) ||
+       (primary.account && record.account && pfisNormalizeMerchant(primary.account) !== pfisNormalizeMerchant(record.account)) ||
+       (primary.accountType && record.accountType && pfisNormalizeAccountType(primary.accountType) !== pfisNormalizeAccountType(record.accountType)) ||
+       (pfisNormalizeReference(primary.refNo) && pfisNormalizeReference(record.refNo) &&
+        pfisNormalizeReference(primary.refNo) !== pfisNormalizeReference(record.refNo)))) {
+    return { success: false, status: 'UPDATE_CONFLICT', error: 'DUPLICATE_FACTS_CONFLICT',
+      message: 'Resolve contradictory amount, account, date or reference evidence before merging two conflict rows.',
+      transactionId: transactionId, duplicateOf: duplicateOf, requestId: requestId };
   }
   const now = new Date();
   record.needsReview = false;
@@ -2633,6 +2661,7 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
   }
   const sourceSheet = pfisGetRequiredSheet(PFIS_SHEETS.sources);
   const sourceRows = pfisReadFixedRows(sourceSheet, PFIS_SOURCE_FIELDS.length);
+  const sourceAudits = [];
   const survivorChannels = pfisUnique(sourceRows.map(function (row) { return pfisObjectFromRow(row, PFIS_SOURCE_FIELDS); })
     .filter(function (source) { return source.linkedTxnId === duplicateOf && ['ACCEPTED', 'RECONCILED', 'DUPLICATE_SUPPRESSED'].indexOf(source.parseStatus) >= 0; })
     .map(function (source) { return source.sourceType; }));
@@ -2649,6 +2678,11 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
     sourceSheet.getRange(sourceRow, 9).setValue(finalStatus);
     if (eligible) sourceSheet.getRange(sourceRow, 18).setValue('');
     sourceSheet.getRange(sourceRow, 19).setValue(finalStatus !== 'RECONCILED');
+    sourceAudits.push({ eventKey: 'duplicate-relink:' + transactionId + ':' + source.sourceId, change: {
+      transactionId: duplicateOf, targetTable: PFIS_SHEETS.sources, actor: actor,
+      field: 'Linked Txn ID / Parse Status', oldValue: transactionId + ' / ' + source.parseStatus,
+      newValue: duplicateOf + ' / ' + finalStatus, reason: 'Human-confirmed duplicate evidence relinked: ' + reason, requestId: requestId
+    } });
     const duplicateSourceNote = 'Human-confirmed duplicate archived as ' + transactionId +
       '; linked to surviving transaction ' + duplicateOf + '. Reason: ' + reason;
     const duplicateSourceMeta = pfisParseProcessingMeta(source.notes);
@@ -2662,7 +2696,7 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
     }
   });
 
-  pfisAppendChangeOnceBatch([
+  pfisAppendChangeOnceBatch(sourceAudits.concat([
     { eventKey: 'duplicate-archived:' + transactionId, change: {
       transactionId: transactionId, targetTable: PFIS_SHEETS.archive, actor: actor,
       field: 'Archive Status', oldValue: priorFlag, newValue: 'DUPLICATE_REJECTED',
@@ -2673,12 +2707,25 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
       field: 'Duplicate Evidence Linked', oldValue: '', newValue: transactionId,
       reason: 'Duplicate transaction ' + transactionId + ' archived; its source evidence was linked to this surviving transaction.', requestId: requestId
     }}
-  ]);
+  ]));
 
   // If archive, source relink, or audit fails, the active row remains reviewable.
   txSheet.getRange(duplicateRow, 1, 1, rowWidth).clearContent();
   pfisInvalidateTransactionCache();
   pfisInvalidateSourceCache();
+  if (primaryFlag === 'SOURCE_CONFLICT') {
+    // Resolve only this conflict; a different pending conflict must remain open.
+    const stillConflicted = pfisGetSourceCache().allRows.some(function (source) {
+      if (['CONFLICT', 'PROCESSING_CONFLICT'].indexOf(pfisString(source.parseStatus).toUpperCase()) < 0) return false;
+      const meta = pfisParseProcessingMeta(source.notes);
+      const ids = [source.linkedTxnId].concat(Array.isArray(meta.candidateTransactionIds) ? meta.candidateTransactionIds : []);
+      return ids.some(function (id) {
+        return id === duplicateOf || id === transactionId ||
+          (!!id && pfisResolveCanonicalId_(id) === duplicateOf);
+      });
+    });
+    if (!stillConflicted) pfisRefreshReviewStateAfterEnrichment(primaryRow, requestId, false, true);
+  }
   return { success: true, status: 'DUPLICATE_ARCHIVED', transactionId: transactionId,
     duplicateOf: duplicateOf, archiveRow: archiveRow, requestId: requestId };
 }
@@ -3806,12 +3853,12 @@ function pfisIsPersistentReviewReason(reason) {
 /** Keep legacy Needs Review/Review Status columns synchronized after rule-based
  * reconciliation enrichment. Never clear duplicate, conflict, configuration,
  * or time-precision review states automatically. */
-function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionResolved) {
+function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionResolved, conflictResolved) {
   const sheet = pfisGetRequiredSheet(PFIS_SHEETS.transactions);
   const row = pfisObjectFromRow(
     sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
   const flag = pfisString(row.validationFlag).toUpperCase();
-  if (['DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT'].indexOf(flag) >= 0) return;
+  if (flag === 'DUPLICATE_CANDIDATE' || (flag === 'SOURCE_CONFLICT' && !conflictResolved)) return;
 
   const oldNeedsReview = pfisTruthy(row.needsReview);
   // Reconciliation enrichment must not reopen a valid, already approved row.
@@ -3821,8 +3868,12 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionRe
   let reason = oldReason;
 
   const resolvedTimeReview = precisionResolved && pfisReviewReasonCode_(oldReason) === 'time_precision_unavailable';
-  if (pfisIsPersistentReviewReason(oldReason) && !resolvedTimeReview) {
+  const resolvedSourceConflict = conflictResolved && flag === 'SOURCE_CONFLICT' && pfisReviewReasonCode_(oldReason) === 'source_conflict';
+  if (pfisIsPersistentReviewReason(oldReason) && !resolvedTimeReview && !resolvedSourceConflict) {
     needsReview = true;
+  } else if (resolvedSourceConflict && (!pfisCleanText(row.account) || !pfisNormalizeAccountType(row.accountType))) {
+    needsReview = true;
+    reason = 'config_mapping_unresolved';
   } else if (!pfisNormalizeType(row.type)) {
     needsReview = true;
     reason = 'unknown_transaction_type';
@@ -3834,13 +3885,13 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionRe
     if (enrichment.requiresHumanReview) {
       needsReview = true;
       reason = 'enrichment_required';
-    } else if (resolvedTimeReview || ['enrichment_required', 'unknown_transaction_type', 'merchant_missing_or_unusable'].indexOf(oldReason) >= 0) {
+    } else if (resolvedTimeReview || resolvedSourceConflict || ['enrichment_required', 'unknown_transaction_type', 'merchant_missing_or_unusable'].indexOf(oldReason) >= 0) {
       needsReview = false;
       reason = '';
     }
   }
 
-  if (needsReview === oldNeedsReview && reason === oldReason) return;
+  if (needsReview === oldNeedsReview && reason === oldReason && !resolvedSourceConflict) return;
   sheet.getRange(rowNumber, 15).setValue(needsReview);
   sheet.getRange(rowNumber, 20).setValue(needsReview ? 'Pending' : 'Approved');
   sheet.getRange(rowNumber, 21).setValue(reason);
@@ -3853,7 +3904,8 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionRe
     transactionId: row.transactionId, targetTable: PFIS_SHEETS.transactions,
     actor: 'system_reconciliation', field: 'Needs Review',
     oldValue: String(oldNeedsReview), newValue: String(needsReview),
-    reason: 'Recomputed review state after filling rule-derived fields from opposite-channel evidence.',
+    reason: resolvedSourceConflict ? 'Confirmed duplicate resolved the last related source conflict.' :
+      'Recomputed review state after reconciling evidence.',
     requestId: requestId
   });
   pfisWriteLegacyTransactionAux(rowNumber, row, needsReview

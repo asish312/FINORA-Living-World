@@ -320,3 +320,39 @@ test('ACKNOWLEDGE_REVIEW may clear valid time-precision review without modifying
   assert.equal(result.success,true);assert.equal(w.get(a.transactionId).validationFlag,'VALID');
   assert.equal(w.get(a.transactionId).datePrecision,'DATE_ONLY');
 });
+
+test('human confirmation can merge two compatible SOURCE_CONFLICT rows and retain other conflicts',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS);
+  const b=w.ingest('MANUAL',dateCard,'AIRTELAXIS_CC duplicate email',{confirmDistinct:true});
+  const c=w.ingest('MANUAL',dateCard,'AIRTELAXIS_CC separate review candidate',{confirmDistinct:true});
+  for(const id of [a.transactionId,b.transactionId,c.transactionId]){
+    w.cell(id,15,true);w.cell(id,20,'Pending');w.cell(id,21,'source_conflict');w.cell(id,27,'SOURCE_CONFLICT');
+  }
+  for(const row of [3,4]){
+    w.tables['Source Log'].getRange(row,3).setValue('EMAIL');
+    w.tables['Source Log'].getRange(row,9).setValue('CONFLICT');
+    w.tables['Source Log'].getRange(row,20).setValue(JSON.stringify({candidateTransactionIds:[a.transactionId]}));
+  }
+  w.ctx.pfisInvalidateSourceCache();
+  assert.equal(w.ctx.pfisArchiveConfirmedDuplicate(b.transactionId,a.transactionId,'Confirmed first duplicate','user','MERGE-1').success,true);
+  assert.equal(w.get(a.transactionId).validationFlag,'SOURCE_CONFLICT');
+  assert.equal(w.ctx.pfisArchiveConfirmedDuplicate(c.transactionId,a.transactionId,'Confirmed second duplicate','user','MERGE-2').success,true);
+  assert.equal(w.active().length,1);
+  assert.equal(w.get(a.transactionId).validationFlag,'VALID');
+  assert.equal(w.get(a.transactionId).verificationStatus,'VERIFIED');
+});
+test('manual event without a reference can receive a later exact-time bank reference',()=>{
+  const w=workbook(),pipe=ridePipe('10:48:05','BUKYA BEECHA','');
+  const a=w.ingest('MANUAL',pipe,'Auto ride to metro',{confirmDistinct:true,requestId:'MANUAL-NOREF'});
+  const b=w.ingest('SMS',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),rideBody('10:48:05','BUKYA BEECHA','931191410029'));
+  assert.equal(b.status,'RECONCILED');assert.equal(b.transactionId,a.transactionId);
+  assert.equal(b.transaction.refNo,'931191410029');assert.equal(w.active().length,1);
+});
+test('AMOUNT+MERCHANT rules use scoped party evidence, not greetings',()=>{
+  const w=workbook({ruleScope:'MERCHANT_OR_COUNTERPARTY',greetingRule:true});
+  const rules=w.tables['Rules'];
+  rules.getRange(4,2).setValue('AMOUNT+MERCHANT');rules.getRange(4,3).setValue(20);
+  const raw='Dear Asish Kumar Panda, '+rideBody('10:48:05','BUKYA BEECHA','931191410029');
+  const a=w.ingest('EMAIL',ridePipe('10:48:05','BUKYA BEECHA','931191410029'),raw);
+  assert.equal(a.transaction.merchant,'BUKYA BEECHA');
+});
