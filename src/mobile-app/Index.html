@@ -6662,6 +6662,7 @@
           // Re-render only if user moved off Overview, or requested period/mode wasn't in fast slice
           const interacting=state.tab==='ledger'&&document.activeElement&&document.activeElement.id==='ledgerSearchInput';
           const overlayOpen=['sheetBackdrop','cmdPaletteBackdrop','fsChartModal'].some(id=>document.getElementById(id)?.classList.contains('open'));
+          if (overlayOpen || interacting) state.discoveryHydrationPending=true;
           if (prevTab !== 'home' && prevTab !== 'flow' && !interacting && !overlayOpen) {
             const top=window.scrollY;renderActiveTab();window.scrollTo({top,behavior:'auto'});
           }
@@ -13244,6 +13245,7 @@
       document.getElementById('mainView').innerHTML = html;
       updateLedgerListDom();
 
+      document.getElementById('ledgerSearchInput').addEventListener('blur', () => setTimeout(flushFinoraHydration,0));
       document.getElementById('ledgerSearchInput').addEventListener('input', e => {
         state.ledgerQuery = e.target.value;
         state.ledgerPage = 1;
@@ -15354,6 +15356,7 @@
       syncOverlayBodyClass();
     }
 
+    function flushFinoraHydration(){if(!state.discoveryHydrationPending)return;const focused=document.activeElement;if(focused&&focused.id==='ledgerSearchInput')return;if(['sheetBackdrop','cmdPaletteBackdrop','fsChartModal'].some(id=>document.getElementById(id)?.classList.contains('open')))return;state.discoveryHydrationPending=false;if(!state.bootstrap)return;const top=window.scrollY;renderActiveTab();window.scrollTo({top,behavior:'auto'});}
     function closeSheet(silent) {
       cancelAskAutoType();
       const wasAi = state.activeSheetKind === 'ask';
@@ -15372,6 +15375,7 @@
       state.orbReturnFocusEl = null;
       document.getElementById('sheetBackdrop').classList.remove('open');
       syncOverlayBodyClass();
+      if(!silent)flushFinoraHydration();
     }
 
     function round2Val(n) { return Math.round((Number(n) || 0) * 100) / 100; }
@@ -16457,6 +16461,7 @@
       const backdrop=document.getElementById('cmdPaletteBackdrop');const wasOpen=backdrop&&backdrop.classList.contains('open');
       if(backdrop)backdrop.classList.remove('open');syncOverlayBodyClass();
       if(wasOpen&&discoveryFocus&&typeof discoveryFocus.focus==='function')discoveryFocus.focus();discoveryFocus=null;
+      if(wasOpen)flushFinoraHydration();
     }
 
 
@@ -16476,7 +16481,7 @@
       const q=discoveryNorm(raw).slice(0,120);if(!q)return items.filter(x=>x.suggest).slice(0,limit);
       if(/^[₹\s+-]*\d[\d,]*(?:\.\d{1,2})?$/.test(q)){if(masked)return [];const amt=Number(q.replace(/[₹,\s]/g,''));return items.filter(x=>x.kind==='Transactions'&&typeof x.amount==='number'&&Math.abs(x.amount)===Math.abs(amt)).slice(0,limit);}
       const tokens=q.split(' ');
-      return items.map((x,i)=>{const title=discoveryNorm(x.title),hay=discoveryNorm([x.title,x.sub,x.keywords].join(' '));const score=title===q?0:title.startsWith(q)?1:hay.includes(q)?2:tokens.every(t=>hay.includes(t))?3:/^[a-z]{4,32}$/.test(q)&&hay.split(/[^a-z]+/).some(w=>w.length>=4&&w.length<=34&&discoveryDistance(q,w)<=(q.length>=7?2:1))?4:99;return {x,i,score};}).filter(x=>x.score<99).sort((a,b)=>a.score-b.score||a.i-b.i).slice(0,limit).map(x=>x.x);
+      return items.map((x,i)=>{const title=discoveryNorm(x.title),hay=discoveryNorm([x.title,x.sub,x.keywords].join(' '));const score=title===q?0:title.startsWith(q)?1:hay.includes(q)?2:tokens.every(t=>hay.includes(t))?3:/^[a-z]{4,32}$/.test(q)&&hay.split(/[^a-z]+/).some(w=>w.length>=4&&w.length<=34&&discoveryDistance(q,w)<=(q.length>=7?2:1))?4:99;return {x,i,score};}).filter(x=>x.score<99).sort((a,b)=>a.score-b.score||Number(a.x.kind==='Transactions')-Number(b.x.kind==='Transactions')||a.i-b.i).slice(0,limit).map(x=>x.x);
     }
     function resetDiscoveryLedger(){Object.assign(state,{filterDate:'',filterCategory:'',filterMerchant:'',ledgerType:'',ledgerQuery:'',ledgerQuickChip:'all',ledgerSubView:'transactions',ledgerScope:'month',ledgerPage:1});}
     function discoveryIndex(){
@@ -16485,7 +16490,8 @@
       const page=(title,key,sub,kw)=>add('Pages',title,sub,kw,()=>switchTab(key,true),true);
       page('Overview','home','Your financial position','home today readiness');page('Insights','analytics','Spending and money flow','charts patterns');page('Transactions','ledger','Ledger and review','records search');page('Accounts','accounts','Balances and wealth','bank credit card');page('Plan','planning','Upcoming commitments and scenarios','future forecast');page('Data Health','integrity','Reconciliation and exceptions','trust pending duplicates conflicts');page('FINORA Guide','guide','Principles and priorities','security growth living giving');
       const chart=(title,tab,card,kw)=>add('Tools',title,'Open visualization',kw,()=>{switchTab(tab,true);scrollToAnalyticsCard(card);},true);
-      chart('Money Flow Journey','home','home_flow_journey','sankey river cash flow');chart('Daily Spending Calendar','analytics','flow_heatmap','calendar heatmap rhythm');chart('Financial Weather','planning','plan_forecast','forecast cash flow bills');chart('Net Worth Storyline','accounts','acc_networth','wealth history');chart('Scenario Simulator','planning','plan_simulator','what if stress');
+      chart('Money Flow Journey','home','home_flow_journey','sankey river cash flow');chart('Daily Spending Calendar','analytics','flow_heatmap','calendar heatmap rhythm');chart('Financial Weather','planning','plan_weather','forecast cash flow bills');chart('Net Worth Storyline','accounts','acc_networth','wealth history');chart('Scenario Simulator','planning','plan_simulator','what if stress');
+      add('Tools','Protection & rewards','Configured insurance dates and reward value calculator','insurance renewal rewards points expiry',openFinoraProtection,true);
       add('Tools','Safe Daily','Calculation and evidence','safe spend allowance budget',()=>openWhyNumberSheet('safeToSpend'));
       add('Tools','Financial readiness','Score and calculation','health ratio',openHealthScoreSheet);
       add('Tools','Philosophy & priorities','Life dimensions and goals','emergency savings giving',openPhilosophyPrioritiesSheet);
@@ -16502,7 +16508,7 @@
       merchants.forEach(m=>add('Merchants',m.name,m.count+' records in scope','merchant payee',()=>{resetDiscoveryLedger();filterLedgerByMerchant(m.name);}));
       cats.forEach(c=>add('Categories',c.name,c.count+' records in scope','category',()=>{resetDiscoveryLedger();filterLedgerByCat(c.name);}));
       if(!state.filterAccount&&!b.privacy?.hideIncome)(b.metadata?.accounts||[]).forEach(a=>{if(a.code)accounts.set(a.code,a.label||a.code);});
-      accounts.forEach((label,id)=>add('Accounts',label,'Account record',id,()=>{switchTab('accounts',true);openAccountDetailSheet(id);}));
+      if(!b.privacy?.hideIncome)accounts.forEach((label,id)=>add('Accounts',label,'Account record',id,()=>{switchTab('accounts',true);openAccountDetailSheet(id);}));
       if(!state.filterAccount&&!b.privacy?.hideIncome)(b.metadata?.recurringObligations||[]).filter(o=>o.name).forEach(o=>add('Commitments',o.name,[o.nextPaymentDate,o.verificationStatus].filter(Boolean).join(' · '),'bill recurring subscription',()=>switchTab('planning',true)));
       return out;
     }
@@ -16525,6 +16531,21 @@
     }
 
 
+    function finoraWealthDelta(history){
+      const rows=(history||[]).filter(x=>x&&!x.isProjected&&[x.liquidAssets,x.trackedInvestments,x.liabilities,x.netWorth].every(Number.isFinite)).slice().sort((a,b)=>String(a.period).localeCompare(String(b.period)));
+      if(rows.length<2)return null;const a=rows[rows.length-2],b=rows[rows.length-1];
+      const liq=b.liquidAssets-a.liquidAssets,invest=b.trackedInvestments-a.trackedInvestments,debt=a.liabilities-b.liabilities,total=b.netWorth-a.netWorth;
+      return {from:a.period,to:b.period,liquid:liq,investments:invest,liabilityReduction:debt,total,residual:total-liq-invest-debt};
+    }
+    function finoraInsuranceEvents(obligations){
+      return (obligations||[]).filter(o=>o&&/\binsurance\b/i.test([o.category,o.name].join(' '))&&o.nextPaymentDate&&/^\d{4}-\d{2}-\d{2}$/.test(o.nextPaymentDate)&&/\bCONFIRMED\b/i.test(o.verificationStatus||'')&&!/\b(UNCONFIRMED|PENDING|EXCLUDED)\b/i.test(o.verificationStatus||'')).sort((a,b)=>a.nextPaymentDate.localeCompare(b.nextPaymentDate));
+    }
+    function openFinoraProtection(){
+      const b=state.bootstrap||{},events=state.filterAccount||b.privacy?.hideIncome?[]:finoraInsuranceEvents(b.metadata?.recurringObligations);
+      const rows=events.map(o=>'<div class="kv"><span>'+esc(o.name)+'</span><span>'+esc(o.nextPaymentDate)+' · '+esc(fmtAmt(o.typicalAmount??o.estimatedMonthly))+'</span></div>').join('');
+      openSheet('Protection & rewards','<h3>Insurance commitments</h3><p class="c-muted">Confirmed configured payment dates, not policy coverage or verified renewal status.</p>'+(rows||'<p class="c-muted">No eligible insurance commitments for this scope.</p>')+'<h3>Reward value calculator</h3><p class="c-muted">Enter your actual reward points and known redemption rate. Nothing is saved.</p><label>Points<input id="finRewardPoints" type="number" min="0"></label><label>Rupees per point<input id="finRewardRate" type="number" step="any" min="0"></label><label>Redemption fee (₹)<input id="finRewardFee" type="number" min="0"></label><button class="pill" onclick="runFinoraReward()">Calculate value</button><div id="finRewardOut" role="status"></div><p class="c-muted">Expiry, eligibility and redemption terms must be verified with the card issuer. No points balances are inferred.</p>');
+    }
+    function runFinoraReward(){const [p,r,f]=['finRewardPoints','finRewardRate','finRewardFee'].map(finoraCalcValue);document.getElementById('finRewardOut').textContent=[p,r,f].every(Number.isFinite)&&p>=0&&r>=0&&f>=0?'Estimated net redemption value '+fmtAmt(p*r-f):'Enter valid non-negative values.';}
     function finoraRatios(k,w){
       k=k||{};w=w||{};const ratio=(n,d)=>typeof n==='number'&&Number.isFinite(n)&&typeof d==='number'&&Number.isFinite(d)&&d>0?100*n/d:null;
       return {consumption:ratio(k.netConsumption,k.eligibleIncome),investment:ratio(k.eligibleInvestments,k.eligibleIncome),retention:ratio(k.operatingSurplus,k.eligibleIncome),debt:ratio(k.debtService,k.eligibleIncome),runway:typeof w.emergencyReserveMonthsCommitted==='number'&&Number.isFinite(w.emergencyReserveMonthsCommitted)?w.emergencyReserveMonthsCommitted:null};
@@ -16545,8 +16566,10 @@
       const b=state.bootstrap||{},a=getActiveAnalytics(),r=finoraRatios(a?.kpis,a?.wealth),hide=b.privacy?.hideIncome||state.masked;
       const pct=n=>hide||n===null?'Unavailable':n.toFixed(1)+'%';
       const history=(b.transactions||[]).filter(t=>t&&!t.isExcluded&&(!state.filterAccount||discoveryNorm(t.accountCode)===discoveryNorm(state.filterAccount)));
+      const delta=!hide&&!state.filterAccount&&!b.isPartialHistory?finoraWealthDelta(b.accounts?.netWorthStoryline?.history):null;
+      const wealthHtml=delta?'<h3>Net worth movement · '+esc(delta.from)+' → '+esc(delta.to)+'</h3><p class="c-muted">Reconstructed ledger positions, not market-value or daily snapshots.</p><div class="kv"><span>Liquid assets change</span><strong>'+esc(fmtAmt(delta.liquid))+'</strong></div><div class="kv"><span>Tracked contribution change</span><strong>'+esc(fmtAmt(delta.investments))+'</strong></div><div class="kv"><span>Liability reduction</span><strong>'+esc(fmtAmt(delta.liabilityReduction))+'</strong></div><div class="kv"><span>Net movement</span><strong>'+esc(fmtAmt(delta.total))+'</strong></div>':'';
       const recurring=finoraRecurring(history).slice(0,20).map(x=>'<div class="kv"><span>'+esc(x.merchant)+'<small class="c-muted" style="display:block">'+esc(x.date)+(x.previousDate?' vs '+esc(x.previousDate):' · No earlier month charge')+'</small></span><strong>'+esc(fmtAmt(x.last,x.currency))+(x.previous!==null?' <small class="c-muted">vs '+esc(fmtAmt(x.previous,x.currency))+'</small>':'')+'</strong></div>').join('');
-      openSheet('Financial checkup','<p class="c-muted">Selected period · '+esc(state.period)+' · '+esc(state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts')+'</p><div class="kv"><span>Consumption / income</span><strong>'+pct(r.consumption)+'</strong></div><div class="kv"><span>Investment / income</span><strong>'+pct(r.investment)+'</strong></div><div class="kv"><span>Operating surplus / income</span><strong>'+pct(r.retention)+'</strong></div><div class="kv"><span>Debt service / income</span><strong>'+pct(r.debt)+'</strong></div><div class="kv"><span>Committed-expense reserve</span><strong>'+esc(hide||state.filterAccount||r.runway===null?'Unavailable':r.runway.toFixed(1)+' months')+'</strong></div><h3>Recorded recurring charges</h3><p class="c-muted">Latest flagged charge vs earlier calendar month, across loaded history. Not proof of a price change or renewal date.'+(b.isPartialHistory?' History incomplete.':'')+'</p>'+(recurring||'<p class="c-muted">No flagged recurring consumption found.</p>')+'<button class="pill" onclick="closeSheet();switchTab(\'accounts\',true);scrollToAnalyticsCard(\'acc_networth\')">Net worth history</button> <button class="pill" onclick="openFinoraCalculators()">Financial calculators</button>');
+      openSheet('Financial checkup','<p class="c-muted">Selected period · '+esc(state.period)+' · '+esc(state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts')+'</p><div class="kv"><span>Consumption / income</span><strong>'+pct(r.consumption)+'</strong></div><div class="kv"><span>Investment / income</span><strong>'+pct(r.investment)+'</strong></div><div class="kv"><span>Operating surplus / income</span><strong>'+pct(r.retention)+'</strong></div><div class="kv"><span>Debt service / income</span><strong>'+pct(r.debt)+'</strong></div><div class="kv"><span>Committed-expense reserve</span><strong>'+esc(hide||state.filterAccount||r.runway===null?'Unavailable':r.runway.toFixed(1)+' months')+'</strong></div>'+wealthHtml+'<h3>Recorded recurring charges</h3><p class="c-muted">Latest flagged charge vs earlier calendar month, across loaded history. Not proof of a price change or renewal date.'+(b.isPartialHistory?' History incomplete.':'')+'</p>'+(recurring||'<p class="c-muted">No flagged recurring consumption found.</p>')+'<button class="pill" onclick="closeSheet();switchTab(\'accounts\',true);scrollToAnalyticsCard(\'acc_networth\')">Net worth history</button> <button class="pill" onclick="openFinoraCalculators()">Financial calculators</button> <button class="pill" onclick="openFinoraProtection()">Protection &amp; rewards</button>');
     }
     function finoraLoan(p,rate,payment,extra){
       if(![p,rate,payment,extra].every(Number.isFinite)||p<=0||rate<0||rate>100||payment<=0||extra<0)return null;
