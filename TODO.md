@@ -2,7 +2,7 @@
 
 **Product:** FINORA — See Beyond Your Money.  
 **Last verified:** 2026-12-12 (IST)  
-**Current focus:** Feature development closed; Phase 4 maintenance and staged release acceptance only. Phase 5 is a future, need-driven direction. Live acceptance and cross-project write-safety gates remain open.  
+**Current focus:** Production feature development closed; Phase 4 maintenance and staged release acceptance. Owner-approved Intelligent Simplicity phase 1 is isolated public demo and documentation work. Phase 5 is a future, need-driven direction. Live acceptance and cross-project write-safety gates remain open.  
 **Release contract:** engine, parser and schema remain v1.0.0.
 
 This is the single active cross-phase checklist. Read it at the beginning of each development session, update it in the same commit as completed work, and record test evidence and blockers. Keep detailed specifications in their existing docs; do not duplicate them here. Checked items mean verified source work, not an unobserved live deployment. Keep completed milestones concise; archive this file only when the owner decides the project no longer needs it.
@@ -225,3 +225,14 @@ Earlier statuses and design choices are retained for traceability; the current r
 - Guide and Assistant share a 14-question six-chapter journey; choosing a question opens an editable draft and requires explicit Send. Forecast prerequisites and evidence limits visible. No AI writes, payments, schema or ingestion changes.
 - Settings adds matching UI/AI server source markers and authenticated on-demand scoped ledger/forecast/configuration diagnostic. No Gemini connectivity test or financial values returned. Optional Script Properties FINORA_DEPLOYED_COMMIT and FINORA_DEPLOYED_AT are owner-recorded metadata, not independently verified; record actual commit SHA and ISO timestamp upon deployment. Retain v1.0.0.
 - Owner screenshots showed legacy confidence/basis labels, inconsistent with latest server source. Verify new Settings marker, diagnostics, server-evidence responses, guide drafts, back/forward and rapid navigation in staging. CI and live acceptance remain open.
+
+## Intelligent Simplicity — phase 1 (public experience)
+
+- [x] Product-focused README with direct demo navigation and archived detailed reference.
+- [x] Synthetic snapshot uses existing accounting builders; shared frontend compiled without modifying production runtime.
+- [x] Demo-only adapter allows bootstrap and fictional transaction detail; other RPCs fail closed. No schema, ingestion, Shortcut or production changes.
+- [ ] Verify new demo build/test workflow; enable GitHub Pages Actions source and confirm public deployment.
+- [ ] Smoke-test every page on mobile and desktop, chart drill-down, search, masks, navigation and reset; capture real synthetic screenshots after verification.
+- [ ] Separate future work: universal search, mobile layout hierarchy, refresh behavior and additional financial modules (explicit scope approval).
+
+See [public demo documentation](docs/public-demo.md). The synthetic builder executed successfully against the current backend; public deployment and device acceptance are not yet verified.
