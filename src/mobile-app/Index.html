@@ -4726,7 +4726,7 @@
           <button class="alert-pill-btn clean" id="btnAlertsPill" aria-label="Open Data Integrity Centre">
             <span id="reconBadgeText">Checking data</span><span class="brand-sub" id="freshnessLabel">Initializing…</span><span id="compactDataStatus" aria-hidden="true">Checking</span>
           </button>
-          <button class="icon-btn" id="btnSearch" aria-label="Search ledger">
+          <button class="icon-btn" id="btnSearch" aria-label="Search FINORA">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </button>
           <button class="icon-btn active" id="btnMask" aria-label="Toggle privacy mask">
@@ -4828,11 +4828,11 @@
   </div>
   </div>
 
-  <div class="cmd-backdrop" id="cmdPaletteBackdrop" role="dialog" aria-modal="true" aria-label="Panda & Command Palette">
+  <div class="cmd-backdrop" id="cmdPaletteBackdrop" role="dialog" aria-modal="true" aria-label="Search FINORA">
     <div class="cmd-dialog">
       <div class="cmd-input-row">
         <span style="color:var(--ai);font-size:15px;">🐼</span>
-        <input type="text" id="cmdPaletteInput" placeholder="Ask Panda anything or type a command (Home, Plan, Philosophy, Trust)..." autocomplete="off">
+        <input type="text" id="cmdPaletteInput" placeholder="Find merchants, records, accounts, tools…" aria-label="Search financial world" autocomplete="off">
         <button type="button" class="close-pill" onclick="closeCommandPalette()" style="padding:3px 9px;font-size:10.5px;">Esc</button>
       </div>
       <div class="cmd-list" id="cmdPaletteList"></div>
@@ -5401,7 +5401,7 @@
     }
 
     function bindEvents() {
-      document.getElementById('btnSearch').addEventListener('click', () => toggleSearchView());
+      document.getElementById('btnSearch').addEventListener('click', () => openCommandPalette());
       document.getElementById('btnAlertsPill').addEventListener('click', () => toggleTrustView());
       document.getElementById('btnCopilot').addEventListener('click', ev => {
         ev.stopPropagation();
@@ -5448,8 +5448,7 @@
             e.preventDefault();
             const q = cmdInp.value.trim();
             if (q) {
-              closeCommandPalette();
-              askPfisQuick(q);
+              if (discoveryFirst) executeCommandPaletteItem(discoveryFirst);
             }
           }
         });
@@ -16419,6 +16418,7 @@
       const backdrop = document.getElementById('cmdPaletteBackdrop');
       const inp = document.getElementById('cmdPaletteInput');
       if (!backdrop || !inp) return;
+      discoveryFocus=document.activeElement;
       backdrop.classList.add('open');
       syncOverlayBodyClass();
       inp.value = '';
@@ -16427,81 +16427,74 @@
     }
 
     function closeCommandPalette() {
-      const backdrop = document.getElementById('cmdPaletteBackdrop');
-      if (backdrop) backdrop.classList.remove('open');
-      syncOverlayBodyClass();
+      const backdrop=document.getElementById('cmdPaletteBackdrop');const wasOpen=backdrop&&backdrop.classList.contains('open');
+      if(backdrop)backdrop.classList.remove('open');syncOverlayBodyClass();
+      if(wasOpen&&discoveryFocus&&typeof discoveryFocus.focus==='function')discoveryFocus.focus();discoveryFocus=null;
     }
 
-    function renderCommandPaletteItems(rawQuery) {
-      const listEl = document.getElementById('cmdPaletteList');
-      if (!listEl) return;
-      const q = String(rawQuery || '').trim().toLowerCase();
 
-      const navCommands = [
-        ...(isAiEnabled() ? [{ id: 'ask_open', title: 'Open Panda', sub: 'Multi-turn grounded Q&A with clickable ledger citations', badge: '🐼 Chat', isAi: true, fn: () => openAskPfisSheet(false) }] : []),
-        { id: 'tab_home', title: 'Go to Home — Today in Your Money Story', sub: 'Story feed, daily briefing & Evidence Rail', badge: 'Tab', fn: () => switchTab('home') },
-        { id: 'tab_analytics', title: 'Go to Analytics — See Your Money Flow', sub: 'Money River, Runway Gauge, Constellation & Heatmap', badge: 'Tab', fn: () => switchTab('analytics') },
-        { id: 'tab_ledger', title: 'Go to Ledger — Money Moments', sub: 'Search, Stories view, Subscription-Rot & Bulk Edit', badge: 'Tab', fn: () => switchTab('ledger') },
-        { id: 'tab_accounts', title: 'Go to Accounts — Wealth Storyline', sub: 'Net Worth Storyline, Axis/SBI Savings, Cards & Household Pulse', badge: 'Tab', fn: () => switchTab('accounts') },
-        { id: 'tab_plan', title: 'Go to Plan — Decision Theatre', sub: 'Decision Queue, Presets, 12M Simulator & 90d Forecast', badge: 'Tab', fn: () => switchTab('planning') },
-        { id: 'tab_trust', title: 'Open Trust & Data Integrity Centre', sub: 'Parse pipeline, reconciliation & audit trail', badge: 'Trust', fn: () => switchTab('integrity') },
-        { id: 'act_phil', title: 'Philosophy & Active Priorities', sub: '4 Dimensions, 8 Life Outcomes, 2–3 Priorities & Empty Box', badge: 'Meaning', fn: () => openPhilosophyPrioritiesSheet() },
-        { id: 'act_win', title: 'Log a Financial Win (Thumbs-Up Jar)', sub: 'Celebrate a positive financial choice outside the ledger', badge: '👍 Win', fn: () => openLogWinSheet() },
-        { id: 'act_memory', title: 'Edit Panda Memory (PFIS_Context)', sub: 'Manage salary rules, fixed bills & one-off context', badge: 'Memory', fn: () => openAiContextSheet() },
-        { id: 'act_report', title: 'Open Executive Story Report (Print / PDF)', sub: 'Printable report with Privacy Mask & Synthetic Demo', badge: 'PDF', fn: () => openExecutiveReportSheet() },
-        { id: 'act_mask', title: (state.masked ? 'Reveal Amounts (Unmask)' : 'Mask Amounts (Privacy Mode)'), sub: 'Toggle universal ₹ privacy masking', badge: 'Privacy', fn: () => document.getElementById('btnMask').click() },
-        { id: 'act_add', title: 'Add Manual Transaction', sub: 'Log a new expense, income, SIP or transfer', badge: '+ Add', fn: () => openCreateSheet() }
-      ];
-
-      const matchedCmds = q
-        ? navCommands.filter(c => (c.title + ' ' + c.sub + ' ' + c.badge).toLowerCase().indexOf(q) !== -1)
-        : navCommands;
-
-      const prompts = getContextualAskPrompts();
-      const matchedPrompts = q
-        ? prompts.filter(p => p.toLowerCase().indexOf(q) !== -1)
-        : prompts.slice(0, 3);
-
-      let html = '';
-      if (q) {
-        html += `
-          <div class="cmd-section-lbl">Ask Panda</div>
-          <button type="button" class="cmd-item is-ai" onclick="closeCommandPalette(); askPfisQuick('${escJsAttr(rawQuery.trim())}')">
-            <div style="min-width:0;">
-              <div style="font-size:12.5px;font-weight:700;">🐼 Ask Panda: “${esc(rawQuery.trim())}”</div>
-              <div class="c-muted" style="font-size:10.5px;">Press Enter to query verified ${esc(state.period)} ledger + PFIS_Context</div>
-            </div>
-            <span class="badge inv">Enter ↵</span>
-          </button>
-        `;
-      }
-
-      if (matchedPrompts.length) {
-        html += '<div class="cmd-section-lbl">Context-Aware Questions (' + esc(state.tab.toUpperCase()) + ')</div>';
-        html += matchedPrompts.map(p => `
-          <button type="button" class="cmd-item" onclick="closeCommandPalette(); askPfisQuick('${escJsAttr(p)}')">
-            <div style="font-size:12px;font-weight:600;">✦ ${esc(p)}</div>
-            <span class="badge inv">Ask</span>
-          </button>
-        `).join('');
-      }
-
-      if (matchedCmds.length) {
-        html += '<div class="cmd-section-lbl">Quick Navigation &amp; Actions</div>';
-        html += matchedCmds.map(c => `
-          <button type="button" class="cmd-item ${c.isAi ? 'is-ai' : ''}" onclick="executeCommandPaletteItem('${escJsAttr(c.id)}')">
-            <div style="min-width:0;">
-              <div style="font-size:12px;font-weight:700;">${esc(c.title)}</div>
-              <div class="c-muted" style="font-size:10.5px;">${esc(c.sub)}</div>
-            </div>
-            <span class="badge ${c.isAi ? 'inv' : 'sky'}">${esc(c.badge)}</span>
-          </button>
-        `).join('');
-      }
-
-      window._cmdPaletteRegistry = {};
-      navCommands.forEach(c => { window._cmdPaletteRegistry[c.id] = c.fn; });
-      listEl.innerHTML = html || '<div class="c-muted" style="padding:12px;">Press Enter to ask Panda.</div>';
+    // Intelligent Simplicity — scoped, deterministic discovery.
+    function discoveryNorm(v){return String(v??'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');}
+    function discoveryDistance(a,b){
+      if(Math.abs(a.length-b.length)>2)return 3;
+      let row=Array.from({length:b.length+1},(_,i)=>i);
+      for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,row[j]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=next;}return row[b.length];
+    }
+    function discoveryRows(b,period,mode,account){
+      return (b?.transactions||[]).filter(t=>t&&!t.isExcluded&&!/^(rejected|archived)/i.test(t.reviewStatus||'')&&
+        !(b?.privacy?.hideIncome&&(t.txnType==='income'||['eligible_income','reimbursement','other_inflow'].includes(t.accountingClass)))&&
+        (mode==='budget_month'?(t.budgetMonth||t.period):mode==='income_month'?(t.incomeMonth||t.period):t.period)===period&&(!account||discoveryNorm(t.accountCode)===discoveryNorm(account)));
+    }
+    function discoveryRank(items,raw,masked,limit=40){
+      const q=discoveryNorm(raw).slice(0,120);if(!q)return items.filter(x=>x.suggest).slice(0,limit);
+      if(/^[₹\s+-]*\d[\d,]*(?:\.\d{1,2})?$/.test(q)){if(masked)return [];const amt=Number(q.replace(/[₹,\s]/g,''));return items.filter(x=>x.kind==='Transactions'&&typeof x.amount==='number'&&Math.abs(x.amount)===Math.abs(amt)).slice(0,limit);}
+      const tokens=q.split(' ');
+      return items.map((x,i)=>{const title=discoveryNorm(x.title),hay=discoveryNorm([x.title,x.sub,x.keywords].join(' '));const score=title===q?0:title.startsWith(q)?1:hay.includes(q)?2:tokens.every(t=>hay.includes(t))?3:/^[a-z]{4,32}$/.test(q)&&hay.split(/[^a-z]+/).some(w=>w.length>=4&&w.length<=34&&discoveryDistance(q,w)<=(q.length>=7?2:1))?4:99;return {x,i,score};}).filter(x=>x.score<99).sort((a,b)=>a.score-b.score||a.i-b.i).slice(0,limit).map(x=>x.x);
+    }
+    function resetDiscoveryLedger(){Object.assign(state,{filterDate:'',filterCategory:'',filterMerchant:'',ledgerType:'',ledgerQuery:'',ledgerQuickChip:'all',ledgerSubView:'transactions',ledgerScope:'month',ledgerPage:1});}
+    function discoveryIndex(){
+      const b=state.bootstrap||{},rows=discoveryRows(b,state.period,state.viewMode,state.filterAccount),out=[];
+      const add=(kind,title,sub,keywords,fn,suggest=false,amount=null,currency='INR')=>out.push({id:'find-'+out.length,kind,title:String(title||''),sub:String(sub||''),keywords,fn,suggest,amount,currency});
+      const page=(title,key,sub,kw)=>add('Pages',title,sub,kw,()=>switchTab(key,true),true);
+      page('Overview','home','Your financial position','home today readiness');page('Insights','analytics','Spending and money flow','charts patterns');page('Transactions','ledger','Ledger and review','records search');page('Accounts','accounts','Balances and wealth','bank credit card');page('Plan','planning','Upcoming commitments and scenarios','future forecast');page('Data Health','integrity','Reconciliation and exceptions','trust pending duplicates conflicts');page('FINORA Guide','guide','Principles and priorities','security growth living giving');
+      const chart=(title,tab,card,kw)=>add('Tools',title,'Open visualization',kw,()=>{switchTab(tab,true);scrollToAnalyticsCard(card);},true);
+      chart('Money Flow Journey','home','home_flow_journey','sankey river cash flow');chart('Daily Spending Calendar','analytics','flow_heatmap','calendar heatmap rhythm');chart('Financial Weather','planning','plan_forecast','forecast cash flow bills');chart('Net Worth Storyline','accounts','acc_networth','wealth history');chart('Scenario Simulator','planning','plan_simulator','what if stress');
+      add('Tools','Safe Daily','Calculation and evidence','safe spend allowance budget',()=>openWhyNumberSheet('safeToSpend'));
+      add('Tools','Financial readiness','Score and calculation','health ratio',openHealthScoreSheet);
+      add('Tools','Philosophy & priorities','Life dimensions and goals','emergency savings giving',openPhilosophyPrioritiesSheet);
+      add('Tools','Executive report','Report and export','print pdf download',openExecutiveReportSheet);
+      add('Tools','App settings','Appearance and motion','settings theme',openSettingsSheet);
+      add('Tools','Privacy mask','Toggle amount masking','hide reveal',()=>document.getElementById('btnMask').click());
+      add('Tools','Add transaction','Manual entry form','create expense',openCreateSheet);
+      if(typeof openFinoraBrief==='function')add('Tools','Morning brief','Read-only financial snapshot','daily briefing',openFinoraBrief,true);
+      if(typeof openFinoraCheckup==='function')add('Tools','Financial checkup','Ratios and recurring charges','subscriptions ratios loan xirr tax fd',openFinoraCheckup,true);
+      if(typeof openFinoraCalculators==='function')add('Tools','Financial calculators','Loan, XIRR and hypothetical after-tax returns','prepayment investment fd tax',openFinoraCalculators,true);
+      if(isAiEnabled())add('Tools','Guardian','Optional financial intelligence','panda assistant ai chat',()=>openAskPfisSheet(false));
+      const merchants=new Map(),cats=new Map(),accounts=new Map();
+      rows.forEach(t=>{const m=t.merchant||'Unknown',c=t.category||'Uncategorized';[[merchants,m],[cats,c]].forEach(([map,name])=>{const key=discoveryNorm(name);if(!map.has(key))map.set(key,{name,count:0});map.get(key).count++;});if(t.accountCode)accounts.set(t.accountCode,t.accountLabel||t.accountCode);add('Transactions',m,[t.date,c,t.accountLabel].filter(Boolean).join(' · '),[t.transactionId,t.txnType].join(' '),()=>openDiscoveryTxn(t.transactionId),false,typeof t.signedAmount==='number'?t.signedAmount:null,t.currency||'INR');});
+      merchants.forEach(m=>add('Merchants',m.name,m.count+' records in scope','merchant payee',()=>{resetDiscoveryLedger();filterLedgerByMerchant(m.name);}));
+      cats.forEach(c=>add('Categories',c.name,c.count+' records in scope','category',()=>{resetDiscoveryLedger();filterLedgerByCat(c.name);}));
+      if(!state.filterAccount&&!b.privacy?.hideIncome)(b.metadata?.accounts||[]).forEach(a=>{if(a.code)accounts.set(a.code,a.label||a.code);});
+      accounts.forEach((label,id)=>add('Accounts',label,'Account record',id,()=>{switchTab('accounts',true);openAccountDetailSheet(id);}));
+      if(!state.filterAccount&&!b.privacy?.hideIncome)(b.metadata?.recurringObligations||[]).filter(o=>o.name).forEach(o=>add('Commitments',o.name,[o.nextPaymentDate,o.verificationStatus].filter(Boolean).join(' · '),'bill recurring subscription',()=>switchTab('planning',true)));
+      return out;
+    }
+    function openDiscoveryTxn(id){
+      const t=discoveryRows(state.bootstrap,state.period,state.viewMode,state.filterAccount).find(t=>t.transactionId===id);if(!t)return;
+      openSheet('Transaction','<div class="hero-val num">'+esc(fmtAmt(t.signedAmount,t.currency))+'</div><p>'+esc(t.merchant)+'</p><div class="kv"><span>Date</span><span>'+esc(t.date)+'</span></div><div class="kv"><span>Category</span><span>'+esc(t.category)+'</span></div><div class="kv"><span>Account</span><span>'+esc(t.accountLabel)+'</span></div><div class="kv"><span>Review</span><span>'+esc(t.reviewStatus||'Unknown')+'</span></div><p class="c-muted">Ledger record · '+esc(t.transactionId)+'</p>','<button class="pill" onclick="closeSheet();openTxnDetailSheet(\''+escJsAttr(id)+'\')">Inspect / edit</button>');
+    }
+    let discoveryFirst=null,discoveryFocus=null,discoveryCache=null,discoveryCacheKey='',discoveryBoot=null;
+    function getDiscoveryIndex(){const key=[state.period,state.viewMode,state.filterAccount,state.masked,isAiEnabled()].join('|');if(!discoveryCache||discoveryBoot!==state.bootstrap||discoveryCacheKey!==key){discoveryCache=discoveryIndex();discoveryBoot=state.bootstrap;discoveryCacheKey=key;}return discoveryCache;}
+    function renderCommandPaletteItems(rawQuery){
+      const list=document.getElementById('cmdPaletteList');if(!list)return;
+      const q=String(rawQuery||'').trim().slice(0,120),hits=discoveryRank(getDiscoveryIndex(),q,state.masked),groups=new Map();
+      discoveryFirst=hits[0]?.id||null;window._cmdPaletteRegistry=Object.create(null);
+      hits.forEach(x=>{window._cmdPaletteRegistry[x.id]=x.fn;if(!groups.has(x.kind))groups.set(x.kind,[]);groups.get(x.kind).push(x);});
+      let output='<div class="c-muted" style="padding:8px 10px;font-size:11px">'+esc([state.period,state.viewMode,state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].filter(Boolean).join(' · '))+(state.bootstrap?.isPartialHistory?' · History loading; results may be incomplete':'')+'</div>';
+      groups.forEach((rows,kind)=>{output+='<div class="cmd-section-lbl">'+esc(kind)+'</div>'+rows.map(x=>'<button type="button" class="cmd-item" onclick="executeCommandPaletteItem(\''+x.id+'\')"><div style="min-width:0"><strong>'+esc(x.title)+'</strong><div class="c-muted" style="font-size:11px">'+esc(x.sub)+'</div></div>'+(x.amount!==null?'<span class="num">'+esc(fmtAmt(x.amount,x.currency))+'</span>':'')+'</button>').join('');});
+      if(!hits.length)output+='<p class="c-muted" style="padding:12px">'+(state.masked&&/^[₹\s+-]*\d/.test(q)?'Amount search is disabled while masked.':'No matches in the selected scope.')+'</p>';
+      if(q&&isAiEnabled())output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask Guardian about this query</button>';
+      list.innerHTML=output;
     }
 
     function executeCommandPaletteItem(id) {
