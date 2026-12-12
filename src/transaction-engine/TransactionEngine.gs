@@ -1078,7 +1078,7 @@ function pfisRecoverLegacyConflictSource(source, params, requestId) {
 function pfisStoreParseFailure(sourceType, evidenceText, params, requestId, message, options) {
   const opts = options || {};
   const ignoredNonFinancial = pfisIsClearlyNonFinancialAlert(evidenceText);
-  const sourceHash = pfisComputeSourceHash(sourceType, evidenceText);
+  const sourceHash = pfisIngestSourceHash_(sourceType, evidenceText, params);
   const prior = pfisFindSourceByHash(sourceHash, sourceType, opts.ignoreSourceId || '', false, false, evidenceText, params);
   if (prior && PFIS_FINAL_SOURCE_STATUSES.indexOf(prior.parseStatus) >= 0) return pfisReplayResponse(prior, requestId);
   if (prior && PFIS_PROCESSING_SOURCE_STATUSES.indexOf(prior.parseStatus) >= 0) {
@@ -1722,9 +1722,9 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
   // Date-only/fallback clocks cannot be compared as precise transaction times.
   // A unique amount + day + party + account match is sufficient corroboration,
   // provided both references (when present) and account identities do not conflict.
-  // Different reliable references identify distinct payments unless the precise clocks
-  // themselves collide (retain the existing exact-time contradiction review).
-  if (referenceConflict && (!hasTime || !existingDate || !incomingDate || existingDate.getTime() !== incomingDate.getTime()))
+  // Different references plus different precise clocks identify distinct payments.
+  // Date-only evidence and exact-time collisions retain conservative conflict review.
+  if (referenceConflict && hasTime && existingDate && incomingDate && existingDate.getTime() !== incomingDate.getTime())
     return { kind: 'NO_MATCH' };
   const dateOnlyPartyMatch = sameAmount && sameDay && !hasTime && party.matched;
   if (dateOnlyPartyMatch) {
@@ -2416,7 +2416,7 @@ function pfisGetVerificationState(transactionId, validationFlag) {
   });
   const sourceTypes = pfisUnique(counted.map(function (source) { return pfisNormalizeSourceType(source.sourceType); }));
   const independentSourceKeys = pfisUnique(counted.map(function (source) {
-    return pfisString(source.sourceHash) || pfisString(source.sourceId);
+    return pfisString(source.sourceId) || pfisString(source.sourceHash);
   }).filter(Boolean));
   const sourceCount = independentSourceKeys.length;
   const hasLinkedConflict = counted.some(function (source) { return pfisString(source.parseStatus).toUpperCase() === 'CONFLICT'; });
@@ -3820,7 +3820,7 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionRe
   let needsReview = oldNeedsReview;
   let reason = oldReason;
 
-  const resolvedTimeReview = precisionResolved && oldReason === 'time_precision_unavailable';
+  const resolvedTimeReview = precisionResolved && pfisReviewReasonCode_(oldReason) === 'time_precision_unavailable';
   if (pfisIsPersistentReviewReason(oldReason) && !resolvedTimeReview) {
     needsReview = true;
   } else if (!pfisNormalizeType(row.type)) {
@@ -4320,6 +4320,7 @@ function pfisResolveConfig(parsed, rawEvidence) {
       // AIRTELAXIS_CC / AMAZONPAY_CC). Treat them as product hints, not digits.
       const alias = suffixCompact.replace(/(?:creditcard|debitcard|cc|card)$/i, '');
       const aliasMatched = alias.length >= 4 && cardContextCompact.indexOf(alias) >= 0;
+      if (!aliasMatched && !textPatternMatched && !explicitAccountIdentity.explicit) return;
       if (aliasMatched) { specificity += 6; identityEvidence = true; }
     }
 
@@ -5952,7 +5953,7 @@ function pfisAcknowledgeClientReview(transactionId, reason, actor, requestId) {
   const sheet = pfisGetRequiredSheet(PFIS_SHEETS.transactions);
   const current = pfisObjectFromRow(
     sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
-  if (['client_requested_review', 'time_precision_unavailable'].indexOf(pfisString(current.reviewReason).toLowerCase()) < 0 ||
+  if (['client_requested_review', 'time_precision_unavailable'].indexOf(pfisReviewReasonCode_(current.reviewReason)) < 0 ||
       !pfisTruthy(current.needsReview) ||
       pfisString(current.reviewStatus).toUpperCase() !== 'PENDING' ||
       pfisString(current.validationFlag).toUpperCase() !== 'NEEDS_REVIEW') {
@@ -5965,6 +5966,8 @@ function pfisAcknowledgeClientReview(transactionId, reason, actor, requestId) {
   const missing = [];
   if (!pfisParseDateValue(current.dateTime) || !isFinite(Number(current.amount)) || !Number(current.amount) || !pfisString(current.bank)) missing.push('financial facts');
   if (!pfisNormalizeType(current.type)) missing.push('type');
+  if (pfisReviewReasonCode_(current.reviewReason) === 'time_precision_unavailable' &&
+      (!pfisCleanText(current.account) || !pfisNormalizeAccountType(current.accountType))) missing.push('account mapping');
   if (!pfisIsMatchableMerchant(pfisNormalizeMerchant(current.merchant))) missing.push('merchant');
   if (!current.category || categories.indexOf(pfisCleanText(current.category)) < 0) missing.push('active category');
   if (missing.length) {
@@ -5997,14 +6000,14 @@ function pfisAcknowledgeClientReview(transactionId, reason, actor, requestId) {
       change: {
         transactionId: transactionId, targetTable: PFIS_SHEETS.transactions, actor: actor,
         field: event.field, oldValue: event.oldValue, newValue: event.newValue,
-        reason: 'Human acknowledged the caller-requested review: ' + reason, requestId: requestId
+        reason: 'Human acknowledged ' + pfisReviewReasonCode_(current.reviewReason) + ': ' + reason, requestId: requestId
       }
     };
   }));
   pfisInvalidateTransactionCache();
   pfisWriteLegacyTransactionAux(rowNumber,
     pfisObjectFromRow(sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS),
-    'Human acknowledged caller-requested review: ' + reason);
+    'Human acknowledged ' + pfisReviewReasonCode_(current.reviewReason) + ': ' + reason);
   return pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId,
     'REVIEW_ACKNOWLEDGED', ['needsReview', 'reviewStatus', 'reviewReason', 'reviewedBy', 'reviewedAt', 'validationFlag']);
 }
