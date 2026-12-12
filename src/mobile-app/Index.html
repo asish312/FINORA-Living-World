@@ -4660,6 +4660,26 @@
     [data-live-motion="false"] #finoraCompanionWrap.is-returning,[data-companion-reduced-motion="true"] #finoraCompanionWrap.is-returning { transition:none!important; }
     @media(max-width:480px) { .finora-arrival-layer .finora-welcome-line { font-size:17px; } }
 
+
+    /* Intelligent Simplicity: mobile chrome and keyboard-safe discovery. */
+    .finora-scope-toggle,.finora-more-toggle{display:none}
+    .finora-brief-actions{display:flex;gap:8px;flex-wrap:wrap}
+    .finora-brief-actions .pill{min-height:40px}
+    .cmd-item{min-height:44px}
+    #cmdPaletteInput{font-size:16px}
+    @media(max-width:767px){
+      .finora-scope-toggle{display:block;margin:4px 0;text-align:left;max-width:100%;white-space:normal}
+      .finora-more-toggle{display:inline-flex}
+      .topbar:not(.finora-scope-open) .filter-strip{display:none}
+      .topbar:not(.finora-more-open) #btnGuideTop,.topbar:not(.finora-more-open) #btnReport,.topbar:not(.finora-more-open) #btnRefresh,.topbar:not(.finora-more-open) #btnSettingsMobile{display:none}
+      .topbar.finora-more-open .topbar-actions{flex-wrap:wrap;justify-content:flex-end}
+      .cmd-backdrop{align-items:flex-start;padding:env(safe-area-inset-top,0px) 8px 8px}
+      .cmd-dialog{width:100%;max-height:calc(var(--finora-visible-height,100dvh) - 16px);display:flex;flex-direction:column}
+      .cmd-list{overflow:auto;min-height:0;overscroll-behavior:contain}
+      .cmd-input-row{flex-shrink:0}
+      .story-header-chips{flex-wrap:wrap}
+    }
+
   </style>
 </head>
 <body>
@@ -4717,6 +4737,7 @@
           <div class="brand-tagline">See Beyond Your Money.</div>
         </div>
         <div class="topbar-actions">
+          <button class="icon-btn finora-more-toggle" type="button" aria-label="More actions" aria-expanded="false" onclick="toggleFinoraMore(this)">⋯</button>
           <button class="alert-pill-btn clean mobile-guide-btn" id="btnGuideTop" aria-label="Open FINORA Guide" onclick="toggleGuideView()" style="border-color:var(--ai-border);background:var(--ai-soft);color:#C4B5FD;">
             <span>Guide</span>
           </button>
@@ -4738,6 +4759,7 @@
           </button>
         </div>
       </div>
+      <button class="pill finora-scope-toggle" type="button" aria-expanded="false" onclick="toggleFinoraScope(this)">Scope &amp; filters</button>
       <div class="filter-strip">
         <select id="periodSelect" aria-label="Reporting period"></select>
         <select id="viewModeSelect" aria-label="Accounting view mode">
@@ -5400,6 +5422,8 @@
       if (state.bootstrap) renderActiveTab();
     }
 
+    function toggleFinoraScope(btn){const top=btn.closest('.topbar');const open=top.classList.toggle('finora-scope-open');btn.setAttribute('aria-expanded',String(open));}
+    function toggleFinoraMore(btn){const top=btn.closest('.topbar');const open=top.classList.toggle('finora-more-open');btn.setAttribute('aria-expanded',String(open));}
     function bindEvents() {
       document.getElementById('btnSearch').addEventListener('click', () => openCommandPalette());
       document.getElementById('btnAlertsPill').addEventListener('click', () => toggleTrustView());
@@ -5490,6 +5514,7 @@
       document.querySelectorAll('.nav-btn').forEach(btn => {
         btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab'), true));
       });
+      if(window.visualViewport&&window.visualViewport.addEventListener){const syncKeyboard=()=>document.documentElement.style.setProperty('--finora-visible-height',window.visualViewport.height+'px');window.visualViewport.addEventListener('resize',syncKeyboard);syncKeyboard();}
       let resizeTimer = null;
       window.addEventListener('resize', () => {
         clearTimeout(resizeTimer);
@@ -6635,8 +6660,10 @@
           if (prevViewMode) state.viewMode = prevViewMode;
           syncBootstrapChromeMetadata(full, res.meta);
           // Re-render only if user moved off Overview, or requested period/mode wasn't in fast slice
-          if (prevTab !== 'home' && prevTab !== 'flow') {
-            renderActiveTab();
+          const interacting=state.tab==='ledger'&&document.activeElement&&document.activeElement.id==='ledgerSearchInput';
+          const overlayOpen=['sheetBackdrop','cmdPaletteBackdrop','fsChartModal'].some(id=>document.getElementById(id)?.classList.contains('open'));
+          if (prevTab !== 'home' && prevTab !== 'flow' && !interacting && !overlayOpen) {
+            const top=window.scrollY;renderActiveTab();window.scrollTo({top,behavior:'auto'});
           }
         })
         .withFailureHandler(() => {
@@ -6999,6 +7026,7 @@
     }
 
     function updateFilterChip() {
+      const scopeBtn=document.querySelector('.finora-scope-toggle');if(scopeBtn)scopeBtn.textContent=[state.period||'Period',state.viewMode==='budget_month'?'Budget month':state.viewMode==='income_month'?'Income month':'Date (IST)',state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].join(' · ')+' ▾';
       const chip = document.getElementById('activeFilterChip');
       if (!chip) return;
       const parts = [];
@@ -10721,13 +10749,12 @@
           </details>
           </div>
 
-          ${aiBriefCardHtml}
-
-          ${ch1AnchorHtml}
-
           ${buildVisualOverviewHeroHtml(a, fc, dq, hideInc)}
 
           ${buildOverviewDailyPulsePreviewHtml(a)}
+          <div class="finora-brief-actions"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button></div>
+          ${ch1AnchorHtml}
+          ${aiBriefCardHtml}
 
           <div class="story-layout">
             <div class="story-hero-col">
@@ -16496,6 +16523,56 @@
       if(q&&isAiEnabled())output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask Guardian about this query</button>';
       list.innerHTML=output;
     }
+
+
+    function finoraRatios(k,w){
+      k=k||{};w=w||{};const ratio=(n,d)=>typeof n==='number'&&Number.isFinite(n)&&typeof d==='number'&&Number.isFinite(d)&&d>0?100*n/d:null;
+      return {consumption:ratio(k.netConsumption,k.eligibleIncome),investment:ratio(k.eligibleInvestments,k.eligibleIncome),retention:ratio(k.operatingSurplus,k.eligibleIncome),debt:ratio(k.debtService,k.eligibleIncome),runway:typeof w.emergencyReserveMonthsCommitted==='number'&&Number.isFinite(w.emergencyReserveMonthsCommitted)?w.emergencyReserveMonthsCommitted:null};
+    }
+    function finoraRecurring(rows){
+      const groups=new Map();
+      (rows||[]).forEach(t=>{if(!t.isRecurring||t.isExcluded||/^(rejected|archived)/i.test(t.reviewStatus||'')||t.accountingClass!=='consumption'||!(t.signedAmount<0)||!t.merchant||!t.date)return;const key=[discoveryNorm(t.merchant),discoveryNorm(t.accountCode),t.currency||'INR'].join('|');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(t);});
+      return Array.from(groups.values()).map(g=>{g.sort((a,b)=>String(b.date).localeCompare(String(a.date)));const last=g[0],prev=g.find(t=>String(t.date).slice(0,7)!==String(last.date).slice(0,7));return {merchant:last.merchant,last:Math.abs(last.signedAmount),previous:prev?Math.abs(prev.signedAmount):null,currency:last.currency,date:last.date,previousDate:prev?.date||''};}).sort((a,b)=>b.last-a.last);
+    }
+    function openFinoraBrief(){
+      const b=state.bootstrap||{},a=getActiveAnalytics(),f=b.forecast||{},dq=b.dataIntegrity||{},k=a?.kpis||{},sb=a?.salaryBurn||{},eligible=!state.filterAccount&&a?.isPartialMonth&&!b.privacy?.hideIncome&&!b.isPartialHistory;
+      const next=eligible?(f.upcomingEvents||[]).filter(e=>e.kind==='commitment').sort((x,y)=>String(x.date).localeCompare(String(y.date)))[0]:null;
+      const prev=a?.previousEquivalentKpis,comparable=a?.comparisonMeta?.hasBaseline&&Number.isFinite(prev?.netConsumption)&&prev.netConsumption>0&&Number.isFinite(k.netConsumption);
+      const change=comparable?((k.netConsumption-prev.netConsumption)/prev.netConsumption*100):null;
+      openSheet('Morning brief','<p class="c-muted">'+esc(state.period)+' · '+esc(state.viewMode)+' · '+esc(state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts')+' · Loaded snapshot</p><div class="hero-val num">'+esc(eligible?fmtAmt(sb.safeDailyAllowance):'Unavailable for this scope')+'</div><div class="c-muted">Safe Daily estimate, not a spending guarantee</div><div class="kv"><span>Operating consumption</span><strong>'+esc(fmtAmt(k.netConsumption))+'</strong></div><div class="kv"><span>Comparable spending change</span><strong>'+esc(state.masked||change===null?'Unavailable':(change>0?'+':'')+change.toFixed(1)+'%')+'</strong></div><div class="kv"><span>Recorded investments</span><strong>'+esc(fmtAmt(k.eligibleInvestments))+'</strong></div><div class="kv"><span>Next confirmed commitment</span><span>'+esc(next?next.label+' · '+next.date+' · '+fmtAmt(Math.abs(next.amount)):'Unavailable for this scope')+'</span></div><div class="kv"><span>Urgent checks (all accounts)</span><span>'+esc(dq.urgentActionableCount??'Unavailable')+'</span></div><p class="c-muted">Check freshness in the header. No email is sent and no historical snapshot is stored.</p>','<button class="pill" onclick="closeSheet();switchTab(\'planning\',true)">Explore plan</button>');
+    }
+    function openFinoraCheckup(){
+      const b=state.bootstrap||{},a=getActiveAnalytics(),r=finoraRatios(a?.kpis,a?.wealth),hide=b.privacy?.hideIncome||state.masked;
+      const pct=n=>hide||n===null?'Unavailable':n.toFixed(1)+'%';
+      const history=(b.transactions||[]).filter(t=>t&&!t.isExcluded&&(!state.filterAccount||discoveryNorm(t.accountCode)===discoveryNorm(state.filterAccount)));
+      const recurring=finoraRecurring(history).slice(0,20).map(x=>'<div class="kv"><span>'+esc(x.merchant)+'<small class="c-muted" style="display:block">'+esc(x.date)+(x.previousDate?' vs '+esc(x.previousDate):' · No earlier month charge')+'</small></span><strong>'+esc(fmtAmt(x.last,x.currency))+(x.previous!==null?' <small class="c-muted">vs '+esc(fmtAmt(x.previous,x.currency))+'</small>':'')+'</strong></div>').join('');
+      openSheet('Financial checkup','<p class="c-muted">Selected period · '+esc(state.period)+' · '+esc(state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts')+'</p><div class="kv"><span>Consumption / income</span><strong>'+pct(r.consumption)+'</strong></div><div class="kv"><span>Investment / income</span><strong>'+pct(r.investment)+'</strong></div><div class="kv"><span>Operating surplus / income</span><strong>'+pct(r.retention)+'</strong></div><div class="kv"><span>Debt service / income</span><strong>'+pct(r.debt)+'</strong></div><div class="kv"><span>Committed-expense reserve</span><strong>'+esc(hide||state.filterAccount||r.runway===null?'Unavailable':r.runway.toFixed(1)+' months')+'</strong></div><h3>Recorded recurring charges</h3><p class="c-muted">Latest flagged charge vs earlier calendar month, across loaded history. Not proof of a price change or renewal date.'+(b.isPartialHistory?' History incomplete.':'')+'</p>'+(recurring||'<p class="c-muted">No flagged recurring consumption found.</p>')+'<button class="pill" onclick="closeSheet();switchTab(\'accounts\',true);scrollToAnalyticsCard(\'acc_networth\')">Net worth history</button> <button class="pill" onclick="openFinoraCalculators()">Financial calculators</button>');
+    }
+    function finoraLoan(p,rate,payment,extra){
+      if(![p,rate,payment,extra].every(Number.isFinite)||p<=0||rate<0||rate>100||payment<=0||extra<0)return null;
+      const monthly=rate/1200;
+      function run(emi){if(emi<=p*monthly)return null;let bal=p,interest=0,months=0;while(bal>0.005&&months<1200){const charge=bal*monthly;interest+=charge;bal=Math.max(0,bal+charge-emi);months++;}return bal>0.005?null:{months,interest};}
+      const base=run(payment),accelerated=run(payment+extra);return base&&accelerated?{base,accelerated,saved:base.interest-accelerated.interest}:null;
+    }
+    function finoraXirr(flows){
+      if(!Array.isArray(flows)||flows.length<2||flows.length>200||flows.some(x=>!Number.isFinite(x.time)||!Number.isFinite(x.amount)))return null;
+      const f=flows.slice().sort((a,b)=>a.time-b.time),first=f[0].time;
+      if(f[f.length-1].time===first||f.slice(0,-1).some(x=>x.amount>=0)||f[f.length-1].amount<=0)return null;
+      const npv=r=>f.reduce((s,x)=>s+x.amount/Math.pow(1+r,(x.time-first)/31536000000),0);
+      let lo=-.9999,hi=100;if(!(npv(lo)>0&&npv(hi)<0))return null;
+      for(let i=0;i<100;i++){const mid=(lo+hi)/2;if(npv(mid)>0)lo=mid;else hi=mid;}return(lo+hi)/2;
+    }
+    function openFinoraCalculators(){
+      const field=(id,label)=>'<label>'+label+'<input type="number" step="any" id="'+id+'"></label>';
+      openSheet('Financial calculators','<p class="c-muted">Manual hypothetical inputs only. Nothing is saved or written to the ledger.</p><h3>Loan prepayment</h3><div class="form-grid">'+field('fcP','Outstanding principal (₹)')+field('fcR','Annual rate (%)')+field('fcE','Monthly EMI (₹)')+field('fcX','Extra monthly payment (₹)')+'<button class="pill" onclick="runFinoraLoan()">Compare</button><div id="fcLoanOut" role="status"></div></div><h3>Investment XIRR</h3><label>One line per dated cash flow: YYYY-MM-DD, amount. Negative investments, then final positive valuation.<textarea id="fcFlows" rows="4" placeholder="2025-01-01, -10000&#10;2026-01-01, 11200"></textarea></label><button class="pill" onclick="runFinoraXirr()">Calculate</button><div id="fcXirrOut" role="status"></div><h3>Illustrative after-tax return</h3><div class="form-grid">'+field('fcGross','Gross return (%)')+field('fcTax','Assumed effective tax on gains (%)')+field('fcFd','FD gross rate (%)')+field('fcFdTax','Assumed FD tax (%)')+'<button class="pill" onclick="runFinoraTax()">Compare</button><div id="fcTaxOut" role="status"></div></div><p class="c-muted">Simplified estimates. No statutory tax calculation, fees, changing loan rates or tax deductions.</p>');
+    }
+    function finoraCalcValue(id){const e=document.getElementById(id);return e&&String(e.value).trim()!==''?Number(e.value):NaN;}
+    function runFinoraLoan(){const x=finoraLoan(...['fcP','fcR','fcE','fcX'].map(finoraCalcValue));document.getElementById('fcLoanOut').textContent=x?x.base.months+' → '+x.accelerated.months+' months · Interest saved '+fmtAmt(x.saved):'Enter valid inputs and an EMI covering monthly interest.';}
+    function runFinoraXirr(){
+      const flows=document.getElementById('fcFlows').value.trim().split(/\n+/).map(s=>{const m=s.trim().match(/^(\d{4}-\d{2}-\d{2})\s*,\s*(-?\d+(?:\.\d+)?)$/);if(!m)return {time:NaN,amount:NaN};const time=Date.parse(m[1]+'T00:00:00Z');return {time:Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===m[1]?time:NaN,amount:Number(m[2])};});
+      const x=finoraXirr(flows);document.getElementById('fcXirrOut').textContent=x===null?'Use dated investments and one final positive valuation.':state.masked?'Return masked':(x*100).toFixed(2)+'% annualized (hypothetical)';
+    }
+    function runFinoraTax(){const [g,t,f,ft]=['fcGross','fcTax','fcFd','fcFdTax'].map(finoraCalcValue);document.getElementById('fcTaxOut').textContent=![g,t,f,ft].every(Number.isFinite)||t<0||t>100||ft<0||ft>100?'Enter valid percentages.':state.masked?'Returns masked':'Illustrative return '+(g-Math.max(0,g)*t/100).toFixed(2)+'% · FD '+(f-Math.max(0,f)*ft/100).toFixed(2)+'%';}
 
     function executeCommandPaletteItem(id) {
       closeCommandPalette();
