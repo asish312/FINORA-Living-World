@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-surface="obsidian">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -4916,7 +4916,7 @@
       masked: true,
       maskInitialized: false,
       theme: safeStorageGet('pfis_theme') || 'dark',
-      surfaceTheme: safeStorageGet('pfis_surface_theme') || 'cosmic',
+      surfaceTheme: safeStorageGet('pfis_surface_theme') || 'obsidian',
       rhythmPref: safeStorageGet('pfis_rhythm_pref') || 'auto',
       collapsedCards: loadCollapsedCards(),
       bootstrap: null,
@@ -5407,7 +5407,7 @@
     }
 
     function applySurfaceTheme(surface) {
-      const valid = ['cosmic', 'obsidian', 'graphite', 'slate'].includes(surface) ? surface : 'cosmic';
+      const valid = ['cosmic', 'obsidian', 'graphite', 'slate'].includes(surface) ? surface : 'obsidian';
       state.surfaceTheme = valid;
       document.documentElement.setAttribute('data-surface', valid);
       safeStorageSet('pfis_surface_theme', valid);
@@ -15236,7 +15236,7 @@
               { id: 'slate', lbl: 'Executive Slate', swatch: '#303136', fn: "applySurfaceTheme('slate'); applyTheme('dark');" },
               { id: 'light', lbl: 'Light', swatch: '#F3F6FB', fn: "applyTheme('light');" }
             ].map(opt => {
-              const isAct = opt.id === 'light' ? state.theme === 'light' : (state.theme === 'dark' && (state.surfaceTheme || 'cosmic') === opt.id);
+              const isAct = opt.id === 'light' ? state.theme === 'light' : (state.theme === 'dark' && (state.surfaceTheme || 'obsidian') === opt.id);
               return '<button type="button" class="pill ' + (isAct ? 'active' : '') + '" style="padding:4px 9px;font-size:10.5px;display:inline-flex;align-items:center;gap:5px;" onclick="' + opt.fn + ' openSettingsSheet();"><span style="width:9px;height:9px;border-radius:50%;background:' + opt.swatch + ';display:inline-block;border:1px solid rgba(148,163,184,0.45);"></span>' + opt.lbl + '</button>';
             }).join('')}
           </div>
