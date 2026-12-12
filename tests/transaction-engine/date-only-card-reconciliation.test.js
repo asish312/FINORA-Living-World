@@ -91,8 +91,12 @@ test('existing reference match and explicit alias match remain supported', () =>
   assert.equal(ctx.pfisFindCrossChannelMatch(incoming, 'EMAIL', incoming.merchant).status, 'MATCHED');
   prior.datePrecision = 'DATE_ONLY'; incoming.datePrecision = 'DATE_ONLY';
   prior.extractedReferenceNo = ''; incoming.refNo = '';
-  vm.runInContext("PFIS_RUNTIME_CONFIG_CACHE = [{account:'DEMO_CC'}]", ctx);
+  vm.runInContext("PFIS_RUNTIME_CONFIG_CACHE = [{bank:'SBI Card',accountType:'Credit Card',account:'DEMO_CC',accountCardSuffix:'DEMO_CC',textPattern:'DEMO_CC'}]", ctx);
   existing.account = 'DEMO_CC'; incoming.account = 'DEMO_CC'; incoming.accountAlias = 'DEMO_CC';
   prior.notes = '{"accountAlias":"DEMO_CC"}';
+  // Alias-only output is not explicit. The existing SBI raw-spend fallback still works.
+  assert.equal(ctx.pfisGetEvidenceAccountIdentity(incoming.rawEvidence,'DEMO_CC','DEMO_CC','SBI Card','Credit Card').explicit,false);
+  assert.equal(ctx.pfisFindCrossChannelMatch(incoming, 'EMAIL', incoming.merchant).reason, 'sbi_date_only_spend_evidence_match');
+  prior.rawBody += ' DEMO_CC'; incoming.rawEvidence += ' DEMO_CC';
   assert.equal(ctx.pfisFindCrossChannelMatch(incoming, 'EMAIL', incoming.merchant).reason, 'date_amount_account_counterparty_match');
 });

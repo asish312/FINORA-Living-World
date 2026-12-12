@@ -56,21 +56,26 @@ test('same suffix at another issuer does not conflict', () => {
   setRows([...rows,row('DEMO_AXIS_CC','4321',{bank:'Axis Bank'})]);
   assert.equal(ctx.pfisResolveConfig(parsed,raw).account,'DEMO_CASHBACK_CC');
 });
-test('no suffix preserves existing symbolic alias behavior', () => {
+test('symbolic parser alias requires corroborating raw evidence', () => {
   const {ctx,parsed} = setup();
   parsed.accountAlias='DEMO_OTHER_CC';
-  assert.equal(ctx.pfisResolveConfig(parsed,'Rs.100 spent at DEMO SHOP.').account,'DEMO_OTHER_CC');
+  const missing=ctx.pfisResolveConfig(parsed,'Rs.100 spent at DEMO SHOP.');
+  assert.equal(missing.account,'');
+  assert.equal(!!missing.identityEvidence,false);
+  const backed=ctx.pfisResolveConfig(parsed,'DEMO_OTHER_CC: Rs.100 spent at DEMO SHOP.');
+  assert.equal(backed.account,'DEMO_OTHER_CC');
+  assert.equal(backed.identityEvidence,true);
 });
 test('conditional config rows are not used as unconditional suffix mappings', () => {
   const {ctx,row,setRows,parsed,raw} = setup();
   setRows([row('DEMO_OTHER_CC','4321',{merchantContains:'DIFFERENT SHOP'})]);
   assert.equal(ctx.pfisResolveConfig(parsed,raw).account,'');
 });
-test('savings transfer and card payment do not use new purchase precedence', () => {
+test('source-visible account identity wins over stale aliases including card-payment classification', () => {
   const {ctx,parsed,raw} = setup();
   parsed.accountAlias='DEMO_OTHER_CC';
   parsed.type='card_payment';
-  assert.equal(ctx.pfisResolveConfig(parsed,raw).account,'DEMO_OTHER_CC');
+  assert.equal(ctx.pfisResolveConfig(parsed,raw).account,'DEMO_CASHBACK_CC');
   parsed.type='transfer';parsed.accountType='Savings Account';
   assert.equal(ctx.pfisResolveConfig(parsed,raw).account,'');
 });

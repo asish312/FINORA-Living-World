@@ -98,12 +98,17 @@ test('refund uses numeric mapping and review reason survives appended explanatio
  assert.equal(ctx.pfisIsPersistentReviewReason('config_mapping_ambiguous: old mapping'),true);
 });
 test('reconciliation backfills zero balance and missing ref but preserves nonempty fields',()=>{
- const {ctx,tx,incoming}=setup();const values={16:'Existing counterparty',17:'',18:'',29:''};
- ctx.pfisFindTransactionRow=()=>2;ctx.pfisGetTransaction=()=>({...tx,account:'DEMO_CC'});
- ctx.pfisGetRequiredSheet=()=>({getRange:(r,col)=>({getValue:()=>values[col]??'',
+ const {ctx,tx,incoming}=setup();
+ const fields=vm.runInContext('PFIS_TX_FIELDS',ctx);
+ const initial={...tx,account:'DEMO_CC',counterparty:'Existing counterparty'};
+ const values=Object.fromEntries(fields.map((key,index)=>[index+1,initial[key]??'']));
+ ctx.pfisFindTransactionRow=()=>2;
+ ctx.pfisGetRequiredSheet=()=>({getRange:(r,col,n=1,w=1)=>({getValue:()=>values[col]??'',
+ getValues:()=>[Array.from({length:w},(_,i)=>values[col+i]??'')],
  setValue:v=>{values[col]=v;}})});
  ctx.pfisGetCategoryList=()=>[];ctx.pfisGetTrustedPurposeFromRule=()=>'';
- ctx.pfisAppendChangeOnce=()=>{};ctx.pfisRefreshReviewStateAfterEnrichment=()=>{};
+ ctx.pfisAppendChangeOnceBatch=()=>{};ctx.pfisRefreshReviewStateAfterEnrichment=()=>{};
+ ctx.pfisWriteLegacyTransactionAux=()=>{};
  incoming.refNo='RRN123';incoming.counterparty='Other';incoming.balanceAfter=0;
  ctx.pfisEnrichBlankTransactionFields('DEMO-1',incoming,{}, {account:'DEMO_CC',identityEvidence:true},'r');
  assert.equal(values[16],'Existing counterparty');assert.equal(values[17],'RRN123');assert.equal(values[18],0);
@@ -122,10 +127,14 @@ test('suppression audit accurately distinguishes exact clock and reference',()=>
  const {ctx,incoming,raw}=setup();let note;
  ctx.pfisMakeId=()=>'S2';ctx.pfisFindTransactionRow=()=>2;ctx.pfisAppendSourceRow=()=>2;
  ctx.pfisCompleteSuppressedSameChannelDuplicate=(a,b,c)=>{note=c;return {};};
+ let enrichments=0;
+ ctx.pfisEvaluateRules=()=>({});ctx.pfisResolveConfig=()=>({});
+ ctx.pfisEnrichBlankTransactionFields=()=>{enrichments++;};
  ctx.pfisRecordSuppressedSameChannelDuplicate({transactionId:'DEMO-1',exactDateTime:true},incoming,raw,{},'r','SMS','hash');
  assert.equal(note.startsWith('Exact transaction time'),true);
  ctx.pfisRecordSuppressedSameChannelDuplicate({transactionId:'DEMO-1',referenceMatch:true},incoming,raw,{},'r','SMS','hash');
  assert.equal(note.startsWith('Shared non-empty reference'),true);
+ assert.equal(enrichments,2);
 });
 test('config-only evidence reclassification preserves valid category and rule provenance',()=>{
  const {ctx,tx,raw}=setup();const row={...tx,category:'Healthcare',account:'',reviewStatus:'Pending',reviewReason:'config_mapping_unresolved: old suffix',needsReview:true,validationFlag:'NEEDS_REVIEW',ruleApplied:'OLD_RULE'};
