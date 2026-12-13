@@ -4738,6 +4738,7 @@
     .workspace-table td:nth-child(2){white-space:normal;min-width:100px}
     .workspace-table td:nth-child(3){white-space:normal}
     .workspace-account-section summary{cursor:pointer;font-weight:600;padding:4px 0}
+    .workspace-extra-grid .card[data-workspace-tone="attention"]{border-color:var(--amber)}
     @media(min-width:1024px){.workspace-list-choice{display:inline-flex}}
     @media(max-width:767px){.topbar:not(.finora-more-open) #btnWorkspaceFeedback{display:none}}
     .story-layout[hidden]{display:none!important}
@@ -6983,6 +6984,7 @@
     }
 
     function applyBootstrapData(data, meta) {
+      state.workspaceSyncFailed=false;
       syncPandaPresence(data);
       state.bootstrap = data;
       state.merchantIntelCache = null;
@@ -7224,18 +7226,18 @@
 
     // Workspace notification model: read-only, session-level acknowledgements.
     // No private labels, amounts, account IDs or source messages in notice identifiers.
-    function workspaceNoticeModel(b, freshness, currentScope) {
+    function workspaceNoticeModel(b, freshness, currentScope, today) {
       const out = [];
+      if (/history incomplete|sync error|sync failed/i.test(freshness || '')) out.push({key:'sync-failed',kind:'Action',title:'Data synchronization needs attention',detail:'Loaded history may be incomplete',action:'refresh'});
       if (!b) return out;
       const dq = b.dataIntegrity || {}, f = b.forecast || {};
       const urgent = Number(dq.urgentActionableCount);
       const total = Number(dq.actionableLooseEndsCount);
       if (Number.isFinite(urgent) && urgent > 0) out.push({key:'review:'+urgent,kind:'Action',title:'Financial records need attention',detail:urgent+' urgent checks · all accounts',action:'health'});
       if (Number.isFinite(total) && Number.isFinite(urgent) && total > urgent) out.push({key:'mapping:'+(total-urgent),kind:'System',title:'Account mapping cleanup',detail:(total-urgent)+' additional records · all accounts',action:'health'});
-      if (/history incomplete|sync error|sync failed/i.test(freshness || '')) out.push({key:'sync-failed',kind:'Action',title:'Data synchronization needs attention',detail:'Loaded history may be incomplete',action:'refresh'});
       if (currentScope && !b.isPartialHistory && !(b.privacy && b.privacy.hideIncome)) {
         if (f.shortfallRisk) out.push({key:'forecast-risk',kind:'Action',title:'Forecast buffer risk',detail:'Conditional forecast · inspect assumptions in Plan',action:'plan'});
-        const next = (f.upcomingEvents || []).filter(e=>e.kind==='commitment' && /^\d{4}-\d{2}-\d{2}$/.test(e.date||'')).sort((a,z)=>String(a.date).localeCompare(String(z.date)))[0];
+        const next = (f.upcomingEvents || []).filter(e=>e.kind==='commitment' && /^\d{4}-\d{2}-\d{2}$/.test(e.date||'') && (!today||e.date>=today)).sort((a,z)=>String(a.date).localeCompare(String(z.date)))[0];
         if (next) out.push({key:'commitment:'+next.date,kind:'Upcoming',title:'Upcoming configured commitment',detail:next.date+' · forecast schedule, not payment confirmation',action:'plan'});
       }
       return out;
@@ -7244,7 +7246,8 @@
       const fresh = document.getElementById('freshnessLabel');
       const b = state.bootstrap;
       const scoped = b && b.periodAnalytics && b.periodAnalytics[state.viewMode] && b.periodAnalytics[state.viewMode][state.period];
-      return workspaceNoticeModel(b, fresh ? fresh.textContent : '', Boolean(!state.filterAccount && !state.masked && scoped && scoped.isPartialMonth));
+      const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+      return workspaceNoticeModel(b, state.workspaceSyncFailed?'Sync error':fresh ? fresh.textContent : '', Boolean(!state.filterAccount && !state.masked && scoped && scoped.isPartialMonth && state.period===today.slice(0,7)),today);
     }
     function workspaceReadSet() {
       if (!state.workspaceReadNotices) state.workspaceReadNotices = new Set();
@@ -7271,10 +7274,12 @@
       else if (action==='plan') switchTab('planning',true);
       else if (action==='refresh') document.getElementById('btnRefresh').click();
     }
+    function setWorkspaceNoticeFilter(filter){state.workspaceNoticeFilter=['All','Action','Upcoming','System'].includes(filter)?filter:'All';openWorkspaceNotifications();}
     function openWorkspaceNotifications() {
       const notices = getWorkspaceNotices(), read = workspaceReadSet();
-      const rows = notices.map(n=>'<div class="workspace-notice"><div><small class="c-muted">'+esc(n.kind)+(read.has(n.key)?' · Read':' · New')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">Open →</button></div>').join('');
-      openSheet('Notifications', '<p class="c-muted">Current loaded evidence · '+esc(state.period||'Not loaded')+' · Read state lasts for this session only. Reading does not resolve financial issues.</p>'+(rows||'<p class="c-muted">'+(state.bootstrap?'No current notifications in this scope.':'Financial data has not loaded yet.')+'</p>')+'<button class="pill" onclick="markWorkspaceNoticesRead()">Mark all read</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
+      const filter=state.workspaceNoticeFilter||'All';
+      const rows = notices.filter(n=>filter==='All'||n.kind===filter).map(n=>'<div class="workspace-notice"><div><small class="c-muted">'+esc(n.kind)+(read.has(n.key)?' · Read':' · New')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">Open →</button></div>').join('');
+      openSheet('Notifications', '<p class="c-muted">Current loaded evidence · '+esc(state.period||'Not loaded')+' · Read state lasts for this session only. Reading does not resolve financial issues.</p><div class="quick-chip-bar">'+['All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">'+(state.bootstrap?'No matching notifications in this scope.':'Financial data has not loaded yet.')+'</p>')+'<button class="pill" onclick="markWorkspaceNoticesRead()">Mark all read</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
     }
     function openWorkspaceFeedback() {
       openSheet('Send feedback','<p>Report a reproducible issue or suggest a feature in the FINORA repository.</p><p class="c-muted">GitHub issues are public. Remove account names, balances, transaction IDs, source messages, workbook URLs and credentials. FINORA does not attach or transmit any ledger information.</p><a class="pill active" target="_blank" rel="noopener noreferrer" href="https://github.com/asish312/FINORA-Living-World/issues/new">Open feedback form ↗</a>');
@@ -7283,7 +7288,7 @@
       const fresh = document.getElementById('freshnessLabel');
       const b = state.bootstrap;
       const status = fresh ? fresh.textContent : 'Not loaded';
-      openSheet('Data connections','<p class="c-muted">Existing architecture and observed app snapshot; not a connection health test.</p><div class="kv"><span>Google Sheets ledger</span><strong>'+esc(b?status:'Not loaded')+'</strong></div><div class="kv"><span>SMS / Email via iOS Shortcuts</span><span>Configured workflow · verify in Data Health</span></div><div class="kv"><span>Gemini interpretation</span><span>'+esc(isAiEnabled()?'Enabled locally · connectivity not tested':'Disabled')+'</span></div><div class="kv"><span>Bank statements / receipts</span><span>Future adapter · not connected</span></div><div class="kv"><span>Account Aggregator</span><span>Research only · not connected</span></div><button class="pill" onclick="closeSheet();switchTab(\'integrity\',true)">Data Health</button> <button class="pill" onclick="closeSheet();document.getElementById(\'btnRefresh\').click()">Refresh</button>');
+      openSheet('Data connections','<p class="c-muted">Existing architecture and observed app snapshot; not a connection health test.</p><div class="kv"><span>Google Sheets ledger</span><strong>'+esc(b?status:'Not loaded')+'</strong></div><div class="kv"><span>SMS / Email via iOS Shortcuts</span><span>Configured workflow · verify in Data Health</span></div><div class="kv"><span>Gemini interpretation</span><span>'+esc(isAiEnabled()?'Enabled locally · connectivity not tested':'Disabled')+'</span></div><div class="kv"><span>Bank statements / receipts</span><span>Local CSV preview · receipt adapter not connected</span></div><div class="kv"><span>Account Aggregator</span><span>Research only · not connected</span></div><button class="pill" onclick="closeSheet();switchTab(\'integrity\',true)">Data Health</button> <button class="pill" onclick="closeSheet();document.getElementById(\'btnRefresh\').click()">Refresh</button> <button class="pill" onclick="openWorkspaceStatementPreview()">Preview CSV</button>');
     }
 
     // Presentation-only preferences: store only fixed boolean keys, never financial data.
@@ -7315,7 +7320,7 @@
       const notices=getWorkspaceNotices().filter(n=>n.kind==='Action');
       const cards=[];
       if(prefs.capacity) cards.push('<div class="card"><h3>Available to live</h3><div class="hero-val num">'+esc(eligible?fmtAmt(sb.remainingSafePool):'Unavailable')+'</div><p class="c-muted">Estimated remaining safe pool · not a spending guarantee.</p><button class="pill" onclick="openWhyNumberSheet(\'safeToSpend\')">Calculation</button></div>');
-      if(prefs.attention) cards.push('<div class="card"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
+      if(prefs.attention) cards.push('<div class="card" data-workspace-tone="'+(notices.length?'attention':'quiet')+'"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
       return cards.length?'<div class="workspace-extra-grid">'+cards.join('')+'</div>':'';
     }
 
@@ -7351,7 +7356,9 @@
     }
     function setWorkspaceLedgerMode(mode) {state.workspaceLedgerMode=mode==='list'?'list':'table';updateLedgerListDom();}
     function setWorkspaceLedgerSort(sort) {state.workspaceLedgerSort=['newest','merchant','amount'].includes(sort)?sort:'newest';state.ledgerPage=1;updateLedgerListDom();}
+    function workspaceEffectiveSort(rows,sort,masked){return sort==='merchant'?'merchant':sort==='amount'&&!masked&&new Set(rows.map(t=>t.currency||'INR')).size<=1?'amount':'newest';}
     function workspaceSortLedger(rows,sort,masked) {
+      sort=workspaceEffectiveSort(rows,sort,masked);
       if(sort==='merchant')return rows.slice().sort((a,b)=>String(a.merchant||'').localeCompare(String(b.merchant||'')));
       if(sort==='amount'&&!masked)return rows.slice().sort((a,b)=>Math.abs(Number(b.signedAmount)||0)-Math.abs(Number(a.signedAmount)||0));
       return rows;
@@ -7374,8 +7381,9 @@
       const rows=discoveryRows(b,state.period,state.viewMode,state.filterAccount);
       const html=chosen.map(c=>{
         const matches=rows.filter(t=>String(t.category||'')===c&&isClientOperatingConsumption(t)&&Number(t.signedAmount)<0);
-        const total=matches.reduce((sum,t)=>sum+Math.abs(Number(t.signedAmount)||0),0);
-        return '<div class="workspace-config-row"><span>'+esc(c)+'<small class="c-muted" style="display:block">'+matches.length+' recorded charges</small></span><strong>'+esc(fmtAmt(total))+'</strong><button class="pill" onclick="removeWorkspaceWatch(\''+escJsAttr(c)+'\')">Remove</button></div>';
+        const totals=new Map();matches.forEach(t=>{const cur=t.currency||'INR';totals.set(cur,(totals.get(cur)||0)+Math.abs(Number(t.signedAmount)||0));});
+        const totalLabel=Array.from(totals.entries()).map(([cur,total])=>{try{return fmtAmt(total,cur);}catch(e){return 'Unavailable';}}).join(' · ')||'No recorded charges';
+        return '<div class="workspace-config-row"><span>'+esc(c)+'<small class="c-muted" style="display:block">'+matches.length+' recorded charges</small></span><strong>'+esc(totalLabel)+'</strong><button class="pill" onclick="removeWorkspaceWatch(\''+escJsAttr(c)+'\')">Remove</button></div>';
       }).join('');
       openSheet('Category watchlist','<p class="c-muted">Selected period and account · gross recorded consumption, before refunds. Session-only watchlist; no budget limits or automated notifications.'+(b.isPartialHistory?' History incomplete.':'')+'</p>'+(a?html:'<p>Scope unavailable.</p>')+'<label class="field-label" for="workspaceWatchCategory">Choose category</label><select id="workspaceWatchCategory">'+cats.filter(c=>!chosen.includes(c)).map(c=>'<option value="'+escAttr(c)+'">'+esc(c)+'</option>').join('')+'</select><button class="pill" onclick="addWorkspaceWatch()">Watch category</button>');
     }
@@ -7384,6 +7392,57 @@
     function reuseWorkspaceEntrySetup(){
       const t=state.workspaceLastEntrySetup;if(!t||state.masked||state.bootstrap?.privacy?.hideIncome)return;
       [['cType',t.txnType],['cCategory',t.category],['cAccount',t.accountCode]].forEach(([id,value])=>{const el=document.getElementById(id);if(el&&Array.from(el.options||[]).some(o=>o.value===value))el.value=value;});
+    }
+
+    function workspaceParseCsv(text) {
+      if(typeof text!=='string'||text.length>2000000)throw Error('File exceeds the preview limit.');
+      const rows=[];let row=[],field='',quoted=false,closed=false;
+      const finishField=()=>{row.push(field);field='';closed=false;};
+      const finishRow=()=>{finishField();if(row.some(v=>v.trim()!==''))rows.push(row);row=[];if(rows.length>10001)throw Error('Preview supports up to 10,000 rows.');};
+      for(let i=0;i<text.length;i++){
+        const c=text[i];
+        if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++;}else{quoted=false;closed=true;}}else field+=c;continue;}
+        if(c===','){finishField();continue;}
+        if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;finishRow();continue;}
+        if(closed)throw Error('Unexpected characters after a quoted field.');
+        if(c==='"'){if(field)throw Error('Unexpected quote.');quoted=true;}else field+=c;
+      }
+      if(quoted)throw Error('Unclosed quoted field.');
+      if(row.length||field||closed)finishRow();
+      return rows;
+    }
+    function workspaceStatementPreview(text) {
+      const rows=workspaceParseCsv(text.replace(/^\uFEFF/,''));
+      if(!rows.length)throw Error('Empty CSV.');
+      const header=rows.shift().map(x=>x.trim().toLowerCase());
+      const keys=['date','description','amount','currency'];
+      if(header.length!==keys.length||!keys.every(k=>header.includes(k)))throw Error('Use exactly date, description, amount, currency columns.');
+      const idx=Object.fromEntries(keys.map(k=>[k,header.indexOf(k)]));
+      let valid=0,invalid=0,duplicates=0;const seen=new Set(),currencies=new Set();
+      rows.forEach(row=>{
+        const date=(row[idx.date]||'').trim(),description=(row[idx.description]||'').trim(),amount=(row[idx.amount]||'').trim(),currency=(row[idx.currency]||'').trim().toUpperCase();
+        const timestamp=Date.parse(date+'T00:00:00Z');
+        const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(timestamp)&&new Date(timestamp).toISOString().slice(0,10)===date;
+        if(row.length!==header.length||!dateOk||!description||!/^[-+]?\d+(?:\.\d{1,2})?$/.test(amount)||!Number.isFinite(Number(amount))||Number(amount)===0||!/^[A-Z]{3}$/.test(currency)){invalid++;return;}
+        valid++;currencies.add(currency);
+        const fingerprint=JSON.stringify([date,description.toLowerCase(),Number(amount),currency]);
+        if(seen.has(fingerprint))duplicates++;else seen.add(fingerprint);
+      });
+      return {total:rows.length,valid,invalid,duplicates,currencies:Array.from(currencies).sort()};
+    }
+    function openWorkspaceStatementPreview() {
+      openSheet('Local statement preview','<p>Inspect a normalized CSV before any future ingestion. Nothing is uploaded, saved, sent to AI or written to the ledger. This is not bank-format detection, reconciliation or import.</p><p class="c-muted">Exact columns: date, description, amount, currency. ISO date YYYY-MM-DD, signed decimal amount (no separators), three-letter currency. Up to 2 MB / 10,000 records.</p><input type="file" id="workspaceStatementFile" accept=".csv,text/csv" aria-label="Choose normalized CSV"><button class="pill" type="button" onclick="previewWorkspaceStatement()">Validate locally</button><div id="workspaceStatementResult" role="status" aria-live="polite"></div>');
+    }
+    async function previewWorkspaceStatement() {
+      const input=document.getElementById('workspaceStatementFile'),result=document.getElementById('workspaceStatementResult');
+      const file=input&&input.files&&input.files[0];if(!file||!result)return;
+      if(file.size>2000000){result.textContent='File exceeds 2 MB.';return;}
+      try{
+        const summary=workspaceStatementPreview(await file.text());
+        if(document.getElementById('workspaceStatementResult')!==result)return;
+        result.textContent=summary.total+' records · '+summary.valid+' structurally valid · '+summary.invalid+' invalid · '+summary.duplicates+' repeated rows within this file. Currency codes: '+(summary.currencies.join(', ')||'None')+'. No comparison with ledger performed; no transactions imported.';
+      }catch(e){result.textContent='Preview rejected: '+e.message;}
+      finally{input.value='';}
     }
 
     function getAccountLabelForCode(code) {
@@ -13379,7 +13438,9 @@
     }
 
     function updateLedgerListDom() {
-      const filtered = workspaceSortLedger(getFilteredLedgerTxns(),state.workspaceLedgerSort,state.masked||Boolean(state.bootstrap?.privacy?.hideIncome));
+      const rawFiltered=getFilteredLedgerTxns();
+      const effectiveSort=workspaceEffectiveSort(rawFiltered,state.workspaceLedgerSort,state.masked||Boolean(state.bootstrap?.privacy?.hideIncome));
+      const filtered = workspaceSortLedger(rawFiltered,effectiveSort,false);
       state.ledgerVirtualItems = filtered;
       const countEl = document.getElementById('ledgerCountInfo');
       const listEl = document.getElementById('ledgerListContainer');
@@ -13429,7 +13490,7 @@
       const visibleSlice = pageSz >= 9999 ? filtered : filtered.slice(startIdx, startIdx + pageSz);
 
       if (countEl) {
-        countEl.innerHTML = '<div class="ledger-sums-bar"><span>Showing <strong>' + (filtered.length ? (startIdx + 1) : 0) + '–' + (startIdx + visibleSlice.length) + '</strong> of <strong>' + filtered.length + '</strong> (' + (state.workspaceLedgerSort==='merchant'?'merchant order':state.workspaceLedgerSort==='amount'&&!state.masked&&!state.bootstrap?.privacy?.hideIncome?'largest amount first':'newest first') + ')</span><span style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">' +
+        countEl.innerHTML = '<div class="ledger-sums-bar"><span>Showing <strong>' + (filtered.length ? (startIdx + 1) : 0) + '–' + (startIdx + visibleSlice.length) + '</strong> of <strong>' + filtered.length + '</strong> (' + (effectiveSort==='merchant'?'merchant order':effectiveSort==='amount'?'largest amount first':'newest first') + ')</span><span style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">' +
           (vInc > 0 ? '<span class="num c-income">Income: ' + fmtAmt(vInc) + '</span>' : '') +
           '<span class="num c-expense">Spend: ' + fmtAmt(vSpend) + '</span>' +
           (vDebt > 0 ? '<span class="num c-amber">EMIs: ' + fmtAmt(vDebt) + '</span>' : '') +
@@ -15683,6 +15744,7 @@
     function rememberWorkspaceSettings(el,key){const groups=new Set(state.workspaceSettingsOpen||['appearance']);if(el.open)groups.add(key);else groups.delete(key);state.workspaceSettingsOpen=Array.from(groups);}
 
     function renderErrorBanner(msg, refId) {
+      state.workspaceSyncFailed=true;syncWorkspaceNotificationBadge();
       showToast('err', 'Sync Issue', msg || 'Could not refresh FINORA data.', {
         refId: refId || '',
         retryFn: () => loadBootstrap(state.period, state.viewMode)
