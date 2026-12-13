@@ -39,7 +39,9 @@ Keep Overview, Accounts, Transactions, Insights, Plan, Data Health, FINORA Guide
 
 ## Progress
 - [x] Direction approved; specification recorded.
-- [ ] Phase 1 implementation and automated checks.
+- [x] Phase 1A: desktop navigation groups, toolbar, account shortcuts and privacy-aware regression tests; web app and public demo checks passed on commit `451b8af`.
+- [x] Phase 1B: active-page expandable subnavigation for six workspaces (24 existing destinations), ledger quick views, card history, empty-state handling and regression coverage. Mobile bottom navigation remains unchanged.
+- [ ] Phase 1B CI, mobile/desktop visual acceptance and further shell refinements as needed.
 - [ ] Desktop/mobile visual acceptance and owner review.
 - [ ] Phase 2 and subsequent phases (not started).
 
