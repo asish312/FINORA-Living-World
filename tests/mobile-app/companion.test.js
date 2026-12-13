@@ -1505,9 +1505,10 @@ function runFullScriptScenario(opts) {
     window.google.script.run.PFIS_MOBILE_GET_OVERVIEW_FAST = function() { phase1Cb = this._nextSuccess; };
     window.google.script.run.PFIS_MOBILE_GET_BOOTSTRAP = function() { phase2Cb = this._nextSuccess; };
 
+    const bootFixture=state.bootstrap;state.bootstrap=null;
     loadBootstrap('2026-12', 'budget_month');
     const preSyncHtml = document.getElementById('mainView').innerHTML;
-    const partialPayload = JSON.parse(JSON.stringify(state.bootstrap));
+    const partialPayload = JSON.parse(JSON.stringify(bootFixture));
     partialPayload.isPartialHistory = true;
     partialPayload.transactions = partialPayload.transactions.slice(0, 1);
     phase1Cb({ success: true, data: partialPayload, meta: { generatedAt: '2026-12-10T14:09:00+05:30', cacheHit: true } });
@@ -1678,19 +1679,20 @@ function testWorkspaceShell() {
   sandbox.state.bootstrap = { privacy: { hideIncome: false } };
   sandbox.renderWorkspaceAccountShortcuts();
   assert.equal(shell.hidden, false);
-  assert.deepStrictEqual(list.children.map(x => x.textContent), ['Bank Account','Sample <bank>','Credit Card','Sample card']);
-  const firstButton = list.children[1];
+  assert.deepStrictEqual(list.children.map(x=>x.children[0].textContent),['Bank Account (1)','Credit Card (1)']);
+  const firstButton=list.children[0].children[1];
+  assert.equal(firstButton.textContent,'Sample <bank>');
   firstButton.click();
   assert.deepStrictEqual(opened, ['A']);
   sandbox.renderWorkspaceAccountShortcuts();
-  assert.strictEqual(list.children[1], firstButton, 'Repeated rendering must retain focusable elements');
+  assert.strictEqual(list.children[0].children[1], firstButton, 'Repeated rendering must retain focusable elements');
   sandbox.state.masked = true;
   sandbox.renderWorkspaceAccountShortcuts();
   assert.equal(shell.hidden, true);
   assert.equal(list.childElementCount, 0);
   sandbox.state.masked = false;
   sandbox.renderWorkspaceAccountShortcuts();
-  assert.equal(list.childElementCount, 4);
+  assert.equal(list.childElementCount, 2);
   sandbox.state.bootstrap.privacy.hideIncome = true;
   sandbox.renderWorkspaceAccountShortcuts();
   assert.equal(shell.hidden, true);
@@ -1819,3 +1821,25 @@ function testResponsiveWorkspaceRefinement(){
   console.log('[PASS] Focused analytics groups, category comparison, responsive account workspace and assistant naming');
 }
 testResponsiveWorkspaceRefinement();
+
+function testExperienceRefinement(){
+ const html=read('src/mobile-app/Index.html'),source=read('src/mobile-app/workspace/Workspace.js');
+ const sandbox={state:{},localStorage:{getItem:()=>null},document:{getElementById:()=>null}};vm.createContext(sandbox);vm.runInContext(source,sandbox);
+ const data={aiQueue:{items:[{isPending:true},{isPending:false}]},dataIntegrity:{urgentActionableCount:0,actionableLooseEndsCount:0,isReconciled:false},forecast:{upcomingEvents:[{kind:'commitment',date:'2027-01-01'}]}};
+ const far=sandbox.workspaceNoticeModel(data,'Sync complete',true,'2026-12-13');
+ assert.equal(far.find(n=>n.action==='verifier').priority,'action');
+ assert.equal(far.find(n=>n.key==='balance-check').priority,'info');
+ assert.equal(far.find(n=>n.kind==='Upcoming').priority,'info');
+ assert.equal(sandbox.workspaceAttentionCount(far,new Set(far.map(n=>n.key))),1,'Reading cannot clear pending approval');
+ const near=sandbox.workspaceNoticeModel(data,'Sync complete',true,'2026-12-30');
+ assert.equal(near.find(n=>n.kind==='Upcoming').priority,'reminder');
+ assert.equal(sandbox.workspaceAttentionCount(near,new Set()),2);
+ assert.equal(sandbox.workspaceAttentionCount(near,new Set(['commitment:2027-01-01'])),1);
+ assert.equal(sandbox.workspaceNoticeModel(data,'Sync complete',true,'2026-12-30',0).find(n=>n.kind==='Upcoming').priority,'info');
+ assert.ok(!html.includes('const progressMilestones = ['));
+ assert.ok(html.includes('workspaceAssemblyHtml()')&&html.includes('workspaceOverviewExtras')&&html.includes('refreshWorkspaceOverviewExtras();'));
+ assert.ok(html.includes('workspace-sidebar-main')&&html.includes('workspace-account-group-details'));
+ assert.ok(html.includes('workspaceVerifierQueue'));
+ console.log('[PASS] Evidence-driven attention, reminders, unresolved approvals and honest assembly');
+}
+testExperienceRefinement();

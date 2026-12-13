@@ -4794,13 +4794,54 @@
     }
     @media(max-width:1023px){.workspace-analytics-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.workspace-analytics-nav button{flex:none;white-space:nowrap}.sheet.is-account-workspace{max-height:94dvh}.sheet.is-account-workspace #chartAccDrawerTrend{height:205px!important}}
     @media(prefers-reduced-motion:reduce){.workspace-analytics-nav button{transition:none}}
+    /* Experience refinement: calm chrome, honest loading and useful attention. */
+    html,.sheet-body-scroll,.workspace-table-wrap{scrollbar-color:var(--border-hi) var(--surface-solid);scrollbar-width:thin}
+    .prov-strip-card:not([open]) .prov-legend-grid{display:none!important}
+    .workspace-account-group-details{min-width:0}
+    .workspace-account-group-details>summary{cursor:pointer;padding:8px 4px;font-size:12px;color:var(--text)}
+    .workspace-account-group-details>summary:focus-visible{outline:2px solid var(--accent)}
+    .workspace-account-group-details .workspace-account-btn{display:block;width:100%;padding-left:15px;line-height:1.35}
+    .workspace-attention-row{padding:12px;border:1px solid var(--border);border-radius:10px;margin:8px 0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .workspace-attention-row[data-priority="action"]{border-left:3px solid var(--amber)}
+    .workspace-attention-row[data-priority="reminder"]{border-left:3px solid var(--accent)}
+    .workspace-attention-row .workspace-action{flex-shrink:0}
+    .workspace-assembly{display:flex;align-items:center;gap:18px;padding:12px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface-solid)}
+    .workspace-assembly svg{width:108px;height:108px;flex:0 0 108px}
+    .workspace-assembly-copy{min-width:0}
+    .workspace-assembly-copy strong{font-size:16px;font-weight:650}
+    .workspace-assembly-copy p{margin:5px 0;font-size:11px;line-height:1.5;color:var(--muted)}
+    .workspace-assembly-orbit{transform-origin:60px 60px;animation:workspaceOrbit 8s linear infinite}
+    .workspace-assembly-core{transform-origin:60px 60px;animation:workspaceCore 2.4s ease-in-out infinite}
+    .workspace-assembly-petal{opacity:.35;transition:opacity .15s ease}
+    .workspace-assembly[data-ready="true"] .workspace-assembly-petal{opacity:1}
+    @keyframes workspaceOrbit{to{transform:rotate(360deg)}}
+    @keyframes workspaceCore{50%{transform:scale(1.12);opacity:.8}}
+    [data-live-motion="false"] .workspace-assembly-orbit,[data-live-motion="false"] .workspace-assembly-core{animation:none}
+    @media(prefers-reduced-motion:reduce){.workspace-assembly-orbit,.workspace-assembly-core{animation:none}.workspace-assembly-petal{transition:none}}
+    .workspace-account-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px}
+    .workspace-account-summary button{text-align:left;min-width:0;white-space:normal;padding:11px;border:1px solid var(--border);border-radius:10px;background:var(--surface-solid);color:var(--text);cursor:pointer;font:inherit}
+    .workspace-account-summary button:hover,.workspace-account-summary button:focus-visible{border-color:var(--accent)}
+    .workspace-account-summary button strong{display:block;font-size:14px;margin-top:5px}
+    .workspace-account-summary button small{display:block;color:var(--muted);font-size:10px}
+    @media(min-width:1024px){
+      .desktop-sidebar{overflow:hidden;gap:8px}
+      .desktop-sidebar>.workspace-sidebar-main{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;scrollbar-color:transparent transparent}
+      .desktop-sidebar>.workspace-sidebar-main:hover,.desktop-sidebar>.workspace-sidebar-main:focus-within{scrollbar-color:var(--border-hi) transparent}
+      .desktop-sidebar .sidebar-foot{flex-shrink:0}
+      .workspace-account-list{padding-left:6px}
+      .side-nav-btn{min-height:36px}
+      .workspace-nav-label{padding-top:8px}
+      .workspace-subnav button{min-height:28px;padding-block:5px}
+      #btnFab{visibility:hidden;pointer-events:none}
+    }
+    @media(max-width:600px){.workspace-assembly{gap:12px;padding:10px}.workspace-assembly svg{width:78px;height:78px;flex-basis:78px}}
   </style>
 </head>
 <body>
   <canvas id="cosmicAmbientBg" aria-hidden="true"></canvas>
   <div class="app-frame">
     <aside class="desktop-sidebar" aria-label="Desktop navigation">
-      <div>
+      <div class="workspace-sidebar-main">
         <div class="sidebar-brand">
           <div class="sidebar-brand-row">
             <div class="sidebar-brand-text" onclick="openSettingsSheet()" role="button" tabindex="0" style="min-width:0;">
@@ -4905,7 +4946,7 @@
           <button class="alert-pill-btn clean" id="btnAlertsPill" aria-label="Open Data Integrity Centre">
             <span id="reconBadgeText">Checking data</span><span class="brand-sub" id="freshnessLabel">Initializing…</span><span id="compactDataStatus" aria-hidden="true">Checking</span>
           </button>
-          <button type="button" class="icon-btn" id="btnWorkspaceNotice" aria-label="Notifications" title="Notifications" onclick="openWorkspaceNotifications()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="workspaceNoticeCount" hidden></span></button>
+          <button type="button" class="icon-btn" id="btnWorkspaceNotice" aria-label="Attention centre" title="Attention centre" onclick="openWorkspaceNotifications()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="workspaceNoticeCount" hidden></span></button>
           <button type="button" class="icon-btn" id="btnWorkspaceFeedback" aria-label="Send feedback" title="Send feedback" onclick="openWorkspaceFeedback()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/></svg></button>
           <button class="icon-btn" id="btnSearch" aria-label="Search FINORA">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -5719,7 +5760,7 @@
       const frame = document.querySelector('.app-frame');
       const btn = document.getElementById('btnCollapseSidebar');
       if (frame) frame.classList.toggle('sidebar-collapsed', Boolean(state.sidebarCollapsed));
-      if (btn) btn.textContent = state.sidebarCollapsed ? '»' : '«';
+      if (btn) {btn.textContent = state.sidebarCollapsed ? '»' : '«';btn.setAttribute('aria-expanded',String(!state.sidebarCollapsed));}
     }
 
     function toggleDesktopSidebar() {
@@ -6396,6 +6437,11 @@
       'Security, Growth, Living & Giving stay anchored to your verified cash buffer.'
     ];
 
+    function workspaceAssemblyHtml() {
+      const petals=['#35D6B0','#A78BFA','#60A5FA','#F5B544'].map((c,i)=>'<path class="workspace-assembly-petal" transform="rotate('+(i*90)+' 60 60)" d="M60 60 Q36 36 60 13 Q84 36 60 60Z" fill="'+c+'" fill-opacity=".15" stroke="'+c+'" stroke-width="1.25"/>').join('');
+      const particles=Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return '<circle cx="'+(60+Math.cos(a)*49).toFixed(2)+'" cy="'+(60+Math.sin(a)*49).toFixed(2)+'" r="'+(i%3===0?1.8:0.8)+'" fill="currentColor" opacity=".65"/>';}).join('');
+      return '<div class="workspace-assembly" id="workspaceAssembly" data-ready="false" role="status"><svg viewBox="0 0 120 120" style="color:var(--accent)" aria-hidden="true"><circle cx="60" cy="60" r="49" stroke="currentColor" stroke-opacity=".16" fill="none"/><g class="workspace-assembly-orbit">'+particles+'</g>'+petals+'<g class="workspace-assembly-core"><circle cx="60" cy="60" r="11" fill="currentColor" opacity=".18"/><circle cx="60" cy="60" r="4" fill="currentColor"/></g></svg><div class="workspace-assembly-copy"><strong>Bringing your financial world into focus</strong><p>Security · Growth · Living · Giving</p><p>Connecting to your ledger. Financial values appear after the data response.</p></div></div>';
+    }
     function startAnimatedLoader() {
       stopAnimatedLoader();
       cancelPendingPageTransition();
@@ -6405,7 +6451,7 @@
 
       document.getElementById('mainView').innerHTML = `
         <div class="loader-stage" id="finoraLoaderStage">
-          ${window.FINORA_COMPANION_CTRL ? window.FINORA_COMPANION_CTRL.renderLoadingStoryHtml() : ''}
+          ${workspaceAssemblyHtml()}
           <div class="story-header-strip boot-field" id="bfHeader">
             <div class="story-header-meta-row">
               <div class="story-header-date" id="storyLiveDateLine">${esc(istParts.storyDateLine)}</div>
@@ -6422,9 +6468,9 @@
                   <span>Your Financial Story</span>
                   <span class="boot-sync-pill">
                     <span class="live-pulse-dot"></span>
-                    <span id="loaderStatusMsg">Step 1/3 · Session verified</span>
-                    <span class="badge teal num" id="loaderPctBadge" style="font-size:10px;padding:1px 6px;">1/3</span>
-                    <span class="boot-progress-mini"><span class="boot-progress-mini-fill" id="loaderBarFill" style="width:33%;"></span></span>
+                    <span id="loaderStatusMsg">Connecting to ledger…</span>
+                    <span class="badge teal num" id="loaderPctBadge" style="font-size:10px;padding:1px 6px;">Loading</span>
+                    <span class="boot-progress-mini"><span class="boot-progress-mini-fill" id="loaderBarFill" style="width:0%;"></span></span>
                   </span>
                 </div>
               </div>
@@ -6446,8 +6492,8 @@
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:6px;border-top:1px solid var(--border);margin-top:2px;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;">
-                <span class="badge ok" id="loadStep1">✓ Session</span>
-                <span class="badge teal" id="loadStep2">● Active Month</span>
+                <span class="badge ok" id="loadStep1">● Connecting</span>
+                <span class="badge teal" id="loadStep2">○ Active Month</span>
                 <span class="badge" id="loadStep3" style="opacity:0.65;">○ Full History (Async)</span>
               </div>
               <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:10px;color:var(--muted);">
@@ -6467,9 +6513,7 @@
                   <div class="boot-val-bar sm" style="width:48%;"></div>
                 </div>
               </div>
-              <svg class="kpi-spark-svg" viewBox="0 0 62 30" aria-hidden="true">
-                <path class="boot-svg-draw" d="M 3,24 L 18,19 L 33,21 L 47,12 L 59,7" fill="none" stroke="#35D6B0" stroke-width="2" stroke-linecap="round"/>
-              </svg>
+              <span class="boot-val-bar sm" aria-hidden="true" style="width:35px;"></span>
             </div>
 
             <div class="kpi-spark-card c-violet boot-field" id="bfKpi2" style="cursor:default;">
@@ -6481,9 +6525,7 @@
                   <div class="boot-val-bar sm" style="width:52%;"></div>
                 </div>
               </div>
-              <svg class="kpi-spark-svg" viewBox="0 0 62 30" aria-hidden="true">
-                <path class="boot-svg-draw" d="M 3,15 L 18,19 L 33,13 L 47,20 L 59,16" fill="none" stroke="#C084FC" stroke-width="2" stroke-linecap="round"/>
-              </svg>
+              <span class="boot-val-bar sm" aria-hidden="true" style="width:35px;"></span>
             </div>
 
             <div class="kpi-spark-card c-green boot-field" id="bfKpi3" style="cursor:default;">
@@ -6495,9 +6537,7 @@
                   <div class="boot-val-bar sm" style="width:45%;"></div>
                 </div>
               </div>
-              <svg class="kpi-spark-svg" viewBox="0 0 62 30" aria-hidden="true">
-                <path class="boot-svg-draw" d="M 3,25 L 18,22 L 33,16 L 47,13 L 59,8" fill="none" stroke="#4ADE80" stroke-width="2" stroke-linecap="round"/>
-              </svg>
+              <span class="boot-val-bar sm" aria-hidden="true" style="width:35px;"></span>
             </div>
 
             <div class="kpi-spark-card c-gold boot-field" id="bfKpi4" style="cursor:default;">
@@ -6509,9 +6549,7 @@
                   <div class="boot-val-bar sm" style="width:46%;"></div>
                 </div>
               </div>
-              <svg class="kpi-spark-svg" viewBox="0 0 62 30" aria-hidden="true">
-                <path class="boot-svg-draw" d="M 3,21 L 18,17 L 33,18 L 47,12 L 59,10" fill="none" stroke="#FBBF24" stroke-width="2" stroke-linecap="round"/>
-              </svg>
+              <span class="boot-val-bar sm" aria-hidden="true" style="width:35px;"></span>
             </div>
           </div>
 
@@ -6661,9 +6699,9 @@
                 <div style="display:flex;flex-direction:column;gap:4px;"><span class="c-muted" style="font-size:10px;">Highest Day</span><div class="boot-val-bar md" style="width:68%;"></div></div>
               </div>
               <div class="mini-7d-bars" aria-hidden="true">
-                ${[28, 62, 40, 84, 48, 72, 36].map((h, i) => `
+                ${[28, 28, 28, 28, 28, 28, 28].map((h, i) => `
                   <div class="mini-7d-col">
-                    <div class="mini-7d-bar boot-mini-bar" style="--bar-i:${i};height:${h}%;background:${i === 3 ? '#FB7185' : '#35D6B0'};opacity:0.75;"></div>
+                    <div class="mini-7d-bar boot-mini-bar" style="--bar-i:${i};height:${h}%;background:var(--muted);opacity:0.25;"></div>
                     <span class="mini-7d-lbl">D${i + 1}</span>
                   </div>
                 `).join('')}
@@ -6696,27 +6734,6 @@
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.startLoadingSequence();
       startLiveStoryClock();
 
-      const progressMilestones = [
-        { pct: 33, badge: '1/3', msg: 'Step 1/3 · Verifying sheet snapshot', step2: 'active' },
-        { pct: 66, badge: '2/3', msg: 'Step 2/3 · Computing active month Overview', step2: 'done' },
-        { pct: 90, badge: '2/3', msg: 'Step 2/3 · Finalizing charts & Safe Daily', step2: 'done' }
-      ];
-      let stepIdx = 0;
-      state.loaderTimer = setInterval(() => {
-        if (stepIdx < progressMilestones.length - 1) stepIdx++;
-        const m = progressMilestones[stepIdx] || progressMilestones[progressMilestones.length - 1];
-        const el = document.getElementById('loaderStatusMsg');
-        if (el) el.textContent = m.msg;
-        const bar = document.getElementById('loaderBarFill');
-        if (bar) bar.style.width = m.pct + '%';
-        const pctEl = document.getElementById('loaderPctBadge');
-        if (pctEl) pctEl.textContent = m.badge;
-        const st2 = document.getElementById('loadStep2');
-        if (st2 && m.step2 === 'done') {
-          st2.className = 'badge ok';
-          st2.textContent = '✓ Active Month';
-        }
-      }, 320);
       state.loaderSlowTimer = setTimeout(() => {
         const sr = document.getElementById('loaderSlowRetry');
         if (sr) sr.style.display = 'inline-flex';
@@ -6734,7 +6751,7 @@
       const health=String(healthText||'Checking data');
       const freshness=String(freshnessText||'');
       const failed=/History incomplete/i.test(freshness);
-      const syncing=/Syncing|Initializing/i.test(freshness);
+      const syncing=/Syncing|Initializing|Refreshing/i.test(freshness);
       const fix=health.match(/^(\d+) to Fix$/i);
       const map=health.match(/^(\d+) Unmapped$/i);
       const issue=fix?fix[1]+' fix':map?map[1]+' map':health==='Data OK'?'':health==='Checking data'?'':'Review';
@@ -6750,7 +6767,9 @@
       const fresh=document.getElementById('freshnessLabel');
       const compact=document.getElementById('compactDataStatus');
       if(!pill||!health||!fresh||!compact) return;
-      const status=getCompactDataStatus(health.textContent,fresh.textContent);
+      const status=getCompactDataStatus(health.textContent,state.workspaceSyncFailed?'History incomplete':fresh.textContent);
+      if(status.tone==='ok'&&workspacePendingVerifierCount(state.bootstrap)>0){status.text='Review';status.tone='warn';}
+      else if(status.tone==='ok'&&state.bootstrap&&!state.bootstrap.isPartialHistory&&state.bootstrap.dataIntegrity?.isReconciled===false){status.text='Balance check';status.tone='warn';}
       compact.textContent=status.text;
       pill.setAttribute('data-status-tone',status.tone);
       const detail=[health.textContent,fresh.textContent,fresh.title].filter(Boolean).join(' · ');
@@ -6827,7 +6846,8 @@
           }
           if (prevViewMode) state.viewMode = prevViewMode;
           syncBootstrapChromeMetadata(full, res.meta);
-          // Re-render only if user moved off Overview, or requested period/mode wasn't in fast slice
+          renderWorkspaceAccountShortcuts();refreshWorkspaceOverviewExtras();
+          // Re-render other views only when not interacting; Overview extras update in place.
           const interacting=state.tab==='ledger'&&document.activeElement&&document.activeElement.id==='ledgerSearchInput';
           const overlayOpen=['sheetBackdrop','cmdPaletteBackdrop','fsChartModal'].some(id=>document.getElementById(id)?.classList.contains('open'));
           if (overlayOpen || interacting) state.discoveryHydrationPending=true;
@@ -6857,7 +6877,8 @@
       const useFast = !forceFull && typeof google.script.run.PFIS_MOBILE_GET_OVERVIEW_FAST === 'function';
       state.historyHydrated = false;
       state.historySyncing = false;
-      startAnimatedLoader();
+      if(!state.bootstrap)startAnimatedLoader();
+      else {const fresh=document.getElementById('freshnessLabel');if(fresh){fresh.textContent='Refreshing…';fresh.title='Previous snapshot remains visible until the new response arrives';}syncCompactDataStatus();}
 
       const runner = google.script.run
         .withSuccessHandler(res => {
@@ -6873,11 +6894,12 @@
           if (window.FINORA_BOOT_CONSTRUCTOR) window.FINORA_BOOT_CONSTRUCTOR.finishAllImmediately();
           const stageWrap = document.getElementById('finoraLoaderStage');
           const statusEl = document.getElementById('loaderStatusMsg');
-          if (statusEl) statusEl.textContent = res.meta && res.meta.cacheHit ? 'Loaded from warm cache' : 'Overview ready';
+          if (statusEl) statusEl.textContent = res.meta && res.meta.cacheHit ? 'Snapshot received from cache' : 'Snapshot received';
+          const assembly=document.getElementById('workspaceAssembly');if(assembly)assembly.setAttribute('data-ready','true');
           const bar = document.getElementById('loaderBarFill');
           if (bar) bar.style.width = '100%';
           const pctEl = document.getElementById('loaderPctBadge');
-          if (pctEl) pctEl.textContent = '100%';
+          if (pctEl) pctEl.textContent = 'Received';
           const finishBoot = () => {
             if (seq !== state.bootSeq) return;
             stopAnimatedLoader();
@@ -7200,7 +7222,7 @@
       const hide = !b || state.masked || Boolean(b.privacy && b.privacy.hideIncome);
       if (hide) {
         shell.hidden = true;
-        list.textContent = '';
+        list.textContent = '';if(list.dataset)list.dataset.signature='';
         return;
       }
       const groups = getNormalizedAccountGroups();
@@ -7220,17 +7242,18 @@
       if (list.dataset.signature !== signature || !list.childElementCount) {
         list.textContent = '';
         grouped.forEach((accounts, group) => {
-          const title = document.createElement('div');
-          title.className = 'workspace-account-group';
-          title.textContent = group;
-          list.appendChild(title);
+          const section = document.createElement('details');
+          section.className='workspace-account-group-details';
+          const title = document.createElement('summary');
+          title.textContent = group+' ('+accounts.length+')';
+          section.appendChild(title);list.appendChild(section);
           accounts.forEach(account => {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'workspace-account-btn';
             button.textContent = account.label;
             button.addEventListener('click', () => openAccountDetailSheet(account.code));
-            list.appendChild(button);
+            section.appendChild(button);
           });
         });
         list.dataset.signature = signature;
@@ -7274,19 +7297,44 @@
 
     // Workspace notification model: read-only, session-level acknowledgements.
     // No private labels, amounts, account IDs or source messages in notice identifiers.
-    function workspaceNoticeModel(b, freshness, currentScope, today) {
+    function workspacePendingVerifierCount(b) {
+      const q=b&&b.aiQueue;
+      if(!q)return 0;
+      if(Array.isArray(q.items))return q.items.filter(x=>x&&x.isPending).length;
+      const count=Number(q.pendingCount);return Number.isFinite(count)&&count>0?Math.floor(count):0;
+    }
+    function workspaceReminderDays() {
+      if([0,1,3,7].includes(state.workspaceReminderDays))return state.workspaceReminderDays;
+      try {const val=localStorage.getItem('finora_workspace_reminder_days');if(val!==null&&[0,1,3,7].includes(Number(val)))return Number(val);}catch(e){}
+      return 3;
+    }
+    function setWorkspaceReminderDays(value) {
+      if(![0,1,3,7].includes(Number(value)))return;
+      state.workspaceReminderDays=Number(value);
+      try{localStorage.setItem('finora_workspace_reminder_days',String(value));}catch(e){}
+      syncWorkspaceNotificationBadge();refreshWorkspaceOverviewExtras();openWorkspaceNotifications();
+    }
+    function workspaceNoticeModel(b, freshness, currentScope, today, reminderDays=3) {
       const out = [];
-      if (/history incomplete|sync error|sync failed/i.test(freshness || '')) out.push({key:'sync-failed',kind:'Action',title:'Data synchronization needs attention',detail:'Loaded history may be incomplete',action:'refresh'});
+      const add=(key,kind,title,detail,action,priority,cta)=>out.push({key,kind,title,detail,action,priority,cta});
+      if (/history incomplete|sync error|sync failed/i.test(freshness || '')) add('sync-failed','Action','Synchronization needs attention','Some records may not be current. Retry the connection.','refresh','action','Retry sync');
       if (!b) return out;
       const dq = b.dataIntegrity || {}, f = b.forecast || {};
       const urgent = Number(dq.urgentActionableCount);
       const total = Number(dq.actionableLooseEndsCount);
-      if (Number.isFinite(urgent) && urgent > 0) out.push({key:'review:'+urgent,kind:'Action',title:'Financial records need attention',detail:urgent+' urgent checks · all accounts',action:'health'});
-      if (Number.isFinite(total) && Number.isFinite(urgent) && total > urgent) out.push({key:'mapping:'+(total-urgent),kind:'System',title:'Account mapping cleanup',detail:(total-urgent)+' additional records · all accounts',action:'health'});
+      const pending=workspacePendingVerifierCount(b);
+      if(pending>0)add('verifier:'+pending,'Action','Verifier confirmation needed',pending+' proposed correction'+(pending===1?'':'s')+' awaiting your decision.','verifier','action','Review corrections');
+      if (Number.isFinite(urgent) && urgent > 0) add('review:'+urgent,'Action','Ledger review needed',urgent+' urgent checks · all accounts','health','action','Review ledger');
+      if (!b.isPartialHistory && dq.isReconciled===false) add('balance-check','System','Balance difference noted','Ledger and balance evidence need comparison. Separate from urgent transaction reviews.','health','info','Check balances');
+      if (Number.isFinite(total) && Number.isFinite(urgent) && total > urgent) add('mapping:'+(total-urgent),'System','Account mapping cleanup',(total-urgent)+' additional records · all accounts','health','info','Inspect');
       if (currentScope && !b.isPartialHistory && !(b.privacy && b.privacy.hideIncome)) {
-        if (f.shortfallRisk) out.push({key:'forecast-risk',kind:'Action',title:'Forecast buffer risk',detail:'Conditional forecast · inspect assumptions in Plan',action:'plan'});
+        if (f.shortfallRisk) add('forecast-risk','Action','Forecast buffer risk','Projected cash may fall below the configured buffer.','plan','action','Check forecast');
         const next = (f.upcomingEvents || []).filter(e=>e.kind==='commitment' && /^\d{4}-\d{2}-\d{2}$/.test(e.date||'') && (!today||e.date>=today)).sort((a,z)=>String(a.date).localeCompare(String(z.date)))[0];
-        if (next) out.push({key:'commitment:'+next.date,kind:'Upcoming',title:'Upcoming configured commitment',detail:next.date+' · forecast schedule, not payment confirmation',action:'plan'});
+        if(next){
+          const days=today?Math.round((Date.parse(next.date+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000):null;
+          const near=reminderDays>0&&days!==null&&days>=0&&days<=reminderDays;
+          add('commitment:'+next.date,'Upcoming','Upcoming commitment',(days===null?next.date:days===0?'Due today':'Due in '+days+' day'+(days===1?'':'s'))+' · schedule only, not payment confirmation','plan',near?'reminder':'info','View plan');
+        }
       }
       return out;
     }
@@ -7295,12 +7343,13 @@
       const b = state.bootstrap;
       const scoped = b && b.periodAnalytics && b.periodAnalytics[state.viewMode] && b.periodAnalytics[state.viewMode][state.period];
       const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);
-      return workspaceNoticeModel(b, state.workspaceSyncFailed?'Sync error':fresh ? fresh.textContent : '', Boolean(!state.filterAccount && !state.masked && scoped && scoped.isPartialMonth && state.period===today.slice(0,7)),today);
+      return workspaceNoticeModel(b, state.workspaceSyncFailed?'Sync error':fresh ? fresh.textContent : '', Boolean(!state.filterAccount && !state.masked && scoped && scoped.isPartialMonth && state.period===today.slice(0,7)),today,workspaceReminderDays());
     }
     function workspaceReadSet() {
       if (!state.workspaceReadNotices) state.workspaceReadNotices = new Set();
       return state.workspaceReadNotices;
     }
+    function workspaceAttentionCount(notices,read) {return notices.filter(n=>n.priority==='action'||(n.priority==='reminder'&&!read.has(n.key))).length;}
     function syncWorkspaceNotificationBadge() {
       const badge = document.getElementById('workspaceNoticeCount');
       const btn = document.getElementById('btnWorkspaceNotice');
@@ -7308,17 +7357,21 @@
       const notices = getWorkspaceNotices(), read = workspaceReadSet();
       const keys = new Set(notices.map(n=>n.key));
       for (const key of read) if (!keys.has(key)) read.delete(key);
-      const n = notices.filter(x=>!read.has(x.key)).length;
+      const n = workspaceAttentionCount(notices,read);
       badge.hidden = !n; badge.textContent = n > 9 ? '9+' : String(n);
-      btn.setAttribute('aria-label','Notifications'+(n?' · '+n+' unread':''));
+      btn.setAttribute('aria-label','Attention centre'+(n?' · '+n+' items need attention':' · No urgent attention'));
+      btn.title=n?n+' attention items':'Attention centre';
     }
     function markWorkspaceNoticesRead() {
-      getWorkspaceNotices().forEach(n=>workspaceReadSet().add(n.key));
-      syncWorkspaceNotificationBadge(); openWorkspaceNotifications();
+      getWorkspaceNotices().filter(n=>n.priority==='reminder').forEach(n=>workspaceReadSet().add(n.key));
+      syncWorkspaceNotificationBadge();refreshWorkspaceOverviewExtras();openWorkspaceNotifications();
     }
     function openWorkspaceNoticeAction(action) {
       closeSheet();
-      if (action==='health') switchTab('integrity',true);
+      if (action==='health'||action==='verifier') {
+        switchTab('integrity',true);
+        if(action==='verifier'){const q=document.getElementById('workspaceVerifierQueue');if(q&&q.scrollIntoView)q.scrollIntoView({block:'start',behavior:'auto'});}
+      }
       else if (action==='plan') switchTab('planning',true);
       else if (action==='refresh') document.getElementById('btnRefresh').click();
     }
@@ -7326,8 +7379,11 @@
     function openWorkspaceNotifications() {
       const notices = getWorkspaceNotices(), read = workspaceReadSet();
       const filter=state.workspaceNoticeFilter||'All';
-      const rows = notices.filter(n=>filter==='All'||n.kind===filter).map(n=>'<div class="workspace-notice"><div><small class="c-muted">'+esc(n.kind)+(read.has(n.key)?' · Read':' · New')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">Open →</button></div>').join('');
-      openSheet('Notifications', '<p class="c-muted">Current loaded evidence · '+esc(state.period||'Not loaded')+' · Read state lasts for this session only. Reading does not resolve financial issues.</p><div class="quick-chip-bar">'+['All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">'+(state.bootstrap?'No matching notifications in this scope.':'Financial data has not loaded yet.')+'</p>')+'<button class="pill" onclick="markWorkspaceNoticesRead()">Mark all read</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
+      const count=workspaceAttentionCount(notices,read);
+      const selected=notices.filter(n=>filter==='All'||n.kind===filter).sort((a,b)=>({action:0,reminder:1,info:2}[a.priority]-({action:0,reminder:1,info:2}[b.priority])));
+      const rows=selected.map(n=>'<div class="workspace-attention-row" data-priority="'+n.priority+'"><div><small class="c-muted">'+(n.priority==='action'?'Action required':n.priority==='reminder'&&!read.has(n.key)?'Reminder':'For your awareness')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">'+esc(n.cta)+' →</button></div>').join('');
+      const status=count?count+' item'+(count===1?'':'s')+' need your attention':!state.bootstrap?'Waiting for financial data':state.bootstrap.isPartialHistory?'Current view ready · history still incomplete':'Nothing urgent right now';
+      openSheet('Your attention','<strong>'+esc(status)+'</strong><p class="c-muted">Only unresolved actions and nearby reminders activate the bell. Acknowledging a reminder does not approve a correction or mark a bill paid.</p><div class="quick-chip-bar">'+['All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">No matching items in the loaded scope.</p>')+'<div class="workspace-config-row"><label for="workspaceReminderDays">Bill reminders</label><select id="workspaceReminderDays" onchange="setWorkspaceReminderDays(this.value)">'+[0,1,3,7].map(n=>'<option value="'+n+'" '+(n===workspaceReminderDays()?'selected':'')+'>'+(n===0?'Off':n+' day'+(n===1?'':'s')+' before')+'</option>').join('')+'</select></div><p class="c-muted">Reminder preference is browser-local; acknowledgements last for this session.</p><button class="pill" onclick="markWorkspaceNoticesRead()">Acknowledge reminders</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
     }
     function openWorkspaceFeedback() {
       openSheet('Send feedback','<p>Report a reproducible issue or suggest a feature in the FINORA repository.</p><p class="c-muted">GitHub issues are public. Remove account names, balances, transaction IDs, source messages, workbook URLs and credentials. FINORA does not attach or transmit any ledger information.</p><a class="pill active" target="_blank" rel="noopener noreferrer" href="https://github.com/asish312/FINORA-Living-World/issues/new">Open feedback form ↗</a>');
@@ -7362,13 +7418,18 @@
       try{localStorage.removeItem('finora_workspace_widgets_v1');}catch(e){}
       if(state.tab==='home')renderActiveTab();openWorkspaceCustomize();
     }
+    function refreshWorkspaceOverviewExtras() {
+      const el=document.getElementById('workspaceOverviewExtras');if(!el||!state.bootstrap||!['home','flow'].includes(state.tab))return;
+      if(document.activeElement&&el.contains&&el.contains(document.activeElement))return;
+      const a=getActiveAnalytics();if(a)el.innerHTML=renderWorkspaceOverviewExtras(a);
+    }
     function renderWorkspaceOverviewExtras(a) {
       const prefs=workspaceWidgetPrefs(), b=state.bootstrap||{}, sb=a.salaryBurn||{};
-      const eligible=!state.filterAccount&&a.isPartialMonth&&!b.isPartialHistory&&!b.privacy?.hideIncome;
-      const notices=getWorkspaceNotices().filter(n=>n.kind==='Action');
+      const eligible=!state.filterAccount&&a.isPartialMonth&&!b.isPartialHistory&&!b.privacy?.hideIncome&&Number.isFinite(sb.remainingSafePool);
+      const notices=getWorkspaceNotices().filter(n=>n.priority==='action'||(n.priority==='reminder'&&!workspaceReadSet().has(n.key)));
       const cards=[];
       if(prefs.capacity) cards.push('<div class="card"><h3>Available to live</h3><div class="hero-val num">'+esc(eligible?fmtAmt(sb.remainingSafePool):'Unavailable')+'</div><p class="c-muted">Estimated remaining safe pool · not a spending guarantee.</p><button class="pill" onclick="openWhyNumberSheet(\'safeToSpend\')">Calculation</button></div>');
-      if(prefs.attention) cards.push('<div class="card" data-workspace-tone="'+(notices.length?'attention':'quiet')+'"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
+      if(prefs.attention&&notices.length) cards.push('<div class="card" data-workspace-tone="'+(notices.length?'attention':'quiet')+'"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
       return cards.length?'<div class="workspace-extra-grid">'+cards.join('')+'</div>':'';
     }
 
@@ -11228,8 +11289,8 @@
           ${buildVisualOverviewHeroHtml(a, fc, dq, hideInc)}
 
           ${buildOverviewDailyPulsePreviewHtml(a)}
-          ${renderWorkspaceOverviewExtras(a)}
-          <div class="workspace-overview-tools"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button><button class="pill" type="button" onclick="openWorkspaceWatchlist()">Watchlist</button><button class="pill" type="button" onclick="openWorkspaceCustomize()">Customize overview</button></div>
+          <div id="workspaceOverviewExtras">${renderWorkspaceOverviewExtras(a)}</div>
+          <div class="workspace-overview-tools"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button><button class="pill" type="button" onclick="openWorkspaceWatchlist()">Watchlist</button><button class="pill" type="button" onclick="openWorkspaceCustomize()">Customize overview</button><button class="pill" type="button" onclick="openWorkspaceQuickStart()">Start here</button></div>
           <details class="workspace-overview-story" id="workspaceOverviewStory"><summary>Explore the full financial story</summary><div>
           ${ch1AnchorHtml}
           ${workspaceWidgetPrefs().ai ? aiBriefCardHtml : ''}
@@ -15188,17 +15249,15 @@
 
           ${transferAlertsHtml}
 
-          <div class="grid-cards">
-            ${netWorthHeroHtml}
-            ${freedomCardHtml}
-          </div>
-
           ${groupFilterBar}
+          <div class="workspace-account-summary">${(grp==='banks'?ai.bankAccounts:grp==='cards'?ai.creditCards:grp==='wallets'?ai.wallets:ai.all).map(x=>'<button type="button" onclick="openAccountDetailSheet(\''+escJsAttr(x.accountCode)+'\')"><small>'+esc(x.group||'Account')+'</small><span>'+esc(maskText(x.label||x.accountCode))+'</span><strong>'+esc(fmtAmt(x.currentBalance))+'</strong></button>').join('')}</div>
 
           <div class="grid-cards">
             ${bankCardsHtml}
             ${ccCardsHtml}
             ${walletCardsHtml}
+            ${netWorthHeroHtml}
+            ${freedomCardHtml}
             ${renderCollapsibleCard('acc_holdings', 'Investment Holdings & SIP / NPS Valuation', '<span class="badge teal num">' + fmtAmt(hSum.totalMarketValue || hSum.totalContributed || 0) + '</span>', holdingsBody, 'span-2', true)}
             ${renderCollapsibleCard('acc_household', 'D. Household Pulse — Top People & Payees (90d)', '<span class="badge inv">' + hp.people.length + ' counterparties</span>' + chartGuideBtn('householdPulse') + exBtn('householdPulse', 'Household Pulse') + fsBtn('householdPulse', 'Household Pulse'), householdBody, 'span-2', true)}
             ${renderCollapsibleCard('acc_commitments', 'Recurring Commitments & EMIs', '<span class="badge warn num">' + fmtAmt(confirmedCommitments) + '/mo</span>', commitmentsBody, '', true)}
@@ -19372,9 +19431,7 @@
       const urgentCount = dq.urgentActionableCount !== undefined ? Number(dq.urgentActionableCount) : actionableCount;
       const unmappedCount = Math.max(0, actionableCount - urgentCount);
       const isCleanTrust = urgentCount === 0 && Math.abs(reconGap) < 1;
-      const trustGrade = isCleanTrust
-        ? (unmappedCount > 0 ? (unmappedCount + ' Account Map Cleanup') : 'All Clear')
-        : (urgentCount + ' Urgent to Fix');
+      const trustGrade = urgentCount>0 ? urgentCount+' Urgent to Fix' : workspacePendingVerifierCount(state.bootstrap)>0 ? 'Verifier confirmation pending' : !isCleanTrust ? 'Balance check noted' : unmappedCount>0 ? unmappedCount+' Account Map Cleanup' : 'Ledger checks clear';
       const trustCls = isCleanTrust ? (unmappedCount > 0 ? 'sky' : 'ok') : ((dq.criticalCount || 0) > 0 ? 'err' : 'warn');
       const cardDues = dq.legitimateCardDues !== undefined ? dq.legitimateCardDues : ((a && a.wealth) ? a.wealth.creditCardLiabilities : 0);
 
@@ -19516,7 +19573,7 @@
         latestRun || aiQueueItems.length > 0 || gemStats.verifiedEmailCount || gemStats.smsCheckedCount || gemStats.pendingEmailCount
       );
       const geminiSchedulerHtml = hasGeminiSection ? `
-        <div class="card" style="display:flex;flex-direction:column;gap:10px;border-color:rgba(155,131,255,0.28);">
+        <div class="card" id="workspaceVerifierQueue" style="display:flex;flex-direction:column;gap:10px;border-color:rgba(155,131,255,0.28);">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
             <div>
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -21512,6 +21569,9 @@
       if (input) { input.value = question; input.focus(); }
     }
 
+    function openWorkspaceQuickStart(){
+      openSheet('Start here','<p>Start with three steps. No required tutorial.</p><div class="workspace-config-row"><span><strong>1 · Verify your records</strong><br>Check freshness and corrections.</span><button class="pill" onclick="closeSheet();switchTab(\'integrity\',true)">Data Health</button></div><div class="workspace-config-row"><span><strong>2 · Understand your money</strong><br>Explore verified flow and everyday spending.</span><button class="pill" onclick="closeSheet();switchTab(\'home\',true)">Overview</button></div><div class="workspace-config-row"><span><strong>3 · Prepare for what comes next</strong><br>See commitments and conditional forecasts.</span><button class="pill" onclick="closeSheet();switchTab(\'planning\',true)">Plan</button></div><p class="c-muted">FINORA Assistant is optional. Calculations work without AI, and forecasts are not guarantees.</p>');
+    }
     function renderGuideTab() {
       const a = getActiveAnalytics() || {};
       const k = a.kpis || {};
@@ -21600,9 +21660,9 @@
       if (parseFailCount > 0 || unmappedCount > 0 || dq.isReconciled === false) {
         actionTiles.push({
           prio: 2, col: '#F5B544', cls: 'st-warn', icon: '🛡', badge: 'Data Health', badgeCls: 'warn',
-          stat: (parseFailCount + unmappedCount) + ' alert' + ((parseFailCount + unmappedCount) === 1 ? '' : 's'),
-          title: 'Clean up ledger hygiene',
-          desc: (parseFailCount ? (parseFailCount + ' parse alerts') : '') + (parseFailCount && unmappedCount ? ' · ' : '') + (unmappedCount ? (unmappedCount + ' unmapped account') : ''),
+          stat: parseFailCount+unmappedCount>0?(parseFailCount + unmappedCount) + ' alert' + ((parseFailCount + unmappedCount) === 1 ? '' : 's'):'Balance check',
+          title: parseFailCount+unmappedCount>0?'Review ledger exceptions':'Compare ledger and live balances',
+          desc: parseFailCount+unmappedCount>0?(parseFailCount ? (parseFailCount + ' parse alerts') : '') + (parseFailCount && unmappedCount ? ' · ' : '') + (unmappedCount ? (unmappedCount + ' unmapped account') : ''):'A reconciliation difference is noted; not an urgent transaction count.',
           cta: 'Clean Up →',
           action: "navigateFromGuide('Verify & Trust', 'integrity', '', { destLabel: 'Data Health' })"
         });
@@ -21635,7 +21695,7 @@
           prio: 5, col: '#35D6B0', cls: '', icon: '✓', badge: 'All Clear', badgeCls: 'ok',
           stat: '0 pending',
           title: 'Transaction queue is clean',
-          desc: 'All ' + totalTxns + ' synced rows are verified and ready.',
+          desc: 'No pending transaction reviews in the loaded records. Check verifier confirmations separately.',
           cta: 'Browse Moments →',
           action: "navigateFromGuide('Track Daily Activity', 'ledger', '', { ledgerQuickChip: 'all', destLabel: 'Transactions' })"
         });
