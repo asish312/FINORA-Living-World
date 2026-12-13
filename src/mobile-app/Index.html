@@ -4733,7 +4733,11 @@
     .workspace-table button{font:inherit;color:var(--text);background:none;border:0;cursor:pointer;text-align:left}
     .workspace-table button:hover{text-decoration:underline}
     .workspace-table button:focus-visible{outline:2px solid var(--accent)}
-    .workspace-list-choice{display:none}
+    .workspace-list-choice,.workspace-table-desktop{display:none}
+    @media(min-width:1024px){.workspace-table-desktop{display:block}.workspace-table-desktop + .workspace-mobile-list{display:none}}
+    .workspace-table td:nth-child(2){white-space:normal;min-width:100px}
+    .workspace-table td:nth-child(3){white-space:normal}
+    .workspace-account-section summary{cursor:pointer;font-weight:600;padding:4px 0}
     @media(min-width:1024px){.workspace-list-choice{display:inline-flex}}
     @media(max-width:767px){.topbar:not(.finora-more-open) #btnWorkspaceFeedback{display:none}}
     .story-layout[hidden]{display:none!important}
@@ -7313,6 +7317,73 @@
       if(prefs.capacity) cards.push('<div class="card"><h3>Available to live</h3><div class="hero-val num">'+esc(eligible?fmtAmt(sb.remainingSafePool):'Unavailable')+'</div><p class="c-muted">Estimated remaining safe pool · not a spending guarantee.</p><button class="pill" onclick="openWhyNumberSheet(\'safeToSpend\')">Calculation</button></div>');
       if(prefs.attention) cards.push('<div class="card"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
       return cards.length?'<div class="workspace-extra-grid">'+cards.join('')+'</div>':'';
+    }
+
+    // Workspace transaction presentation and safe, non-sensitive browser-local saved filters.
+    function workspaceSavedViews() {
+      let rows=state.workspaceSavedViews;
+      if(!rows){try{rows=JSON.parse(localStorage.getItem('finora_workspace_views_v1')||'[]');}catch(e){rows=[];}}
+      const chips=['all','expense','income','investment','transfer','review','unmapped','archived'];
+      const scopes=['month','all','latest10'];
+      return (Array.isArray(rows)?rows:[]).filter(x=>x&&chips.includes(x.chip)&&scopes.includes(x.scope)).slice(0,5).map(x=>({chip:x.chip,scope:x.scope}));
+    }
+    function writeWorkspaceSavedViews(rows) {
+      state.workspaceSavedViews=rows;
+      try{localStorage.setItem('finora_workspace_views_v1',JSON.stringify(rows));}catch(e){}
+    }
+    function openWorkspaceViews() {
+      const rows=workspaceSavedViews();
+      const labels={all:'All transactions',expense:'Expenses',income:'Income',investment:'Investments',transfer:'Transfers & bills',review:'Needs review',unmapped:'Unmapped',archived:'Archived'};
+      const scope={month:'Selected period',all:'All loaded records',latest10:'Latest 10'};
+      const list=rows.map((v,i)=>'<div class="workspace-config-row"><span>'+labels[v.chip]+' · '+scope[v.scope]+'</span><button class="pill" onclick="applyWorkspaceSavedView('+i+')">Open</button><button class="pill" onclick="removeWorkspaceSavedView('+i+')">Remove</button></div>').join('');
+      openSheet('Saved views','<p class="c-muted">Save only the current transaction type shortcut and history scope. Account, date, merchant, category, search terms and amounts are not stored. Views use the current global account and reporting period.</p>'+(list||'<p>No saved views yet.</p>')+'<button class="pill active" onclick="saveWorkspaceView()">Save current view</button>');
+    }
+    function saveWorkspaceView() {
+      const rows=workspaceSavedViews(), chip=state.ledgerQuickChip||'all', scope=state.ledgerScope||'month';
+      if(!['all','expense','income','investment','transfer','review','unmapped','archived'].includes(chip)){showToast('warn','Choose a supported view','Save All, Expenses, Income, Investments, Transfers, Review, Unmapped or Archived.');return;}
+      if(!['month','all','latest10'].includes(scope))return;
+      writeWorkspaceSavedViews([{chip,scope},...rows.filter(x=>x.chip!==chip||x.scope!==scope)].slice(0,5));openWorkspaceViews();
+    }
+    function removeWorkspaceSavedView(i) {writeWorkspaceSavedViews(workspaceSavedViews().filter((x,j)=>j!==i));openWorkspaceViews();}
+    function applyWorkspaceSavedView(i) {
+      const view=workspaceSavedViews()[i];if(!view)return;
+      closeSheet();resetDiscoveryLedger();state.ledgerQuickChip=view.chip;state.ledgerScope=view.scope;switchTab('ledger',true);
+    }
+    function setWorkspaceLedgerMode(mode) {state.workspaceLedgerMode=mode==='list'?'list':'table';updateLedgerListDom();}
+    function setWorkspaceLedgerSort(sort) {state.workspaceLedgerSort=['newest','merchant','amount'].includes(sort)?sort:'newest';state.ledgerPage=1;updateLedgerListDom();}
+    function workspaceSortLedger(rows,sort,masked) {
+      if(sort==='merchant')return rows.slice().sort((a,b)=>String(a.merchant||'').localeCompare(String(b.merchant||'')));
+      if(sort==='amount'&&!masked)return rows.slice().sort((a,b)=>Math.abs(Number(b.signedAmount)||0)-Math.abs(Number(a.signedAmount)||0));
+      return rows;
+    }
+    function renderWorkspaceLedgerTable(rows) {
+      if(!rows.length)return '';
+      const html=rows.map(t=>{
+        const cls=t.txnType==='income'||t.txnType==='refund'?'c-income':t.txnType==='investment'?'c-invest':t.txnType==='transfer'||t.txnType==='card_payment'?'c-transfer':'c-expense';
+        const id=escJsAttr(t.transactionId);
+        const status=isDuplicateOrRejectedTxn(t)?'Archived':isPendingReviewTxn(t)?'Needs review':t.isUnmappedAccount?'Unmapped':(t.reviewStatus||'Recorded');
+        return '<tr><td>'+esc(t.date||'')+'</td><td><button type="button" onclick="openTxnDetailSheet(\''+id+'\')">'+esc(t.merchant||'Unknown')+'</button></td><td>'+esc(t.category||'')+'</td><td>'+esc(t.accountLabel||'')+'</td><td>'+esc(status)+'</td><td class="workspace-amount"><button type="button" class="'+cls+'" onclick="openTxnWhySheet(\''+id+'\',event)">'+esc(fmtAmt(t.signedAmount,t.currency))+'</button></td></tr>';
+      }).join('');
+      return '<div class="workspace-table-desktop workspace-table-wrap"><table class="workspace-table" aria-label="Transactions in current scope"><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th>Account</th><th>Status</th><th class="workspace-amount">Amount</th></tr></thead><tbody>'+html+'</tbody></table></div>';
+    }
+
+    function openWorkspaceWatchlist() {
+      const b=state.bootstrap||{},a=getActiveAnalytics();
+      const cats=(b.metadata?.categories||[]).filter(c=>typeof c==='string');
+      const chosen=(state.workspaceWatchlist||[]).filter(c=>cats.includes(c));
+      const rows=discoveryRows(b,state.period,state.viewMode,state.filterAccount);
+      const html=chosen.map(c=>{
+        const matches=rows.filter(t=>String(t.category||'')===c&&isClientOperatingConsumption(t)&&Number(t.signedAmount)<0);
+        const total=matches.reduce((sum,t)=>sum+Math.abs(Number(t.signedAmount)||0),0);
+        return '<div class="workspace-config-row"><span>'+esc(c)+'<small class="c-muted" style="display:block">'+matches.length+' recorded charges</small></span><strong>'+esc(fmtAmt(total))+'</strong><button class="pill" onclick="removeWorkspaceWatch(\''+escJsAttr(c)+'\')">Remove</button></div>';
+      }).join('');
+      openSheet('Category watchlist','<p class="c-muted">Selected period and account · gross recorded consumption, before refunds. Session-only watchlist; no budget limits or automated notifications.'+(b.isPartialHistory?' History incomplete.':'')+'</p>'+(a?html:'<p>Scope unavailable.</p>')+'<label class="field-label" for="workspaceWatchCategory">Choose category</label><select id="workspaceWatchCategory">'+cats.filter(c=>!chosen.includes(c)).map(c=>'<option value="'+escAttr(c)+'">'+esc(c)+'</option>').join('')+'</select><button class="pill" onclick="addWorkspaceWatch()">Watch category</button>');
+    }
+    function addWorkspaceWatch(){const el=document.getElementById('workspaceWatchCategory');if(!el||!el.value)return;state.workspaceWatchlist=[...new Set([...(state.workspaceWatchlist||[]),el.value])].slice(0,8);openWorkspaceWatchlist();}
+    function removeWorkspaceWatch(c){state.workspaceWatchlist=(state.workspaceWatchlist||[]).filter(x=>x!==c);openWorkspaceWatchlist();}
+    function reuseWorkspaceEntrySetup(){
+      const t=state.workspaceLastEntrySetup;if(!t||state.masked||state.bootstrap?.privacy?.hideIncome)return;
+      [['cType',t.txnType],['cCategory',t.category],['cAccount',t.accountCode]].forEach(([id,value])=>{const el=document.getElementById(id);if(el&&Array.from(el.options||[]).some(o=>o.value===value))el.value=value;});
     }
 
     function getAccountLabelForCode(code) {
@@ -11048,7 +11119,7 @@
           ${buildVisualOverviewHeroHtml(a, fc, dq, hideInc)}
 
           ${buildOverviewDailyPulsePreviewHtml(a)}
-          <div class="finora-brief-actions"><button class="pill" type="button" onclick="openWorkspaceCustomize()">Customize</button></div>
+          <div class="finora-brief-actions"><button class="pill" type="button" onclick="openWorkspaceCustomize()">Customize</button><button class="pill" type="button" onclick="openWorkspaceWatchlist()">Category watchlist</button></div>
           ${renderWorkspaceOverviewExtras(a)}
           <div class="finora-brief-actions"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button></div>
           ${ch1AnchorHtml}
@@ -11063,9 +11134,11 @@
             </div>
           </div>
 
-          <div ${workspaceWidgetPrefs().story ? '' : 'hidden'}>${ch04Html}</div>
-          <div ${workspaceWidgetPrefs().radar ? '' : 'hidden'}>${radarHtml}</div>
-          <div ${workspaceWidgetPrefs().story ? '' : 'hidden'}>${ch05Html}</div>
+          ${workspaceWidgetPrefs().story ? ch04Html : ''}
+
+          ${workspaceWidgetPrefs().radar ? radarHtml : ''}
+
+          ${workspaceWidgetPrefs().story ? ch05Html : ''}
         </div>
       `;
 
@@ -11623,7 +11696,7 @@
       const hideInc = state.bootstrap.privacy && state.bootstrap.privacy.hideIncome;
 
       if (state.tab === 'home' || state.tab === 'flow') {
-        if ((targetKey === 'all' || targetKey === 'home_radar') && !isCardCollapsed('home_radar', true)) {
+        if ((targetKey === 'all' || targetKey === 'home_radar') && workspaceWidgetPrefs().radar && !isCardCollapsed('home_radar', true)) {
           const fcH = (state.bootstrap && state.bootstrap.forecast) || {};
           const dqH = (state.bootstrap && state.bootstrap.dataIntegrity) || {};
           initIntelligenceRadarChart(buildIntelligenceRadarModel(a, fcH, dqH));
@@ -13306,7 +13379,7 @@
     }
 
     function updateLedgerListDom() {
-      const filtered = getFilteredLedgerTxns();
+      const filtered = workspaceSortLedger(getFilteredLedgerTxns(),state.workspaceLedgerSort,state.masked||Boolean(state.bootstrap?.privacy?.hideIncome));
       state.ledgerVirtualItems = filtered;
       const countEl = document.getElementById('ledgerCountInfo');
       const listEl = document.getElementById('ledgerListContainer');
@@ -13356,7 +13429,7 @@
       const visibleSlice = pageSz >= 9999 ? filtered : filtered.slice(startIdx, startIdx + pageSz);
 
       if (countEl) {
-        countEl.innerHTML = '<div class="ledger-sums-bar"><span>Showing <strong>' + (filtered.length ? (startIdx + 1) : 0) + '–' + (startIdx + visibleSlice.length) + '</strong> of <strong>' + filtered.length + '</strong> (newest first)</span><span style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">' +
+        countEl.innerHTML = '<div class="ledger-sums-bar"><span>Showing <strong>' + (filtered.length ? (startIdx + 1) : 0) + '–' + (startIdx + visibleSlice.length) + '</strong> of <strong>' + filtered.length + '</strong> (' + (state.workspaceLedgerSort==='merchant'?'merchant order':state.workspaceLedgerSort==='amount'&&!state.masked&&!state.bootstrap?.privacy?.hideIncome?'largest amount first':'newest first') + ')</span><span style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">' +
           (vInc > 0 ? '<span class="num c-income">Income: ' + fmtAmt(vInc) + '</span>' : '') +
           '<span class="num c-expense">Spend: ' + fmtAmt(vSpend) + '</span>' +
           (vDebt > 0 ? '<span class="num c-amber">EMIs: ' + fmtAmt(vDebt) + '</span>' : '') +
@@ -13371,7 +13444,9 @@
           '</select></label>' +
           '</span></div>';
       }
-      listEl.innerHTML = visibleSlice.map(t => renderTxnRow(t)).join('') || '<div class="c-muted" style="padding:10px 0;">No transactions match this filter.</div>';
+      const rowHtml = visibleSlice.map(t => renderTxnRow(t)).join('') || '<div class="c-muted" style="padding:10px 0;">No transactions match this filter.</div>';
+      const tableHtml = !state.bulkMode && state.workspaceLedgerMode!=='list' && visibleSlice.length<=100 ? renderWorkspaceLedgerTable(visibleSlice) : '';
+      listEl.innerHTML = tableHtml ? tableHtml+'<div class="workspace-mobile-list list">'+rowHtml+'</div>' : rowHtml;
       if (moreWrap) {
         if (filtered.length > visibleSlice.length || totalPages > 1) {
           moreWrap.innerHTML =
@@ -13490,6 +13565,11 @@
               <button class="pill ${state.ledgerFiltersOpen ? 'active' : ''}" onclick="toggleLedgerFilters()">Filters</button>
             </div>
             <div class="quick-chip-bar" style="margin-top:8px;">${chipHtml}</div>
+            <div class="quick-chip-bar" style="margin-top:6px;">
+              <button class="pill" onclick="openWorkspaceViews()">Saved views</button>
+              <button class="pill workspace-list-choice" onclick="setWorkspaceLedgerMode(state.workspaceLedgerMode==='list'?'table':'list');this.textContent=state.workspaceLedgerMode==='list'?'Table view':'List view'">${state.workspaceLedgerMode==='list'?'Table view':'List view'}</button>
+              <label class="workspace-list-choice" style="align-items:center;gap:4px">Sort <select aria-label="Sort transactions" onchange="setWorkspaceLedgerSort(this.value)"><option value="newest">Newest</option><option value="merchant" ${state.workspaceLedgerSort==='merchant'?'selected':''}>Merchant</option><option value="amount" ${state.workspaceLedgerSort==='amount'?'selected':''} ${state.masked||state.bootstrap?.privacy?.hideIncome?'disabled':''}>Amount</option></select></label>
+            </div>
             ${state.ledgerFiltersOpen ? `
               <div class="form-row-2" style="margin-top:8px;">
                 <select id="ledgerScopeSelect" aria-label="Transaction display scope">
@@ -14469,15 +14549,15 @@
             <div id="chartAccDrawerTrend" class="echart-box short" style="height:170px;"></div>
           </div>
 
-          <div class="story-box" style="margin-bottom:10px;">
-            <div class="story-box-title">Top Spending Categories</div>
+          <details class="story-box workspace-account-section" style="margin-bottom:10px;">
+            <summary>Top spending categories</summary>
             ${catRows}
-          </div>
+          </details>
 
-          <div class="story-box" style="margin-bottom:10px;">
-            <div class="story-box-title">Top Merchants</div>
+          <details class="story-box workspace-account-section" style="margin-bottom:10px;">
+            <summary>Top merchants</summary>
             ${merchRows}
-          </div>
+          </details>
 
           <div class="story-box">
             <div class="story-box-title">Recent Account Transactions (${acc.txnCount} total)</div>
@@ -14740,7 +14820,7 @@
 
       const bankCardsHtml = (grp === 'all' || grp === 'banks') ? renderCollapsibleCard(
         'acc_banks_v7',
-        'A. Bank Accounts (Axis Savings, SBI & Salary)',
+        'A. Bank Accounts',
         '<span class="badge ok num">' + ai.bankAccounts.length + ' · ' + fmtAmt(ai.bankAccounts.reduce((s, x) => s + (x.currentBalance || 0), 0)) + '</span>',
         '<div class="acc-grid">' + (ai.bankAccounts.map(x => renderAccountIntelCard(x, false)).join('') || '<div class="c-muted">No bank accounts configured.</div>') + '</div>',
         'span-2',
@@ -15185,6 +15265,7 @@
 
       openSheet('New Manual Transaction', `
         <form id="createForm" class="form-grid">
+          ${state.workspaceLastEntrySetup&&!state.masked&&!state.bootstrap?.privacy?.hideIncome?'<button type="button" class="pill" onclick="reuseWorkspaceEntrySetup()">Reuse last entry setup</button>':''}
           <div class="form-row-2">
             <div><label class="field-label">Type</label><select id="cType" required><option value="expense">Expense</option><option value="income">Income</option><option value="refund">Refund</option><option value="investment">Investment / Sweep</option><option value="card_payment">Card Settlement</option><option value="transfer">Internal Transfer</option></select></div>
             <div><label class="field-label">Amount (₹)</label><input type="number" id="cAmount" step="0.01" min="0.01" placeholder="0.00" required></div>
@@ -15229,6 +15310,7 @@
               if (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.notifyEvent) window.FINORA_COMPANION_CTRL.notifyEvent('error');
               return;
             }
+            if(!state.masked&&!state.bootstrap?.privacy?.hideIncome)state.workspaceLastEntrySetup={txnType:payload.txnType,category:payload.category,accountCode:payload.accountCode};
             showToast('ok', 'Transaction Saved', 'Added ' + payload.merchant + ' (' + fmtAmt(payload.amount) + ') to Ledger.', { duration: 3600 });
             if (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.notifyEvent) {
               const isDupWarn = Boolean(res.meta && Array.isArray(res.meta.warnings) && res.meta.warnings.some(w => /duplicate/i.test(w)));
@@ -15496,7 +15578,10 @@
       const p = b.privacy || {};
       const serverDisabled = p.aiEnabled === false;
       const aiOn = isAiEnabled();
+      const openGroups=state.workspaceSettingsOpen||['appearance'];
+      const group=(key,label)=>'<details class="workspace-settings-group" '+(openGroups.includes(key)?'open':'')+' ontoggle="rememberWorkspaceSettings(this,\''+key+'\')"><summary>'+label+'</summary>';
       openSheet('FINORA App Settings & Status', `
+        ${group('intelligence','Intelligence & Guardian')}
         <div class="story-box" style="margin-bottom:10px;border-color:${aiOn ? 'var(--ai-border)' : 'var(--border-hi)'};">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div>
@@ -15509,6 +15594,8 @@
             }
           </div>
         </div>
+        </details>
+        ${group('diagnostics','About & diagnostics')}
         <div class="kv">
           <span>Release Version</span><span class="badge teal">FINORA v1.0.0</span></div>
         <details class="story-box" style="margin:8px 0;">
@@ -15518,6 +15605,8 @@
           <button id="finoraSystemCheckBtn" type="button" class="pill" style="margin:7px 0;" onclick="runFinoraSystemCheck()">Run read-only check</button>
           <div id="finoraSystemCheck" role="status" aria-live="polite" class="c-muted" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;">Checks fresh scoped ledger availability and Gemini configuration; does not call Gemini or change data.</div>
         </details>
+        </details>
+        ${group('appearance','Appearance & motion')}
         <div class="kv" style="flex-direction:column;align-items:stretch;gap:7px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span>Appearance Theme</span>
@@ -15564,18 +15653,34 @@
           </div>
           <small class="c-muted">Dark themes only; respects Live Motion and system reduced-motion preferences.</small>
         </div>
+        </details>
+        ${group('companion','Companion & life priorities')}
         <div class="kv"><span>Assistant position · returns after 1 min idle</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>
         <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
         <div class="kv"><span>Living Companion &amp; Panda</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
+        </details>
+        ${group('workspace','Workspace & reporting')}
+        <div class="kv"><span>Overview widgets</span><button class="pill" onclick="openWorkspaceCustomize()">Customize</button></div>
+        <div class="kv"><span>Category watchlist</span><button class="pill" onclick="openWorkspaceWatchlist()">Manage</button></div>
         <div class="kv"><span>Reporting Period</span><strong>${esc(state.period)}</strong></div>
         <div class="kv"><span>Accounting View</span><span>${esc(state.viewMode)}</span></div>
+        </details>
+        ${group('privacy','Privacy & data')}
+        <div class="kv"><span>Privacy mask</span><button class="pill" onclick="document.getElementById('btnMask').click();openSettingsSheet()">Toggle</button></div>
         <div class="kv"><span>PFIS_HIDE_INCOME</span><span>${p.hideIncome ? 'Enabled' : 'Disabled'}</span></div>
         <div class="kv"><span>PFIS_AI_ENABLED (Script Prop)</span><span>${serverDisabled ? 'FALSE' : 'TRUE'}</span></div>
         <div class="kv"><span>Time Zone</span><span>Asia/Kolkata (+05:30)</span></div>
         ${aiOn ? '<div class="kv"><span>Panda Memory (PFIS_Context)</span><button class="pill active" onclick="openAiContextSheet()">Edit Context</button></div>' : ''}
         ${b.workbookUrl ? '<div style="margin-top:14px;"><a class="btn-primary" style="text-decoration:none;display:inline-block;" href="' + esc(b.workbookUrl) + '" target="_blank" rel="noopener">Open Source Google Sheet</a></div>' : ''}
+        </details>
+        ${group('notifications','Notifications & feedback')}
+        <div class="kv"><span>Notifications</span><button class="pill" onclick="openWorkspaceNotifications()">Open</button></div>
+        <div class="kv"><span>Data connections</span><button class="pill" onclick="openWorkspaceConnections()">Inspect</button></div>
+        <div class="kv"><span>Feedback</span><button class="pill" onclick="openWorkspaceFeedback()">Open</button></div>
+        </details>
       `);
     }
+    function rememberWorkspaceSettings(el,key){const groups=new Set(state.workspaceSettingsOpen||['appearance']);if(el.open)groups.add(key);else groups.delete(key);state.workspaceSettingsOpen=Array.from(groups);}
 
     function renderErrorBanner(msg, refId) {
       showToast('err', 'Sync Issue', msg || 'Could not refresh FINORA data.', {
