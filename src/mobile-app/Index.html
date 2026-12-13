@@ -7721,7 +7721,7 @@
     }
     function finoraCardHeaderActions(markup) {
       if(!markup)return '';
-      const template=document.createElement('template');template.innerHTML=markup;
+      const template=document.createElement('template');if(!template.content)return markup;template.innerHTML=markup;
       const actions=Array.from(template.content.children).filter(n=>n.tagName==='BUTTON'&&n.matches('.guide-q-btn,.explain-btn,.expand-btn'));
       if(!actions.length)return markup;
       actions.forEach(n=>{n.classList.add('finora-card-action');if(n.classList.contains('explain-btn')){n.classList.add('ai-only-el');n.innerHTML=finoraSemanticIcon('ask')+' Ask FINORA';}if(n.classList.contains('guide-q-btn'))n.innerHTML=finoraSemanticIcon('info')+' Explain';n.remove();});
@@ -7731,7 +7731,7 @@
     function finoraAccountGroupSummary(groups,selected){
       const buckets=[['banks','Bank cash','bank',groups.bankAccounts],['cards','Card dues','card',groups.creditCards],['wallets','Wallets','wallet',groups.wallets]];
       if(selected!=='all'){const b=buckets.find(x=>x[0]===selected);return '<div class="workspace-account-summary">'+(b?b[3]:[]).map(x=>'<button type="button" onclick="openAccountDetailSheet(\''+escJsAttr(x.accountCode)+'\')"><small>'+esc(x.group||'Account')+'</small><span>'+esc(maskText(x.label||x.accountCode))+'</span><strong>'+esc(fmtAmt(x.currentBalance))+'</strong></button>').join('')+'</div>';}
-      return '<div class="workspace-account-summary finora-group-summary">'+buckets.map(([id,label,icon,rows])=>{const currencies=new Set(rows.map(x=>String(x.currency||'INR').toUpperCase()));const values=rows.map(x=>x.currentBalance);const amount=currencies.size>1||values.some(v=>v===null||v===''||!Number.isFinite(Number(v)))?'See accounts':fmtAmt(values.reduce((sum,v)=>sum+Number(v),0),Array.from(currencies)[0]||'INR');return '<button type="button" onclick="setAccountGroupFilter(\''+id+'\')" aria-label="View '+escAttr(label)+'">'+finoraSemanticIcon(icon)+'<span>'+esc(label)+'</span><strong>'+esc(amount)+'</strong><small>'+rows.length+' account'+(rows.length===1?'':'s')+' · View ↗</small></button>';}).join('')+'</div>';
+      return '<div class="workspace-account-summary finora-group-summary">'+buckets.map(([id,label,icon,rows])=>{const currencies=new Set(rows.map(x=>String(x.currency||'INR').toUpperCase()));const values=rows.map(x=>x.currentBalance);const amount=state.masked?'••••':currencies.size>1||values.some(v=>v===null||v===''||!Number.isFinite(Number(v)))?'See accounts':fmtAmt(values.reduce((sum,v)=>sum+Number(v),0),Array.from(currencies)[0]||'INR');return '<button type="button" onclick="setAccountGroupFilter(\''+id+'\')" aria-label="View '+escAttr(label)+'">'+finoraSemanticIcon(icon)+'<span>'+esc(label)+'</span><strong>'+esc(amount)+'</strong><small>'+rows.length+' account'+(rows.length===1?'':'s')+' · View ↗</small></button>';}).join('')+'</div>';
     }
     function finoraDiscoverAiAllowed(){return Boolean(state.bootstrap&&isAiEnabled()&&!state.masked&&!state.bootstrap.privacy?.hideIncome&&!state.mutationReconcilePending);}
     let finoraDiscoverMode='find';
@@ -7741,7 +7741,7 @@
       const inp=document.getElementById('cmdPaletteInput');if(inp){inp.placeholder=finoraDiscoverMode==='ask'?'Ask about your selected financial period…':'Find anything in your financial world…';inp.maxLength=finoraDiscoverMode==='ask'?1000:120;renderCommandPaletteItems(inp.value);inp.focus();}
     }
     function syncFinoraDiscoverModes(){
-      const allowed=finoraDiscoverAiAllowed();if(!allowed)finoraDiscoverMode='find';
+      const allowed=finoraDiscoverAiAllowed();if(!allowed&&finoraDiscoverMode==='ask'){finoraDiscoverMode='find';const inp=document.getElementById('cmdPaletteInput');if(inp){inp.placeholder='Find anything in your financial world…';inp.maxLength=120;}}
       const f=document.getElementById('finoraFindMode'),a=document.getElementById('finoraAskMode'),s=document.getElementById('finoraDiscoverScope');
       if(f)f.setAttribute('aria-pressed',String(finoraDiscoverMode==='find'));
       if(a){a.disabled=!allowed;a.title=allowed?'Ask using selected period and account':'Unavailable while AI is disabled, masked, or reconciliation is pending';a.setAttribute('aria-pressed',String(finoraDiscoverMode==='ask'));}
@@ -14048,7 +14048,7 @@
           showToast('err', 'Bulk Error', (err && err.message) || 'Server error.');
         })
         .PFIS_MOBILE_BULK_UPDATE_TXNS({
-          sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode,
+          sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, period: state.period, viewMode: state.viewMode,
           transactionIds: ids, reason: reason,
           updates: { category: cat || undefined, approve: approve }
         });
@@ -15854,7 +15854,7 @@
             document.getElementById('editErr').textContent = err.message || 'Server error.';
           })
           .PFIS_MOBILE_UPDATE_TXN({
-            sessionTicket: SESSION_TICKET, requestId: generateUuid(), transactionId: txnId,
+            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: !(saveRule && nextMerchant.trim()), transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason,
             updates: {
               txnType: nextType, category: nextCat, merchantCleaned: nextMerchant,

@@ -5612,6 +5612,7 @@ function readRecentChangeLogEvents_(ss, limit) {
  * with mandatory explicit audit reason and per-row Change Log entries.
  */
 function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
+  const mutationStarted = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -5725,6 +5726,11 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
 
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
+    if (req.receiptOnly === true) {
+      const elapsedMs=Date.now()-mutationStarted;
+      pfisLog_('INFO','PFIS_MOBILE_BULK_UPDATE_TXNS',reqId,'Compact mutation receipt',{elapsedMs:elapsedMs});
+      return buildResponse_(true,200,{updatedCount:updatedCount,receiptOnly:true,elapsedMs:elapsedMs},reqId,warnings,null);
+    }
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -7868,7 +7874,7 @@ function storeIdempotencyCache_(clientReqId, responseObj) {
 }
 
 function buildIdempotentReplayResponse_(req, cached, reqId, warnings) {
-  if (req.receiptOnly === true && (cached.transactionId || cached.queueId)) return buildResponse_(true, 200, Object.assign({}, cached, { idempotentReplay: true, receiptOnly: true }), reqId, warnings, null);
+  if (req.receiptOnly === true && (cached.transactionId || cached.queueId || typeof cached.updatedCount === 'number')) return buildResponse_(true, 200, Object.assign({}, cached, { idempotentReplay: true, receiptOnly: true }), reqId, warnings, null);
   const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
     sessionTicket: req.sessionTicket,
     period: req.period,

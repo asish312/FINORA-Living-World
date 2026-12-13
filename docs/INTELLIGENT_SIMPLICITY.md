@@ -8,3 +8,6 @@
 - Ask FINORA uses common signature in chat and prompt cards, contextual evidence-led summary, the existing FINORA_PROMPT_JOURNEY catalog plus context-specific fallback questions, and optional companion experiences behind Explore.
 - Accounts overview shows separate bank cash, card dues, wallets with drilldown; existing details and filters retained. No cross-group netting or mixed-currency total added.
 - Syntax checked; live browser, keyboard, screen size, privacy, chart parity and Google Sheets approval measurements still required. No deployment performed.
+
+## Follow-up
+- Ordinary single transaction edits (without rule creation) and bulk categorization also opt in to compact receipts; compound rule workflows preserve old behavior. Updated branding-specific regression expectations and added receipt ordering, request reuse, privacy and reconcile checks. Prior CI reported a stale label assertion; re-run current checks. Device/live mutation testing remains required.

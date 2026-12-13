@@ -1167,7 +1167,7 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(vm.runInContext('FINORA_COMPANION_CTRL.getPersonalityMood();', sandbox), 'curious');
   // Chart guide uses unified Panda naming (no FINORA AI) & askPfisQuick immediate mode works
   vm.runInContext('state.period = "2026-12"; openChartGuideSheet("flow");', sandbox);
-  assert.ok(elCache.sheetFooter && elCache.sheetFooter.innerHTML.includes('Deep Dive with FINORA Assistant'), 'Chart guide should use Deep Dive with FINORA Assistant');
+  assert.ok(elCache.sheetFooter && elCache.sheetFooter.innerHTML.includes('Ask FINORA'), 'Chart guide should use approved Ask FINORA label');
   assert.ok(!elCache.sheetFooter.innerHTML.includes('FINORA AI'), 'Rendered sheet footer should not show stale FINORA AI branding');
   assert.doesNotThrow(() => {
     vm.runInContext('askPfisQuick("Test summary", { autoType: false });', sandbox);
@@ -1835,7 +1835,7 @@ function testResponsiveWorkspaceRefinement(){
   assert.ok(html.includes('isAccountWorkspace:true')&&html.includes('workspace-account-overview'));
   assert.ok(html.includes('class="workspace-analytics-grid')||html.includes('grid-cards workspace-analytics-grid'));
   assert.ok(html.includes('if(state.masked||nums.length<2)return'));
-  assert.ok(html.includes('aria-label="Open FINORA Assistant"'));
+  assert.ok(html.includes('aria-label="Ask FINORA"'));
   console.log('[PASS] Focused analytics groups, category comparison, responsive account workspace and assistant naming');
 }
 testResponsiveWorkspaceRefinement();
@@ -1861,3 +1861,34 @@ function testExperienceRefinement(){
  console.log('[PASS] Evidence-driven attention, reminders, unresolved approvals and honest assembly');
 }
 testExperienceRefinement();
+
+function testUnifiedAskAndMutationReceipts(){
+ const html=read('src/mobile-app/Index.html'), gs=read('src/mobile-app/MobileDataService.gs');
+ const section=(source,a,b)=>{const i=source.indexOf('function '+a+'('),j=source.indexOf('function '+b+'(',i+1);assert.ok(i>=0&&j>i);return source.slice(i,j);};
+ const state={bootstrap:null,masked:false,mutationReconcilePending:false},calls=[],notice={hidden:true};
+ let seq=0;
+ const box={state,isAiEnabled:()=>true,generateUuid:()=>String(++seq),document:{getElementById:()=>notice},loadBootstrap:(...args)=>calls.push(args),applyBootstrapData:()=>{throw Error('receipt must not apply stale bootstrap')}};
+ vm.createContext(box);
+ vm.runInContext(section(html,'finoraDiscoverAiAllowed','setFinoraDiscoverMode')+section(html,'finoraMutationRequestId','openQueueItemDrawer'),box);
+ assert.equal(box.finoraDiscoverAiAllowed(),false);
+ state.bootstrap={privacy:{}};assert.equal(box.finoraDiscoverAiAllowed(),true);
+ state.masked=true;assert.equal(box.finoraDiscoverAiAllowed(),false);state.masked=false;
+ state.bootstrap.privacy.hideIncome=true;assert.equal(box.finoraDiscoverAiAllowed(),false);state.bootstrap.privacy.hideIncome=false;
+ state.period='2026-12';state.viewMode='budget_month';
+ const id=box.finoraMutationRequestId('review:1',{purpose:'sample'});
+ assert.equal(box.finoraMutationRequestId('review:1',{purpose:'sample'}),id);
+ assert.notEqual(box.finoraMutationRequestId('review:1',{purpose:'different'}),id);
+ box.refreshBootstrapFromAction({data:{receiptOnly:true}});
+ assert.equal(state.mutationReconcilePending,true);assert.equal(notice.hidden,false);assert.equal(box.finoraDiscoverAiAllowed(),false);
+ assert.equal(calls.length,1);assert.equal(calls[0][2].fullOnly,true);assert.equal(calls[0][2].forceRefresh,true);
+ box.finoraSetReconcilePending(false);assert.equal(notice.hidden,true);
+ for(const name of ['PFIS_MOBILE_UPDATE_TXN','PFIS_MOBILE_RESOLVE_AI_ACTION','PFIS_MOBILE_BULK_UPDATE_TXNS']){
+   const start=gs.indexOf('function '+name+'('),next=gs.indexOf('\nfunction ',start+1),body=gs.slice(start,next);
+   assert.ok(body.indexOf('SpreadsheetApp.flush()')<body.indexOf('if (req.receiptOnly === true)'),name+' must flush before compact receipt');
+   assert.ok(body.indexOf('if (req.receiptOnly === true)')<body.indexOf('const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP'),name+' must bypass full bootstrap when opted in');
+ }
+ assert.ok(html.includes('finoraAccountGroupSummary(ai,grp)')&&html.includes('finoraCardHeaderActions(badgeHtml)'));
+ assert.ok(html.includes('finoraDiscoverAsk(question)')&&html.includes('inp.value=q;inp.focus();'));
+ console.log('[PASS] Unified Ask FINORA privacy gates, receipt request reuse, refresh state and preserved write ordering');
+}
+testUnifiedAskAndMutationReceipts();
