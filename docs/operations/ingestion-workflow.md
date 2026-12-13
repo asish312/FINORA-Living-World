@@ -1,6 +1,6 @@
 # FINORA ingestion operating contract
 
-Status: current source behavior and agreed deferred plan, reviewed against commit [2109997](https://github.com/asish312/FINORA-Living-World/commit/2109997ae528b99458f808630de652f3d29b3e4b) on 13 December 2026. This is documentation, not a change to the ingestion runtime or an assertion about the deployed workbook or Shortcut.
+Current transaction-engine and Shortcut contract.
 
 ## Current end-to-end flow
 
@@ -60,24 +60,8 @@ flowchart LR
 
 The [daily verifier prompt](../../prompts/gemini/daily-transaction-verifier.md) describes a separately configured Gemini Scheduled Task. It scans bounded recent and outstanding records, corroborates source evidence against Gmail, and proposes corrections via the existing AI Action Queue. Its permitted verification values are blank, Pending Email, Verified (Email), and SMS_ONLY (Checked). Email verification does not certify category, purpose, or overall ledger accuracy. The Task's actual configuration, access, runs and workbook writes are not verified by repository tests.
 
-The mobile adapter exposes PFIS_MOBILE_RESOLVE_AI_ACTION for user-invoked approval/application or dismissal of supported queue proposals. The current implementation explicitly supports ARCHIVE_DUPLICATE and FIELD_UPDATE, not every proposal in the daily prompt (ENRICH_NOTE is a known contract gap; do not assume it is automatically applied). No automatic scheduled AI Action Queue executor was found in the inspected runtime. Optional [Purpose Review Queue](../ai/gemini-purpose-enrichment.md) is a separate approved-only workflow: PFIS_APPLY_APPROVED_PURPOSE_SUGGESTIONS validates and applies approved factual notes, not general AI actions. Automated AI-generated writes remain subject to [release acceptance](release-acceptance.md).
+The mobile adapter exposes PFIS_MOBILE_RESOLVE_AI_ACTION for user-invoked approval/application or dismissal of supported queue proposals. The current implementation explicitly supports ARCHIVE_DUPLICATE and FIELD_UPDATE, not every proposal in the daily prompt (ENRICH_NOTE is a known contract gap; do not assume it is automatically applied). AI Action Queue proposals require an explicit supported resolution; there is no automatic scheduled executor in the current runtime. Optional [Purpose Review Queue](../ai/gemini-purpose-enrichment.md) is a separate approved-only workflow: PFIS_APPLY_APPROVED_PURPOSE_SUGGESTIONS validates and applies approved factual notes, not general AI actions. Automated AI-generated writes remain subject to [release acceptance](release-acceptance.md).
 
-## Agreed plan — deferred, not implemented
+## Deployment checks
 
-| Item | Decision |
-|---|---|
-| Existing Shortcut and engine | Retain and validate in the real deployment; no new capture path. |
-| Rules and existing confirmed context | Prefer deterministic resolution; add only evidence-supported rules. |
-| Existing daily Gemini Task | Reuse if configured; verify its actual effectiveness before expanding. |
-| Gemini API per record | Not planned now; avoid duplicated work, latency, cost and unnecessary token consumption. |
-| FINORA_RUN_LEDGER_INTELLIGENCE / 15-minute trigger | Deferred design only; function does not exist in the current engine. Do not create a trigger for doGet or doPost. |
-| Automatic AI Action Queue processing | Deferred. Assess existing resolver, supported actions, authorization, validation, stale actions and audited idempotency before enabling. If eventually useful, an hourly executor could apply validated approved proposals without an extra Gemini API call. |
-| Additional schema / UI / mandatory tabs | No changes planned for this ingestion initiative. |
-
-If future evidence shows that the daily Task is inadequate, consider a bounded batch of unresolved records (not blindly the latest five), only after deterministic processing, with no Gemini calls on an empty batch. This is a design option, not a commitment or existing function. Keep credentials out of the repository and redact unnecessary private financial evidence before any external model call. Never silently replace user-entered notes, merge ambiguous payments, or apply unsupported financial corrections. Evidence-backed corrections must use permitted audited operations, preserve source facts, and pass production safety gates.
-
-## Release and validation
-
-The targeted backend changes at the reviewed commit include the needsEnrichment fix, account-aware SBI normalization and flexible SBI date-only spend matching. The ingestion and web app GitHub Actions workflows succeeded at that commit; this does not establish live Apps Script deployment acceptance. For deployment, copy the matching engine source, run PFIS_VALIDATE() and the synthetic preflight in a safe environment, deploy a new version of the existing Web App, and validate normal unlocked, locked/deferred, cross-channel and same-channel date-only cases. Do not create a new scheduled trigger for this documentation update.
-
-Known limitations remain: historical duplicate candidates are not automatically resolved by the fixes; a missing Purpose cannot be inferred without evidence; the current router deliberately suppresses repeat prompts; the optional daily Gemini prompt and queue execution need live owner verification. No production ledger rows, trigger settings or deployed code are changed by this documentation.
+Run `PFIS_VALIDATE()` and the synthetic preflight in a safe environment, then deploy a new version of the existing Web App. Validate unlocked and deferred capture, cross-channel matching, and same-channel date-only candidates. Repository tests do not establish live deployment acceptance.

@@ -26,42 +26,29 @@ FINORA connects everyday financial activity to the life you want to build: **Sec
 
 ## How transaction ingestion works
 
-**Capture once. Enrich when necessary. Verify independently.** The live ingestion path is deterministic after Shortcut extraction; no additional Gemini API call is made for each ledger insertion.
+**Capture once. Enrich when necessary. Verify independently.**
 
 ```mermaid
 flowchart TD
-    A[Bank SMS or email] --> B[iPhone Shortcut: extract structured facts]
-    B --> C[Transaction Engine: validate and reconcile]
-    C --> D[Rules, Config and Categories]
-    D --> E{New event or existing evidence?}
-    E -->|New valid event| F[Transaction Log: canonical record]
-    E -->|Replay or supported match| G[Reuse existing Transaction ID]
-    E -->|Uncertain identity| H[Review candidate]
-    F --> I{Backend nextAction}
-    G --> I
-    H --> I
-    I -->|CLASSIFY_CATEGORY| J[Shortcut classification]
-    J -->|Validated update| I
-    I -->|ASK_PURPOSE| K[Ask user and save answer]
-    K -->|Validated update| I
-    I -->|REVIEW or SHOW_RECEIPT| L[Review or receipt]
-    F -.-> M[Existing optional daily Gemini Scheduled Task]
-    M --> N[Email verification and evidence-backed proposals]
-    N --> O[Verified by Gemini or existing AI Action Queue]
+    A[Bank SMS or email] --> B[iPhone Shortcut: extract facts]
+    B --> C[Transaction Engine: validate, apply rules and reconcile]
+    C --> D[Transaction Log + Source Log]
+    C --> E{Backend nextAction}
+    E -->|CLASSIFY_CATEGORY| F[Classify category]
+    E -->|ASK_PURPOSE| G[Ask user for purpose]
+    F -->|Validated update| E
+    G -->|Validated update| E
+    E -->|REVIEW or receipt| H[Finish or review]
+    D -.-> I[Optional daily Gemini verification]
+    I --> J[Email verification and correction proposals]
 ```
 
-- **Category:** apply Rules first. An unmatched category may fall back to Miscellaneous and request classification. A known category does not mean the expense Purpose is complete.
-- **Purpose:** ask for missing expense context when the backend returns `ASK_PURPOSE`, including recognized merchants unless trusted Rules or existing notes already supply it. No amount threshold. Locked-device deferral and hard integrity conflicts can postpone enrichment; reconciled/replayed evidence does not open a competing prompt.
-- **Duplicates:** exact replays reuse the existing record; strong references and supported timestamp or cross-channel evidence can reconcile. SBI/SBI Card credit-card aliases and supported date-only alert variants are handled. Similar same-channel date-only notifications without an exact clock or shared reference remain review candidates, not automatically discarded purchases.
-- **Evidence:** Source Log preserves incoming evidence and links; Change Log records supported changes; Transaction Log holds active canonical records. A duplicate candidate may still have its own active row until resolved. A fallback receipt/capture clock is not an actual bank transaction time.
+- **Category:** Rules first; the Shortcut classifies unresolved categories using the active category list.
+- **Purpose:** Ask for missing expense context when requested by the backend, even for recognized merchants without trusted Purpose. Locked-device deferral and integrity conflicts may postpone questions.
+- **Duplicates:** Replay and supported matches reuse the existing transaction. Ambiguous date-only same-channel alerts remain review candidates.
+- **Verification:** The optional daily Gemini Task checks Gmail evidence and proposes corrections. `Verified by Gemini` tracks email verification, not Category or Purpose completeness. The Transaction Engine itself does not call Gemini.
 
-### Independent daily verification and the plan
-
-The existing [Gemini Scheduled Task prompt](prompts/gemini/daily-transaction-verifier.md) is optional and separately configured by the owner. It checks Gmail evidence and can propose corrections; it is not a Gemini API call from the Transaction Engine. `Verified by Gemini` retains its email-verification meaning: blank, `Pending Email`, `Verified (Email)`, or `SMS_ONLY (Checked)`. Category/Purpose completeness and integrity review remain separate.
-
-**Agreed scope:** keep the current Shortcut and deterministic engine, reuse Rules and the existing daily verification workflow, and review its effectiveness before adding more automation. No additional Gemini API integration, per-transaction AI verification, 15-minute trigger, new mandatory sheet or UI change is planned now. The proposed `FINORA_RUN_LEDGER_INTELLIGENCE` function is not implemented. An automatic executor for AI Action Queue is deferred; the mobile adapter has a user-invoked resolver, and the optional Purpose Review Queue has a separate approved-only application function. Do not treat a queued proposal as an executed correction.
-
-See the [ingestion operating contract](docs/operations/ingestion-workflow.md) for the current behavior, safety boundaries, known limitations and deferred plan.
+[Ingestion contract](docs/operations/ingestion-workflow.md) · [Shortcut setup](docs/integrations/ios-shortcut-setup.md) · [Daily verification prompt](prompts/gemini/daily-transaction-verifier.md)
 
 ## Get started
 
