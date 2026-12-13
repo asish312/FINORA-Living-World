@@ -7,7 +7,7 @@
       const hide = !b || state.masked || Boolean(b.privacy && b.privacy.hideIncome);
       if (hide) {
         shell.hidden = true;
-        list.textContent = '';list.dataset.signature='';
+        list.textContent = '';if(list.dataset)list.dataset.signature='';
         return;
       }
       const groups = getNormalizedAccountGroups();
