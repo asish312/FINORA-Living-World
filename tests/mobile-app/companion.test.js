@@ -998,7 +998,7 @@ function testFrontendCompanion() {
   // Surprise Me directly inside chat window appends user + Panda messages
   ctrl.postSurpriseInChat('teach_me');
   assert.strictEqual(sandbox.state.askThread.length, 2);
-  assert.strictEqual(sandbox.state.askThread[1].data.model, 'Panda');
+  assert.strictEqual(sandbox.state.askThread[1].data.model, 'FINORA Assistant');
 
   // Phase 4: Idle suppression checks
   ctrl.applyBootstrapConfig({
@@ -1153,7 +1153,7 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(vm.runInContext('FINORA_COMPANION_CTRL.getPersonalityMood();', sandbox), 'curious');
   // Chart guide uses unified Panda naming (no FINORA AI) & askPfisQuick immediate mode works
   vm.runInContext('state.period = "2026-12"; openChartGuideSheet("flow");', sandbox);
-  assert.ok(elCache.sheetFooter && elCache.sheetFooter.innerHTML.includes('Deep Dive with Panda'), 'Chart guide should use Deep Dive with Panda');
+  assert.ok(elCache.sheetFooter && elCache.sheetFooter.innerHTML.includes('Deep Dive with FINORA Assistant'), 'Chart guide should use Deep Dive with FINORA Assistant');
   assert.ok(!elCache.sheetFooter.innerHTML.includes('FINORA AI'), 'Rendered sheet footer should not show stale FINORA AI branding');
   assert.doesNotThrow(() => {
     vm.runInContext('askPfisQuick("Test summary", { autoType: false });', sandbox);
@@ -1162,7 +1162,7 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(typeof sandbox.openBriefFollowUpStory, 'function', 'openBriefFollowUpStory should exist');
   const thread = vm.runInContext('state.period = "2026-12"; openBriefFollowUpStory(); state.askThread;', sandbox);
   assert.ok(thread.length === 2, 'openBriefFollowUpStory should seed user + Panda story turns');
-  assert.strictEqual(thread[1].data.model, 'Panda Storyteller');
+  assert.strictEqual(thread[1].data.model, 'FINORA Assistant');
   assert.ok(Array.isArray(thread[1].data.followUpQuestions) && thread[1].data.followUpQuestions.length >= 3, 'Should provide interactive story follow-up branches');
   // Static close button uses single × (no Done × duplicate) and zero FINORA AI user labels remain in JS templates
   const srcAfterBtnClose = indexHtml.match(/id="btnCloseSheet"[^>]*>([^<]+)</);
@@ -1794,3 +1794,28 @@ function testWorkspaceExpansion() {
   console.log('[PASS] Workspace notification evidence, privacy, preferences, saved views, sorting, local CSV and source synchronization');
 }
 testWorkspaceExpansion();
+
+function testResponsiveWorkspaceRefinement(){
+  const html=read('src/mobile-app/Index.html');
+  const begin=html.indexOf('    function workspaceAnalyticsGroups()');
+  const end=html.indexOf('    function renderWorkspaceAnalyticsNav()',begin);
+  assert.ok(begin>=0&&end>begin);
+  const sandbox={};vm.createContext(sandbox);vm.runInContext(html.slice(begin,end),sandbox);
+  const groups=sandbox.workspaceAnalyticsGroups();
+  assert.equal(groups.length,7);
+  const keys=Array.from(groups).flatMap(g=>Array.from(g.keys));
+  assert.equal(keys.length,new Set(keys).size);
+  ['flow_canvas_v8','flow_heatmap','flow_cat_breakdown','flow_trajectory','flow_pivot','flow_wealth_prog'].forEach(k=>assert.ok(keys.includes(k)));
+  assert.equal(sandbox.workspaceAnalyticsGroup('flow_heatmap').id,'calendar');
+  assert.equal(sandbox.workspaceAnalyticsGroup('').id,'cash');
+  const m=sandbox.workspaceCategoryComparison({'2026-10':{categories:[{category:'Food',netConsumption:50}]},'2026-11':{categories:[{category:'Food',netConsumption:70},{category:'Rent',netConsumption:200}]},'2026-12':{categories:[{category:'Food',netConsumption:100}]}},'2026-11');
+  assert.deepStrictEqual(Array.from(m.periods),['2026-10','2026-11']);
+  assert.equal(m.rows.find(r=>r.name==='Food').total,120);
+  assert.equal(m.rows.find(r=>r.name==='Rent').total,200);
+  assert.ok(html.includes('isAccountWorkspace:true')&&html.includes('workspace-account-overview'));
+  assert.ok(html.includes('class="workspace-analytics-grid')||html.includes('grid-cards workspace-analytics-grid'));
+  assert.ok(html.includes('if(state.masked||nums.length<2)return'));
+  assert.ok(html.includes('aria-label="Open FINORA Assistant"'));
+  console.log('[PASS] Focused analytics groups, category comparison, responsive account workspace and assistant naming');
+}
+testResponsiveWorkspaceRefinement();

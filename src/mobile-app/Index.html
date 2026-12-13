@@ -4758,6 +4758,10 @@
     .workspace-analytics-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
     .workspace-analytics-content{min-width:0;display:flex;flex-direction:column;gap:12px}
     .workspace-analytics-grid>[hidden]{display:none!important}
+    .workspace-analytics-grid{grid-template-columns:minmax(0,1fr)}
+    .workspace-analytics-grid>.span-2{grid-column:1/-1}
+    .workspace-pivot-table th:first-child,.workspace-pivot-table td:first-child{position:sticky;left:0;background:var(--surface-solid);z-index:1;white-space:normal;min-width:125px}
+    .workspace-pivot-table th,.workspace-pivot-table td{font-variant-numeric:tabular-nums}
     .workspace-analytics-description{color:var(--muted);font-size:12px;margin:0}
     .workspace-overview-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
     .workspace-overview-story{border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface-solid)}
@@ -4890,7 +4894,7 @@
         </div>
         <div class="workspace-toolbar-title" id="workspaceToolbarTitle" aria-hidden="true">Overview</div>
         <div class="topbar-actions">
-          <button type="button" class="pill active workspace-desktop-add" onclick="openCreateSheet()">＋ Add transaction</button>
+          <button type="button" class="pill active workspace-desktop-add" onclick="document.getElementById('btnFab').click()">＋ Add transaction</button>
           <button class="icon-btn finora-more-toggle" type="button" aria-label="More actions" aria-expanded="false" onclick="toggleFinoraMore(this)">⋯</button>
           <button class="alert-pill-btn clean mobile-guide-btn" id="btnGuideTop" aria-label="Open FINORA Guide" onclick="toggleGuideView()" style="border-color:var(--ai-border);background:var(--ai-soft);color:#C4B5FD;">
             <span>Guide</span>
@@ -11192,8 +11196,8 @@
             </div>
             <div class="story-header-main-row">
               <div class="story-header-left">
-                <div class="story-header-title"><span>${esc(periodLong)}</span></div>
-                <div class="story-header-comp">${esc(cm.label || 'Current Period')}</div>
+                <div class="story-header-title"><span>Your money at a glance</span></div>
+                <div class="story-header-comp">${esc(periodLong)} · ${esc(cm.label || 'Current Period')}</div>
                 ${showArrival ? `<div class="finora-arrival-layer" id="finoraArrivalLayer" role="status" aria-label="${escAttr(welcomeGreeting)}"><span class="finora-welcome-line finora-welcome-text" id="finoraWelcomeText" aria-hidden="true">${esc(welcomeGreeting)}</span></div>` : ''}
               </div>
               <div class="story-header-chips">
@@ -11251,6 +11255,8 @@
       document.getElementById('mainView').innerHTML = html;
       startLiveStoryClock();
       syncPandaMoodToFinancialStory(a, fc, dq);
+      const story=document.getElementById('workspaceOverviewStory');
+      if(story&&story.addEventListener)story.addEventListener('toggle',()=>{if(story.open&&state.echartsReady&&window.echarts)initChartsForActiveTab('home_radar');});
       runWelcomeGreetingOnce(welcomeGreeting);
       // AI is optional and requested explicitly; never competes with initial financial rendering.
       initMoneyFlowJourneyOverlay();
@@ -11386,11 +11392,33 @@
         {id:'calendar',label:'Spending calendar',description:'Understand the daily rhythm of genuine consumption.',keys:['flow_heatmap']},
         {id:'categories',label:'Categories & merchants',description:'See what drives spending and which accounts are used.',keys:['flow_cat_breakdown','flow_constellation','flow_account_spend']},
         {id:'trends',label:'Financial trends',description:'Compare loaded reporting periods and category movements.',keys:['flow_trajectory']},
+        {id:'pivot',label:'Spending comparison',description:'Compare category net consumption across the latest available reporting periods.',keys:['flow_pivot']},
         {id:'habits',label:'Habits & runway',description:'Understand spending patterns and the safe-spend estimate.',keys:['flow_spending_dna','flow_salary_burn']},
         {id:'wealth',label:'Wealth & reserve',description:'Explore tracked wealth progression and configured reserves.',keys:['flow_wealth_prog']}
       ];
     }
     function workspaceAnalyticsGroup(key) {const groups=workspaceAnalyticsGroups();return groups.find(g=>g.id===key||g.keys.includes(key))||groups[0];}
+    function workspaceCategoryComparison(periodMap,selectedPeriod) {
+      const periods=Object.keys(periodMap||{}).filter(p=>/^\d{4}-\d{2}$/.test(p)&&p<=selectedPeriod&&Array.isArray(periodMap[p]?.categories)).sort().slice(-6);
+      const categories=new Map();
+      periods.forEach((p,i)=>{periodMap[p].categories.forEach(c=>{
+        if(!c||typeof c.category!=='string'||!c.category||!Number.isFinite(c.netConsumption))return;
+        if(!categories.has(c.category))categories.set(c.category,Array(periods.length).fill(0));
+        categories.get(c.category)[i]+=c.netConsumption;
+      });});
+      const rows=Array.from(categories,([name,values])=>({name,values,total:values.reduce((a,b)=>a+b,0)})).sort((a,b)=>Math.abs(b.total)-Math.abs(a.total)||a.name.localeCompare(b.name));
+      return {periods,rows};
+    }
+    function renderWorkspaceCategoryComparison() {
+      const b=state.bootstrap||{};
+      if(state.filterAccount)return '<p class="c-muted">This comparison uses all-account period aggregates. Clear the global account filter to view it.</p>';
+      if(b.isPartialHistory)return '<p class="c-muted">Comparison unavailable until history synchronization completes.</p>';
+      const model=workspaceCategoryComparison(b.periodAnalytics?.[state.viewMode],state.period);
+      if(!model.periods.length||!model.rows.length)return '<p class="c-muted">No category comparison data for this scope.</p>';
+      const money=n=>esc(fmtAmt(n));
+      const rows=model.rows.map(r=>'<tr><td>'+esc(r.name)+'</td>'+r.values.map(v=>'<td class="workspace-amount">'+money(v)+'</td>').join('')+'<td class="workspace-amount">'+money(r.total)+'</td></tr>').join('');
+      return '<p class="c-muted">Net operating consumption after refunds, from loaded period analytics; excludes transfers and settlements. Latest period may be incomplete. Amounts use the existing reporting currency.</p><div class="workspace-table-wrap"><table class="workspace-table workspace-pivot-table" aria-label="Spending comparison by reporting period"><thead><tr><th>Category</th>'+model.periods.map(p=>'<th class="workspace-amount">'+esc(p)+'</th>').join('')+'<th class="workspace-amount">Total</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    }
     function renderWorkspaceAnalyticsNav() {
       const current=workspaceAnalyticsGroup(state.activeCardFocus).id;
       return '<nav class="workspace-analytics-nav" aria-label="Analytics views">'+workspaceAnalyticsGroups().map(g=>'<button type="button" data-workspace-analytics="'+g.id+'" aria-pressed="'+(g.id===current)+'" onclick="openWorkspaceAnalytics(\''+g.id+'\')">'+esc(g.label)+'</button>').join('')+'</nav>';
@@ -11754,6 +11782,7 @@
             ${renderCollapsibleCard('flow_account_spend', 'Spending by account', '<span class="badge teal">' + ((a.periodAccountBreakdown || []).length) + ' accounts</span>' + chartGuideBtn('accountSpend'), '<div id="chartAccountSpend" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Fact:</span><span>Operating consumption grouped by bank account, wallet, and credit card for ' + esc(formatPeriodLongLabel(state.period)) + ' (excludes settlements &amp; transfers).</span></div>', 'span-2', true)}
             ${renderCollapsibleCard('flow_wealth_prog', 'Net worth & reserve progression', '<span class="prov-badge calc">Calculated</span>' + chartGuideBtn('savingsGoal') + '<button type="button" class="expand-btn" onclick="event.stopPropagation(); navigateFromChart(\'accounts\', \'Insights · Net Worth\', \'acc_networth\')">Full Net Worth Storyline →</button>', '<div id="chartSavingsGoal" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Progression:</span><span>Verified Liquid Cash + Cumulative Ledger SIPs projected toward your configured reserve target (' + esc((a.savingsGoal && a.savingsGoal.goalLabel) || 'Reserve Target') + ').</span></div>', 'span-2', true)}
             ${renderCollapsibleCard('flow_trajectory', 'Financial trend & breakdown', trajBadge + chartGuideBtn('trajectory') + exBtn('trajectory', 'Long-Run Trajectory') + fsBtn('trajectory', 'Long-Run Trajectory'), trajectoryBody + '<div style="margin-top:12px;"><div class="c-muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;margin-bottom:6px;">6-Month Income, Spend &amp; Savings %</div><div id="chartTrends" class="echart-box"></div></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_pivot', 'Category spending by period', '<span class="prov-badge calc">Calculated</span>', renderWorkspaceCategoryComparison(), 'span-2', false)}
             ${renderCollapsibleCard('flow_waterfall', 'Monthly Cash Bridge & Key Ratios', reconStatusBadge + chartGuideBtn('waterfall') + exBtn('waterfall', 'Cash Flow Waterfall') + fsBtn('waterfall', 'Cash Flow Waterfall'), waterfallBenchBody, 'span-2', true)}
               </div>
             </div>
@@ -11834,7 +11863,7 @@
       const hideInc = state.bootstrap.privacy && state.bootstrap.privacy.hideIncome;
 
       if (state.tab === 'home' || state.tab === 'flow') {
-        if ((targetKey === 'all' || targetKey === 'home_radar') && workspaceWidgetPrefs().radar && !isCardCollapsed('home_radar', true)) {
+        if ((targetKey === 'all' || targetKey === 'home_radar') && workspaceWidgetPrefs().radar && (!document.getElementById('workspaceOverviewStory')||document.getElementById('workspaceOverviewStory').open) && !isCardCollapsed('home_radar', true)) {
           const fcH = (state.bootstrap && state.bootstrap.forecast) || {};
           const dqH = (state.bootstrap && state.bootstrap.dataIntegrity) || {};
           initIntelligenceRadarChart(buildIntelligenceRadarModel(a, fcH, dqH));
@@ -21345,7 +21374,7 @@
       const sp = getChartGuideSpec(chartKey);
       state.activeSheetKind = 'chartGuide';
       const aiDeepBtn = isAiEnabled()
-        ? '<button type="button" class="pill active ai-only-el" onclick="closeSheet(true); explainChart(\'' + escJsAttr(chartKey) + '\', \'' + escJsAttr(sp.title) + '\')">🐼 Deep Dive with FINORA Assistant</button>'
+        ? '<button type="button" class="pill active ai-only-el" onclick="closeSheet(true); explainChart(\'' + escJsAttr(chartKey) + '\', \'' + escJsAttr(sp.title) + '\')">Deep Dive with FINORA Assistant</button>'
         : '<span class="badge teal">Offline Deterministic Guide</span>';
 
       openSheet(
@@ -22378,7 +22407,7 @@
 
         const lbl = document.getElementById('finoraFloatingLabel');
         if (lbl) {
-          lbl.textContent = active ? 'FINORA Assistant' : (aiOn ? 'FINORA Assistant' : 'Companion');
+          lbl.textContent = 'FINORA Assistant';
         }
         const nest = document.getElementById('companionOrbNest');
         if (active && nest && !nest.querySelector('.panda-svg')) {

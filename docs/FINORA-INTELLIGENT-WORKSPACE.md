@@ -62,3 +62,11 @@ India AA requires consent and eligible regulated FIU participation; no API acces
 3. Merge the approved candidate into main and verify the public demo build and deployment. Do not publish private financial data.
 4. Use the existing private Apps Script deployment process with matched source files and a synthetic workbook; verify authorisation and ingestion compatibility without changing the transaction engine. Retain the previous deployment for rollback.
 5. Review actual usage and only then prioritize deferred capabilities. No further feature expansion is required for this release.
+
+## Responsive workspace refinement (2026-12-13)
+
+- One user-facing assistant identity: FINORA Assistant. Existing character assets, configuration keys and internal function names are retained for compatibility; no second assistant product.
+- Overview begins with current financial position, existing Money Flow and calendar; detailed story is available on demand. No fabricated sparkline when history is insufficient; hide KPI deltas and sparklines in amount-mask mode.
+- Insights has seven focused views rather than a single long list. Existing chart destinations and underlying data remain intact. Category spending comparison uses loaded all-account period aggregates, respects selected accounting mode and period, and is unavailable for incomplete history or account scope.
+- Account details use a responsive wide two-column workspace on desktop and stack on mobile, with concise activity and a direct ledger link. Global add uses the existing manual-entry action. No new financial writes, workbook migration or backend calculations.
+- Release candidate uses existing deployment-test branch; no new branch. Verify CI and deploy main after merge; actual phone/laptop visual acceptance is still required.
