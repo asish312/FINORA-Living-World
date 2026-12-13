@@ -4909,9 +4909,18 @@
 @media(max-width:380px){.cmd-quick-grid{grid-template-columns:1fr}}
 
 @media(max-width:600px){.finora-card-symbol{display:none}.finora-group-summary{gap:5px}.finora-group-summary button{padding:8px 6px}.finora-card-more{min-width:36px;min-height:36px}.finora-assistant-mark{width:34px;height:34px;font-size:23px}}
+
+/* Keyboard accessibility: visible only during keyboard interaction. */
+.finora-skip-link{position:fixed;top:8px;left:12px;z-index:9999;transform:translateY(-150%);background:var(--surface-solid);color:var(--text);border:2px solid var(--accent);border-radius:8px;padding:10px 14px}
+.finora-skip-link:focus{transform:none}
+:where(button,a,input,select,textarea,summary,[role="button"],[tabindex]):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#mainView:focus-visible,[data-card-key]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+[data-card-key],#mainView{scroll-margin-top:140px}
+@media(prefers-reduced-motion:reduce){.sheet,.cmd-dialog{animation:none!important}}
 </style>
 </head>
 <body>
+  <a class="finora-skip-link" href="#mainView">Skip to main content</a>
   <canvas id="cosmicAmbientBg" aria-hidden="true"></canvas>
   <div class="app-frame">
     <aside class="desktop-sidebar" aria-label="Desktop navigation">
@@ -5008,7 +5017,7 @@
           <div class="brand-tagline">See Beyond Your Money.</div>
         </div>
         <div class="workspace-toolbar-title" id="workspaceToolbarTitle" aria-hidden="true">Overview</div>
-        <button type="button" class="icon-btn" id="btnSearch" aria-label="Find or ask FINORA" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Find, explore or ask FINORA">
+        <button type="button" class="icon-btn" id="btnSearch" aria-label="Find or ask FINORA" aria-controls="cmdPaletteBackdrop" aria-expanded="false" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Find, explore or ask FINORA">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="finora-discover-launch-label">Find or ask FINORA</span><kbd aria-hidden="true">Ctrl/⌘ K</kbd>
         </button>
         <div class="topbar-actions">
@@ -5051,7 +5060,7 @@
       <div class="nav-breadcrumb-bar" id="finoraBreadcrumbBar" aria-label="Navigation breadcrumb"></div>
     </header>
 
-    <div id="finoraReconcileNotice" role="status" hidden style="padding:8px 12px;font-size:11px;color:var(--text);background:var(--surface-solid);border-bottom:1px solid var(--accent-border);">Change saved · refreshing calculations. Figures are from the previous snapshot until sync completes.</div><main class="main" id="mainView"></main>
+    <div id="finoraReconcileNotice" role="status" hidden style="padding:8px 12px;font-size:11px;color:var(--text);background:var(--surface-solid);border-bottom:1px solid var(--accent-border);">Change saved · refreshing calculations. Figures are from the previous snapshot until sync completes.</div><main class="main" id="mainView" tabindex="-1" aria-label="Financial workspace"></main>
 
     <div class="finora-ai-floating-wrap" id="finoraCompanionWrap">
       <div class="companion-bubble" id="companionBubble" role="status" aria-live="polite" hidden></div>
@@ -5114,7 +5123,7 @@
         Plan
       </button>
     </nav>
-    <div class="fs-backdrop" id="fsChartModal" role="dialog" aria-modal="true">
+    <div class="fs-backdrop" id="fsChartModal" role="dialog" aria-modal="true" aria-labelledby="fsChartTitle">
       <div class="fs-head">
         <strong id="fsChartTitle">Interactive Visualization</strong>
         <button class="pill active" onclick="closeFullScreenChart()">Close ×</button>
@@ -5480,6 +5489,96 @@
       }
     }
 
+    // Shared modal focus ownership. Inert only sibling branches, never a dialog ancestor.
+    const finoraModalReturns=new Map(),finoraInertBranches=new Map();
+    let finoraActiveModal=null;
+    function finoraTopModal(){
+      return ['cmdPaletteBackdrop','fsChartModal','sheetBackdrop'].map(id=>document.getElementById(id)).find(el=>el?.classList.contains('open'))||null;
+    }
+    function finoraVisible(el){return Boolean(el?.isConnected&&el.getClientRects().length&&!el.closest('[hidden],[inert],[aria-hidden="true"]')&&getComputedStyle(el).visibility!=='hidden');}
+    function finoraFocusable(root){
+      return Array.from(root.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex],[contenteditable="true"]')).filter(el=>el.tabIndex>=0&&!el.disabled&&finoraVisible(el));
+    }
+    function finoraFocus(el){if(!finoraVisible(el))return false;try{el.focus({preventScroll:true});return document.activeElement===el;}catch(e){return false;}}
+    function finoraModalInitial(modal){
+      const target=modal.id==='cmdPaletteBackdrop'?document.getElementById('cmdPaletteInput'):modal.id==='sheetBackdrop'?document.getElementById('btnCloseSheet'):modal.querySelector('.fs-head button');
+      return finoraFocus(target)||finoraFocus(finoraFocusable(modal)[0])||finoraFocus(modal);
+    }
+    function syncFinoraModalFocus(){
+      const next=finoraTopModal(),prev=finoraActiveModal;
+      const trigger=document.getElementById('btnSearch');if(trigger)trigger.setAttribute('aria-expanded',String(next?.id==='cmdPaletteBackdrop'));
+      if(next===prev){if(next&&!next.contains(document.activeElement))finoraModalInitial(next);return;}
+      const active=document.activeElement;
+      finoraInertBranches.forEach((was,el)=>{el.inert=was;});finoraInertBranches.clear();
+      if(next&&!finoraModalReturns.has(next))finoraModalReturns.set(next,active);
+      if(next){
+        for(let node=next;node&&node!==document.body;node=node.parentElement){
+          const parent=node.parentElement;if(!parent)break;
+          Array.from(parent.children).forEach(el=>{
+            if(el===node||/^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(el.tagName)||el.id==='toastStack')return;
+            finoraInertBranches.set(el,Boolean(el.inert));el.inert=true;
+          });
+        }
+        next.setAttribute('tabindex','-1');
+      }
+      finoraActiveModal=next;
+      const closed=prev&&!prev.classList.contains('open');
+      const restore=closed?finoraModalReturns.get(prev):null;
+      if(closed)finoraModalReturns.delete(prev);
+      for(const modal of finoraModalReturns.keys())if(!modal.classList.contains('open'))finoraModalReturns.delete(modal);
+      if(next){
+        if(!(restore&&next.contains(restore)&&finoraFocus(restore)))finoraModalInitial(next);
+      }else if(!finoraFocus(restore))finoraFocus(document.getElementById('btnSearch'))||finoraFocus(document.getElementById('mainView'));
+    }
+    function finoraTrapTab(e,modal){
+      const items=finoraFocusable(modal);if(!items.length){e.preventDefault();finoraFocus(modal);return;}
+      const active=document.activeElement,first=items[0],last=items[items.length-1];
+      if(!items.includes(active)||(e.shiftKey&&active===first)||(!e.shiftKey&&active===last)){e.preventDefault();finoraFocus(e.shiftKey?last:first);}
+    }
+    function finoraKeyboardHandler(e){
+      if(e.defaultPrevented||e.isComposing)return;
+      const key=String(e.key||''),modal=finoraTopModal(),editable=e.target?.closest?.('input,textarea,select,[contenteditable="true"]');
+      if(e.key==='Tab'&&modal){finoraTrapTab(e,modal);return;}
+      if(key==='Escape'&&modal){
+        e.preventDefault();
+        if(modal.id==='cmdPaletteBackdrop')closeCommandPalette();
+        else if(modal.id==='fsChartModal')closeFullScreenChart();
+        else closeSheet();
+        return;
+      }
+      if(key.toLowerCase()==='k'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey){
+        if(modal&&modal.id!=='cmdPaletteBackdrop')return;
+        e.preventDefault();if(e.repeat)return;if(modal)closeCommandPalette();else openCommandPalette();return;
+      }
+      if(key==='Escape'&&!modal){window.FINORA_COMPANION_CTRL?.closePopover();return;}
+      if(!modal&&!editable&&!e.ctrlKey&&!e.metaKey&&e.altKey&&e.shiftKey&&key.toLowerCase()==='g'){
+        e.preventDefault();if(!e.repeat)openFinoraChartNavigator();return;
+      }
+      if(!editable&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&(key==='Enter'||key===' ')){
+        const target=e.target;
+        if(target?.matches?.('[role="button"]:not(button):not(a)')&&!target.matches('[aria-disabled="true"]')){
+          e.preventDefault();if(!e.repeat)target.click();
+        }
+      }
+    }
+    function openFinoraKeyboardGuide(){
+      openSheet('Keyboard & accessibility','<p class="c-muted">Use FINORA without a mouse. Navigation shortcuts do not send AI questions or save financial changes.</p><div class="kv"><span>Ctrl / Cmd + K</span><span>Open or close Discover</span></div><div class="kv"><span>Alt + Shift + G</span><span>Find charts (outside forms)</span></div><div class="kv"><span>Tab / Shift + Tab</span><span>Move focus forward / backward</span></div><div class="kv"><span>Arrow up / down</span><span>Choose Discover results or navigation items</span></div><div class="kv"><span>Enter / Space</span><span>Activate focused controls</span></div><div class="kv"><span>Escape</span><span>Close the active dialog only</span></div><p class="c-muted">Use each chart’s Explain action or existing numerical tables for supporting evidence. Browser and assistive-technology shortcuts may take precedence.</p>');
+    }
+    function openFinoraChartNavigator(){
+      if(finoraTopModal())return;
+      openCommandPalette();
+      const input=document.getElementById('cmdPaletteInput');if(!input)return;
+      input.value='charts';finoraDiscoveryKind='Charts';renderCommandPaletteItems(input.value);
+    }
+    function finoraNavKeys(e){
+      if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+      const target=e.target?.closest?.('button.side-nav-btn,button.nav-btn,button[data-workspace-analytics]');if(!target)return;
+      const nav=target.closest('nav');if(!nav)return;
+      const selector=target.matches('.side-nav-btn')?'.side-nav-btn':target.matches('.nav-btn')?'.nav-btn':'[data-workspace-analytics]';
+      const list=Array.from(nav.querySelectorAll(selector)).filter(finoraVisible),i=list.indexOf(target);if(i<0||!list.length)return;
+      e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?list.length-1:(i+(['ArrowRight','ArrowDown'].includes(e.key)?1:-1)+list.length)%list.length;
+      finoraFocus(list[next]);
+    }
     let overlayScrollLock = null;
     function syncOverlayBodyClass() {
       if (!document || !document.body || !document.body.classList) return;
@@ -5499,6 +5598,7 @@
         body.style.position=saved.position;body.style.top=saved.top;body.style.width=saved.width;root.style.overflow=saved.overflow;
         if (typeof window.scrollTo==='function') window.scrollTo(0,saved.y);
       }
+      syncFinoraModalFocus();
     }
 
     function getAmbientDensity() {
@@ -5753,21 +5853,9 @@
         cmdInp.addEventListener('input', () => {finoraDiscoveryKind='All';renderCommandPaletteItems(cmdInp.value);});
       }
       if(cmdBackdrop)cmdBackdrop.addEventListener('keydown',handleFinoraDiscoveryKey);
-      document.addEventListener('keydown', e => {
-        if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'k') {
-          e.preventDefault();
-          const el = document.getElementById('cmdPaletteBackdrop');
-          if (el && el.classList.contains('open')) closeCommandPalette();
-          else openCommandPalette();
-          return;
-        }
-        if (e.key === 'Escape') {
-          if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.closePopover();
-          closeCommandPalette();
-          closeFullScreenChart();
-          closeSheet();
-        }
-      });
+      document.addEventListener('keydown',finoraKeyboardHandler);
+      document.addEventListener('keydown',finoraNavKeys);
+      document.addEventListener('focusin',e=>{const modal=finoraTopModal();if(modal&&!modal.contains(e.target))finoraModalInitial(modal);});
       document.getElementById('periodSelect').addEventListener('change', e => {
         state.period = e.target.value;
         state.filterCategory = '';
@@ -7727,6 +7815,7 @@
       const cardEl = document.querySelector('[data-card-key="' + key + '"]');
       if (cardEl) {
         cardEl.classList.toggle('is-collapsed', next);
+        const header=cardEl.querySelector('.collapsible[role="button"],.collapsible-trigger[role="button"]');if(header)header.setAttribute('aria-expanded',String(!next));
         if (key === 'flow_canvas_v8') {
           if (next) pauseLivingSankeyOverlay('chartAnaSankey');
           else setTimeout(() => initChartsForActiveTab(key), 35);
@@ -7786,7 +7875,7 @@
       const defFlag = defaultCollapsed ? 'true' : 'false';
       return `
         <div class="card ${extraClass || ''} ${collapsed ? 'is-collapsed' : ''}" data-card-key="${escAttr(key)}">
-          <div class="card-head collapsible" onclick="toggleCardCollapse('${escJsAttr(key)}', ${defFlag})" role="button" tabindex="0">
+          <div class="card-head collapsible" onclick="toggleCardCollapse('${escJsAttr(key)}', ${defFlag})" role="button" tabindex="0" aria-expanded="${!collapsed}">
             <div class="card-head-left">
               <svg class="collapse-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
               <span class="finora-card-symbol">${finoraSemanticIcon(finoraCardIcon(key,title))}</span><span class="card-title">${esc(title)}</span>
@@ -10423,7 +10512,7 @@
             </div>
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;" onclick="event.stopPropagation()">
               ${['all', 'income', 'expenses', 'savings'].map(m =>
-                '<button type="button" class="pill ' + (fMode === m ? 'active' : '') + '" data-journey-filter="' + m + '" style="padding:3px 10px;font-size:10.5px;" onclick="setJourneyFilter(\'' + m + '\')">' + m.charAt(0).toUpperCase() + m.slice(1) + '</button>'
+                '<button type="button" class="pill ' + (fMode === m ? 'active' : '') + '" data-journey-filter="' + m + '" aria-pressed="' + (fMode===m) + '" style="padding:3px 10px;font-size:10.5px;" onclick="setJourneyFilter(\'' + m + '\')">' + m.charAt(0).toUpperCase() + m.slice(1) + '</button>'
               ).join('')}
               <button type="button" class="guide-q-btn" onclick="event.stopPropagation(); openChartGuideSheet('moneyFlowJourney')">? Explain</button><button type="button" class="expand-btn" onclick="navigateFromChart('analytics', 'Overview · Money Flow Journey', 'flow_canvas_v8')">Full Sankey →</button>
             </div>
@@ -10435,7 +10524,7 @@
               <canvas class="mfj-canvas-layer" id="mfjParticleCanvas" aria-hidden="true"></canvas>
 
               <div class="mfj-col left">
-                <div class="mfj-node tall" id="mfjNodeIncome" data-node-role="income" data-signal-topic="income" data-signal-color="#38BDF8" data-node-val="${state.masked?1:hideInc?totalExpensesAll:Math.max(1,k.eligibleIncome||0)}" style="--node-color:#38BDF8;" onclick="state.ledgerType='income'; navigateFromChart('ledger', 'Overview · Money Flow Journey', 'home_flow_journey');">
+                <div class="mfj-node tall" id="mfjNodeIncome" role="button" tabindex="0" data-node-role="income" data-signal-topic="income" data-signal-color="#38BDF8" data-node-val="${state.masked?1:hideInc?totalExpensesAll:Math.max(1,k.eligibleIncome||0)}" style="--node-color:#38BDF8;" onclick="state.ledgerType='income'; navigateFromChart('ledger', 'Overview · Money Flow Journey', 'home_flow_journey');">
                   <span class="mfj-node-ico" style="--node-color:#38BDF8;width:32px;height:32px;">
                     <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="16" cy="12" r="1.5"/></svg>
                   </span>
@@ -10455,7 +10544,7 @@
                     ? ("filterLedgerByCat('" + escJsAttr(c.filterTarget) + "', 'Overview · Money Flow Journey', 'home_flow_journey')")
                     : "navigateFromChart('analytics', 'Overview · Money Flow Journey', 'home_flow_journey')";
                   return `
-                    <div class="mfj-node ${fMode === 'savings' ? 'is-dimmed' : ''}" id="mfjCatNode_${idx}" data-node-role="category" data-node-idx="${idx}" data-node-color="${col}" data-signal-topic="expenses" data-signal-name="${escAttr(c.label)}" data-signal-color="${col}" data-node-val="${state.masked?1:c.amount}" style="--node-color:${col};" onclick="${clickAction}">
+                    <div class="mfj-node ${fMode === 'savings' ? 'is-dimmed' : ''}" id="mfjCatNode_${idx}" role="button" tabindex="0" data-node-role="category" data-node-idx="${idx}" data-node-color="${col}" data-signal-topic="expenses" data-signal-name="${escAttr(c.label)}" data-signal-color="${col}" data-node-val="${state.masked?1:c.amount}" style="--node-color:${col};" onclick="${clickAction}">
                       <span class="mfj-node-ico" style="--node-color:${col};">${getCategoryIconSvg(c.label)}</span>
                       <div style="min-width:0;flex:1;">
                         <div class="mfj-node-title">${esc(c.label)}</div>
@@ -10470,7 +10559,7 @@
               </div>
               <div class="mfj-mobile-arrow" aria-hidden="true">↓ Retained savings vs total outflow ↓</div>
               <div class="mfj-col right">
-                <div class="mfj-node dest ${fMode === 'expenses' ? 'is-dimmed' : ''}" id="mfjNodeSavings" data-node-role="savings_dest" data-node-color="#35D6B0" data-signal-topic="savings" data-signal-color="#35D6B0" data-node-val="${state.masked?1:Math.max(1,totalSavingsAndSip)}" style="--node-color:#35D6B0;" onclick="navigateFromChart('accounts', 'Overview · Money Flow Journey', 'home_flow_journey');">
+                <div class="mfj-node dest ${fMode === 'expenses' ? 'is-dimmed' : ''}" id="mfjNodeSavings" role="button" tabindex="0" data-node-role="savings_dest" data-node-color="#35D6B0" data-signal-topic="savings" data-signal-color="#35D6B0" data-node-val="${state.masked?1:Math.max(1,totalSavingsAndSip)}" style="--node-color:#35D6B0;" onclick="navigateFromChart('accounts', 'Overview · Money Flow Journey', 'home_flow_journey');">
                   <span class="mfj-node-ico" style="--node-color:#35D6B0;width:32px;height:32px;">
                     <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
                   </span>
@@ -10481,7 +10570,7 @@
                   </div>
                 </div>
 
-                <div class="mfj-node dest ${(fMode === 'savings' || fMode === 'income') ? 'is-dimmed' : ''}" id="mfjNodeExpenses" data-node-role="expenses_dest" data-node-color="#38BDF8" data-signal-topic="expenses" data-signal-color="#38BDF8" data-node-val="${state.masked?1:Math.max(1,totalExpensesAll)}" style="--node-color:#38BDF8;" onclick="state.ledgerQuickChip='expense'; navigateFromChart('ledger', 'Overview · Money Flow Journey', 'home_flow_journey');">
+                <div class="mfj-node dest ${(fMode === 'savings' || fMode === 'income') ? 'is-dimmed' : ''}" id="mfjNodeExpenses" role="button" tabindex="0" data-node-role="expenses_dest" data-node-color="#38BDF8" data-signal-topic="expenses" data-signal-color="#38BDF8" data-node-val="${state.masked?1:Math.max(1,totalExpensesAll)}" style="--node-color:#38BDF8;" onclick="state.ledgerQuickChip='expense'; navigateFromChart('ledger', 'Overview · Money Flow Journey', 'home_flow_journey');">
                   <span class="mfj-node-ico" style="--node-color:#38BDF8;width:32px;height:32px;">
                     <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
                   </span>
@@ -11676,7 +11765,7 @@
       pushNavHistory({trail:[{label:'Insights',tab:'analytics',cardKey:''},{label:g.label,tab:'analytics',cardKey:key}],cardKey:key,label:g.label,drawer:null});
       scrollToAnalyticsCard(key);
     }
-    function scrollToAnalyticsCard(cardKey) {
+    function scrollToAnalyticsCard(cardKey,focusCard=false) {
       if(state.tab==='analytics'&&workspaceAnalyticsGroups().some(g=>g.keys.includes(cardKey))){
         state.activeCardFocus=cardKey;applyWorkspaceAnalyticsFocus(cardKey);
       }
@@ -11687,7 +11776,8 @@
         toggleCardCollapse(cardKey, true);
       }
       if(state.tab==='analytics'&&state.echartsReady&&window.echarts&&!el.classList.contains('is-collapsed'))initChartsForActiveTab(cardKey);
-      el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      if(focusCard){el.setAttribute('tabindex','-1');const heading=el.querySelector('.card-title,.story-chapter-head strong');if(heading&&!el.hasAttribute('aria-label'))el.setAttribute('aria-label',heading.textContent.trim());finoraFocus(el);}
+      el.scrollIntoView({ behavior: focusCard||prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
     }
 
     function renderAnalyticsTab() {
@@ -15962,7 +16052,7 @@
         });
     }
 
-    const FINORA_UI_BUILD = '2026-12-12-guide-nav-1';
+    const FINORA_UI_BUILD = '2026-12-13-accessibility-1';
 
     function runFinoraSystemCheck() {
       const el = document.getElementById('finoraSystemCheck');
@@ -16017,6 +16107,7 @@
         </div>
         </details>
         ${group('diagnostics','About & diagnostics')}
+        <button type="button" class="pill" onclick="openFinoraKeyboardGuide()">Keyboard &amp; accessibility</button>
         <div class="kv">
           <span>Release Version</span><span class="badge teal">FINORA v1.0.0</span></div>
         <details class="story-box" style="margin:8px 0;">
@@ -16192,9 +16283,7 @@
       const topOrb = document.getElementById('btnCopilot');
       if (topOrb) {
         topOrb.setAttribute('aria-expanded', 'false');
-        if (wasAi && state.orbReturnFocusEl && typeof state.orbReturnFocusEl.focus === 'function') {
-          try { state.orbReturnFocusEl.focus(); } catch (e) {}
-        }
+        // Dialog return focus is managed centrally after the overlay closes.
       }
       state.orbReturnFocusEl = null;
       document.getElementById('sheetBackdrop').classList.remove('open');
@@ -17182,6 +17271,7 @@
       disposeChart('fullscreen');
 
       setTimeout(() => {
+        if(!modal.classList.contains('open'))return;
         const a = getActiveAnalytics();
         const hideInc = state.bootstrap.privacy && state.bootstrap.privacy.hideIncome;
         const fsCanvasOv = document.getElementById('fsSankeyParticles');
@@ -17256,7 +17346,7 @@
       backdrop.classList.remove('open');backdrop.style.height='';backdrop.style.top='';
       const inp=document.getElementById('cmdPaletteInput');inp?.setAttribute('aria-expanded','false');inp?.removeAttribute('aria-activedescendant');
       window.visualViewport?.removeEventListener('resize',finoraDiscoveryViewport);window.visualViewport?.removeEventListener('scroll',finoraDiscoveryViewport);
-      syncOverlayBodyClass();if(discoveryFocus&&typeof discoveryFocus.focus==='function')discoveryFocus.focus();discoveryFocus=null;flushFinoraHydration();
+      syncOverlayBodyClass();discoveryFocus=null;flushFinoraHydration();
     }
     function syncFinoraDiscoveryActive(items,scroll=false){
       const inp=document.getElementById('cmdPaletteInput');
@@ -17265,7 +17355,7 @@
     }
     function handleFinoraDiscoveryKey(e){
       const backdrop=document.getElementById('cmdPaletteBackdrop'),inp=document.getElementById('cmdPaletteInput');
-      if(!backdrop?.classList.contains('open'))return;
+      if(!backdrop?.classList.contains('open')||e.isComposing||e.defaultPrevented)return;
       const items=Array.from(document.querySelectorAll('#cmdPaletteList [data-discovery-id]'));
       if(e.key==='ArrowDown'||e.key==='ArrowUp'){
         if(e.target!==inp&&!items.includes(e.target))return;e.preventDefault();if(!items.length)return;
@@ -17273,11 +17363,7 @@
         if(e.target!==inp)inp.focus();syncFinoraDiscoveryActive(items,true);
       }else if(e.key==='Enter'&&e.target===inp){e.preventDefault();items[finoraDiscoveryActive]?.click();}
       else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeCommandPalette();}
-      else if(e.key==='Tab'){
-        const f=Array.from(backdrop.querySelectorAll('button:not([disabled]),input,select')).filter(el=>el.getClientRects().length);
-        if(!f.length)return;if(e.shiftKey&&document.activeElement===f[0]){e.preventDefault();f[f.length-1].focus();}
-        else if(!e.shiftKey&&document.activeElement===f[f.length-1]){e.preventDefault();f[0].focus();}
-      }
+      else if(e.key==='Tab')finoraTrapTab(e,backdrop);
     }
     // Intelligent Simplicity — scoped, deterministic discovery.
     function discoveryNorm(v){return String(v??'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');}
@@ -17303,8 +17389,19 @@
       const add=(kind,title,sub,keywords,fn,suggest=false,amount=null,currency='INR')=>out.push({id:'find-'+out.length,kind,title:String(title||''),sub:String(sub||''),keywords,fn,suggest,amount,currency});
       const page=(title,key,sub,kw)=>add('Pages',title,sub,kw,()=>switchTab(key,true),true);
       page('Overview','home','Your financial position','home today readiness');page('Insights','analytics','Spending and money flow','charts patterns');page('Transactions','ledger','Ledger and review','records search');page('Accounts','accounts','Balances and wealth','bank credit card');page('Plan','planning','Upcoming commitments and scenarios','future forecast');page('Data Health','integrity','Reconciliation and exceptions','trust pending duplicates conflicts');page('FINORA Guide','guide','Principles and priorities','security growth living giving');
-      const chart=(title,tab,card,kw)=>add('Tools',title,'Open visualization',kw,()=>{switchTab(tab,true);scrollToAnalyticsCard(card);},true);
+      const chart=(title,tab,card,kw)=>add('Charts',title,'Open visualization','charts graph visualization '+kw,()=>{if(!state.bootstrap){showToast('info','Charts unavailable','Wait for data to load.');return;}switchTab(tab,true);scrollToAnalyticsCard(card,true);},true);
       chart('Money Flow Journey','home','home_flow_journey','sankey river cash flow');chart('Daily Spending Calendar','analytics','flow_heatmap','calendar heatmap rhythm');chart('Financial Weather','planning','plan_weather','forecast cash flow bills');chart('Net Worth Storyline','accounts','acc_networth','wealth history');chart('Scenario Simulator','planning','plan_simulator','what if stress');
+      chart('Full Sankey','analytics','flow_canvas_v8','money river map allocation');
+      chart('Monthly Cash Bridge','analytics','flow_waterfall','cash flow waterfall ratios');
+      chart('Category & merchant breakdown','analytics','flow_cat_breakdown','spending treemap');
+      chart('Merchant constellation','analytics','flow_constellation','merchant patterns');
+      chart('Spending by account','analytics','flow_account_spend','account consumption');
+      chart('Financial trends','analytics','flow_trajectory','trend comparison');
+      chart('Category spending comparison','analytics','flow_pivot','table period pivot');
+      chart('Spending habits','analytics','flow_spending_dna','habits spending dna');
+      chart('Safe-spend runway','analytics','flow_salary_burn','salary burn pace');
+      chart('Net worth & reserve progression','analytics','flow_wealth_prog','wealth savings reserve');
+      add('Tools','Keyboard & accessibility','Keyboard shortcut guide','keyboard accessibility shortcuts help',openFinoraKeyboardGuide);
       add('Tools','Protection & rewards','Configured insurance dates and reward value calculator','insurance renewal rewards points expiry',openFinoraProtection,true);
       add('Tools','Safe Daily','Calculation and evidence','safe spend allowance budget',()=>openWhyNumberSheet('safeToSpend'));
       add('Tools','Financial readiness','Score and calculation','health ratio',openHealthScoreSheet);
@@ -17429,9 +17526,9 @@
       }
       const q=String(rawQuery||'').trim().slice(0,120),index=getDiscoveryIndex();
       const ranked=discoveryRank(index,q,state.masked,80);
-      const kinds=['All','Merchants','Transactions','Categories','Accounts','Pages','Tools','Commitments'];
+      const kinds=['All','Charts','Merchants','Transactions','Categories','Accounts','Pages','Tools','Commitments'];
       const hits=(finoraDiscoveryKind==='All'?ranked:discoveryRank(index.filter(x=>x.kind===finoraDiscoveryKind),q,state.masked,40)).slice(0,40);
-      const icons={Pages:'↗',Tools:'◇',Merchants:'◉',Transactions:'↔',Categories:'▤',Accounts:'▣',Commitments:'◷'};
+      const icons={Pages:'↗',Charts:'▥',Tools:'◇',Merchants:'◉',Transactions:'↔',Categories:'▤',Accounts:'▣',Commitments:'◷'};
       const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');
       if(scopeLabel)scopeLabel.textContent=[finoraDiscoveryScope==='history'?'All loaded history':state.period,state.viewMode==='income_month'?'Income month':state.viewMode==='budget_month'?'Budget month':'Calendar month',state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].filter(Boolean).join(' · ');
       window._cmdPaletteRegistry=Object.create(null);
@@ -17445,7 +17542,7 @@
           return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+id+'" data-discovery-id="'+id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+id+'\')">'+finoraSemanticIcon('ask')+'<div class="finora-discover-row-copy"><strong>'+esc(question)+'</strong><div class="c-muted">Prepare question · review before sending</div></div><span aria-hidden="true">↗</span></button>';
         }).join(''):'';
         const askSection=askRows?'<div class="cmd-section-lbl">Ask FINORA · Suggested for this page</div>'+askRows:'<div class="finora-discover-context">Local discovery is available. Ask FINORA requires AI to be enabled and an eligible privacy and sync state.</div>';
-        output+='<div class="cmd-section-lbl">Explore this workspace</div><div class="cmd-quick-grid">'+quick.map(([title,label])=>{const x=index.find(y=>y.title===title);return x?row(x,label):'';}).join('')+'</div>'+askSection+'<div class="cmd-section-lbl">Go to</div>'+index.filter(x=>x.kind==='Pages'&&!quick.some(y=>y[0]===x.title)).map(x=>row(x)).join('')+'<div class="cmd-section-lbl">More tools</div>'+index.filter(x=>x.kind==='Tools'&&!quick.some(y=>y[0]===x.title)).map(x=>row(x)).join('');
+        output+='<div class="cmd-section-lbl">Explore this workspace</div><div class="cmd-quick-grid">'+quick.map(([title,label])=>{const x=index.find(y=>y.title===title);return x?row(x,label):'';}).join('')+'</div>'+askSection+'<div class="cmd-section-lbl">Go to</div>'+index.filter(x=>x.kind==='Pages'&&!quick.some(y=>y[0]===x.title)).map(x=>row(x)).join('')+'<div class="cmd-section-lbl">More tools</div>'+index.filter(x=>(x.kind==='Tools'||x.kind==='Charts')&&!quick.some(y=>y[0]===x.title)).map(x=>row(x)).join('');
       }else{
         output+='<div class="quick-chip-bar" role="presentation">'+kinds.map(k=>'<button type="button" class="pill '+(finoraDiscoveryKind===k?'active':'')+'" onclick="setDiscoveryKind(\''+k+'\')">'+k+'</button>').join('')+'</div>';
         output+='<div class="cmd-section-lbl">'+hits.length+' matching results'+(hits.length===40?' · first 40':'')+'</div>'+hits.map(x=>row(x)).join('');
