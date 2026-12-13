@@ -7,7 +7,7 @@
       const hide = !b || state.masked || Boolean(b.privacy && b.privacy.hideIncome);
       if (hide) {
         shell.hidden = true;
-        list.textContent = '';
+        list.textContent = '';list.dataset.signature='';
         return;
       }
       const groups = getNormalizedAccountGroups();
@@ -27,17 +27,18 @@
       if (list.dataset.signature !== signature || !list.childElementCount) {
         list.textContent = '';
         grouped.forEach((accounts, group) => {
-          const title = document.createElement('div');
-          title.className = 'workspace-account-group';
-          title.textContent = group;
-          list.appendChild(title);
+          const section = document.createElement('details');
+          section.className='workspace-account-group-details';
+          const title = document.createElement('summary');
+          title.textContent = group+' ('+accounts.length+')';
+          section.appendChild(title);list.appendChild(section);
           accounts.forEach(account => {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'workspace-account-btn';
             button.textContent = account.label;
             button.addEventListener('click', () => openAccountDetailSheet(account.code));
-            list.appendChild(button);
+            section.appendChild(button);
           });
         });
         list.dataset.signature = signature;
@@ -81,19 +82,44 @@
 
     // Workspace notification model: read-only, session-level acknowledgements.
     // No private labels, amounts, account IDs or source messages in notice identifiers.
-    function workspaceNoticeModel(b, freshness, currentScope, today) {
+    function workspacePendingVerifierCount(b) {
+      const q=b&&b.aiQueue;
+      if(!q)return 0;
+      if(Array.isArray(q.items))return q.items.filter(x=>x&&x.isPending).length;
+      const count=Number(q.pendingCount);return Number.isFinite(count)&&count>0?Math.floor(count):0;
+    }
+    function workspaceReminderDays() {
+      if([0,1,3,7].includes(state.workspaceReminderDays))return state.workspaceReminderDays;
+      try {const val=localStorage.getItem('finora_workspace_reminder_days');if(val!==null&&[0,1,3,7].includes(Number(val)))return Number(val);}catch(e){}
+      return 3;
+    }
+    function setWorkspaceReminderDays(value) {
+      if(![0,1,3,7].includes(Number(value)))return;
+      state.workspaceReminderDays=Number(value);
+      try{localStorage.setItem('finora_workspace_reminder_days',String(value));}catch(e){}
+      syncWorkspaceNotificationBadge();refreshWorkspaceOverviewExtras();openWorkspaceNotifications();
+    }
+    function workspaceNoticeModel(b, freshness, currentScope, today, reminderDays=3) {
       const out = [];
-      if (/history incomplete|sync error|sync failed/i.test(freshness || '')) out.push({key:'sync-failed',kind:'Action',title:'Data synchronization needs attention',detail:'Loaded history may be incomplete',action:'refresh'});
+      const add=(key,kind,title,detail,action,priority,cta)=>out.push({key,kind,title,detail,action,priority,cta});
+      if (/history incomplete|sync error|sync failed/i.test(freshness || '')) add('sync-failed','Action','Synchronization needs attention','Some records may not be current. Retry the connection.','refresh','action','Retry sync');
       if (!b) return out;
       const dq = b.dataIntegrity || {}, f = b.forecast || {};
       const urgent = Number(dq.urgentActionableCount);
       const total = Number(dq.actionableLooseEndsCount);
-      if (Number.isFinite(urgent) && urgent > 0) out.push({key:'review:'+urgent,kind:'Action',title:'Financial records need attention',detail:urgent+' urgent checks · all accounts',action:'health'});
-      if (Number.isFinite(total) && Number.isFinite(urgent) && total > urgent) out.push({key:'mapping:'+(total-urgent),kind:'System',title:'Account mapping cleanup',detail:(total-urgent)+' additional records · all accounts',action:'health'});
+      const pending=workspacePendingVerifierCount(b);
+      if(pending>0)add('verifier:'+pending,'Action','Verifier confirmation needed',pending+' proposed correction'+(pending===1?'':'s')+' awaiting your decision.','verifier','action','Review corrections');
+      if (Number.isFinite(urgent) && urgent > 0) add('review:'+urgent,'Action','Ledger review needed',urgent+' urgent checks · all accounts','health','action','Review ledger');
+      if (!b.isPartialHistory && dq.isReconciled===false) add('balance-check','System','Balance difference noted','Ledger and balance evidence need comparison. Separate from urgent transaction reviews.','health','info','Check balances');
+      if (Number.isFinite(total) && Number.isFinite(urgent) && total > urgent) add('mapping:'+(total-urgent),'System','Account mapping cleanup',(total-urgent)+' additional records · all accounts','health','info','Inspect');
       if (currentScope && !b.isPartialHistory && !(b.privacy && b.privacy.hideIncome)) {
-        if (f.shortfallRisk) out.push({key:'forecast-risk',kind:'Action',title:'Forecast buffer risk',detail:'Conditional forecast · inspect assumptions in Plan',action:'plan'});
+        if (f.shortfallRisk) add('forecast-risk','Action','Forecast buffer risk','Projected cash may fall below the configured buffer.','plan','action','Check forecast');
         const next = (f.upcomingEvents || []).filter(e=>e.kind==='commitment' && /^\d{4}-\d{2}-\d{2}$/.test(e.date||'') && (!today||e.date>=today)).sort((a,z)=>String(a.date).localeCompare(String(z.date)))[0];
-        if (next) out.push({key:'commitment:'+next.date,kind:'Upcoming',title:'Upcoming configured commitment',detail:next.date+' · forecast schedule, not payment confirmation',action:'plan'});
+        if(next){
+          const days=today?Math.round((Date.parse(next.date+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000):null;
+          const near=reminderDays>0&&days!==null&&days>=0&&days<=reminderDays;
+          add('commitment:'+next.date,'Upcoming','Upcoming commitment',(days===null?next.date:days===0?'Due today':'Due in '+days+' day'+(days===1?'':'s'))+' · schedule only, not payment confirmation','plan',near?'reminder':'info','View plan');
+        }
       }
       return out;
     }
@@ -102,12 +128,13 @@
       const b = state.bootstrap;
       const scoped = b && b.periodAnalytics && b.periodAnalytics[state.viewMode] && b.periodAnalytics[state.viewMode][state.period];
       const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);
-      return workspaceNoticeModel(b, state.workspaceSyncFailed?'Sync error':fresh ? fresh.textContent : '', Boolean(!state.filterAccount && !state.masked && scoped && scoped.isPartialMonth && state.period===today.slice(0,7)),today);
+      return workspaceNoticeModel(b, state.workspaceSyncFailed?'Sync error':fresh ? fresh.textContent : '', Boolean(!state.filterAccount && !state.masked && scoped && scoped.isPartialMonth && state.period===today.slice(0,7)),today,workspaceReminderDays());
     }
     function workspaceReadSet() {
       if (!state.workspaceReadNotices) state.workspaceReadNotices = new Set();
       return state.workspaceReadNotices;
     }
+    function workspaceAttentionCount(notices,read) {return notices.filter(n=>n.priority==='action'||(n.priority==='reminder'&&!read.has(n.key))).length;}
     function syncWorkspaceNotificationBadge() {
       const badge = document.getElementById('workspaceNoticeCount');
       const btn = document.getElementById('btnWorkspaceNotice');
@@ -115,17 +142,21 @@
       const notices = getWorkspaceNotices(), read = workspaceReadSet();
       const keys = new Set(notices.map(n=>n.key));
       for (const key of read) if (!keys.has(key)) read.delete(key);
-      const n = notices.filter(x=>!read.has(x.key)).length;
+      const n = workspaceAttentionCount(notices,read);
       badge.hidden = !n; badge.textContent = n > 9 ? '9+' : String(n);
-      btn.setAttribute('aria-label','Notifications'+(n?' · '+n+' unread':''));
+      btn.setAttribute('aria-label','Attention centre'+(n?' · '+n+' items need attention':' · No urgent attention'));
+      btn.title=n?n+' attention items':'Attention centre';
     }
     function markWorkspaceNoticesRead() {
-      getWorkspaceNotices().forEach(n=>workspaceReadSet().add(n.key));
-      syncWorkspaceNotificationBadge(); openWorkspaceNotifications();
+      getWorkspaceNotices().filter(n=>n.priority==='reminder').forEach(n=>workspaceReadSet().add(n.key));
+      syncWorkspaceNotificationBadge();refreshWorkspaceOverviewExtras();openWorkspaceNotifications();
     }
     function openWorkspaceNoticeAction(action) {
       closeSheet();
-      if (action==='health') switchTab('integrity',true);
+      if (action==='health'||action==='verifier') {
+        switchTab('integrity',true);
+        if(action==='verifier'){const q=document.getElementById('workspaceVerifierQueue');if(q&&q.scrollIntoView)q.scrollIntoView({block:'start',behavior:'auto'});}
+      }
       else if (action==='plan') switchTab('planning',true);
       else if (action==='refresh') document.getElementById('btnRefresh').click();
     }
@@ -133,8 +164,11 @@
     function openWorkspaceNotifications() {
       const notices = getWorkspaceNotices(), read = workspaceReadSet();
       const filter=state.workspaceNoticeFilter||'All';
-      const rows = notices.filter(n=>filter==='All'||n.kind===filter).map(n=>'<div class="workspace-notice"><div><small class="c-muted">'+esc(n.kind)+(read.has(n.key)?' · Read':' · New')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">Open →</button></div>').join('');
-      openSheet('Notifications', '<p class="c-muted">Current loaded evidence · '+esc(state.period||'Not loaded')+' · Read state lasts for this session only. Reading does not resolve financial issues.</p><div class="quick-chip-bar">'+['All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">'+(state.bootstrap?'No matching notifications in this scope.':'Financial data has not loaded yet.')+'</p>')+'<button class="pill" onclick="markWorkspaceNoticesRead()">Mark all read</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
+      const count=workspaceAttentionCount(notices,read);
+      const selected=notices.filter(n=>filter==='All'||n.kind===filter).sort((a,b)=>({action:0,reminder:1,info:2}[a.priority]-({action:0,reminder:1,info:2}[b.priority])));
+      const rows=selected.map(n=>'<div class="workspace-attention-row" data-priority="'+n.priority+'"><div><small class="c-muted">'+(n.priority==='action'?'Action required':n.priority==='reminder'&&!read.has(n.key)?'Reminder':'For your awareness')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">'+esc(n.cta)+' →</button></div>').join('');
+      const status=count?count+' item'+(count===1?'':'s')+' need your attention':!state.bootstrap?'Waiting for financial data':state.bootstrap.isPartialHistory?'Current view ready · history still incomplete':'Nothing urgent right now';
+      openSheet('Your attention','<strong>'+esc(status)+'</strong><p class="c-muted">Only unresolved actions and nearby reminders activate the bell. Acknowledging a reminder does not approve a correction or mark a bill paid.</p><div class="quick-chip-bar">'+['All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">No matching items in the loaded scope.</p>')+'<div class="workspace-config-row"><label for="workspaceReminderDays">Bill reminders</label><select id="workspaceReminderDays" onchange="setWorkspaceReminderDays(this.value)">'+[0,1,3,7].map(n=>'<option value="'+n+'" '+(n===workspaceReminderDays()?'selected':'')+'>'+(n===0?'Off':n+' day'+(n===1?'':'s')+' before')+'</option>').join('')+'</select></div><p class="c-muted">Reminder preference is browser-local; acknowledgements last for this session.</p><button class="pill" onclick="markWorkspaceNoticesRead()">Acknowledge reminders</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
     }
     function openWorkspaceFeedback() {
       openSheet('Send feedback','<p>Report a reproducible issue or suggest a feature in the FINORA repository.</p><p class="c-muted">GitHub issues are public. Remove account names, balances, transaction IDs, source messages, workbook URLs and credentials. FINORA does not attach or transmit any ledger information.</p><a class="pill active" target="_blank" rel="noopener noreferrer" href="https://github.com/asish312/FINORA-Living-World/issues/new">Open feedback form ↗</a>');
@@ -169,13 +203,18 @@
       try{localStorage.removeItem('finora_workspace_widgets_v1');}catch(e){}
       if(state.tab==='home')renderActiveTab();openWorkspaceCustomize();
     }
+    function refreshWorkspaceOverviewExtras() {
+      const el=document.getElementById('workspaceOverviewExtras');if(!el||!state.bootstrap||!['home','flow'].includes(state.tab))return;
+      if(document.activeElement&&el.contains&&el.contains(document.activeElement))return;
+      const a=getActiveAnalytics();if(a)el.innerHTML=renderWorkspaceOverviewExtras(a);
+    }
     function renderWorkspaceOverviewExtras(a) {
       const prefs=workspaceWidgetPrefs(), b=state.bootstrap||{}, sb=a.salaryBurn||{};
-      const eligible=!state.filterAccount&&a.isPartialMonth&&!b.isPartialHistory&&!b.privacy?.hideIncome;
-      const notices=getWorkspaceNotices().filter(n=>n.kind==='Action');
+      const eligible=!state.filterAccount&&a.isPartialMonth&&!b.isPartialHistory&&!b.privacy?.hideIncome&&Number.isFinite(sb.remainingSafePool);
+      const notices=getWorkspaceNotices().filter(n=>n.priority==='action'||(n.priority==='reminder'&&!workspaceReadSet().has(n.key)));
       const cards=[];
       if(prefs.capacity) cards.push('<div class="card"><h3>Available to live</h3><div class="hero-val num">'+esc(eligible?fmtAmt(sb.remainingSafePool):'Unavailable')+'</div><p class="c-muted">Estimated remaining safe pool · not a spending guarantee.</p><button class="pill" onclick="openWhyNumberSheet(\'safeToSpend\')">Calculation</button></div>');
-      if(prefs.attention) cards.push('<div class="card" data-workspace-tone="'+(notices.length?'attention':'quiet')+'"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
+      if(prefs.attention&&notices.length) cards.push('<div class="card" data-workspace-tone="'+(notices.length?'attention':'quiet')+'"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
       return cards.length?'<div class="workspace-extra-grid">'+cards.join('')+'</div>':'';
     }
 

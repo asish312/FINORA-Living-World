@@ -70,3 +70,10 @@ India AA requires consent and eligible regulated FIU participation; no API acces
 - Insights has seven focused views rather than a single long list. Existing chart destinations and underlying data remain intact. Category spending comparison uses loaded all-account period aggregates, respects selected accounting mode and period, and is unavailable for incomplete history or account scope.
 - Account details use a responsive wide two-column workspace on desktop and stack on mobile, with concise activity and a direct ledger link. Global add uses the existing manual-entry action. No new financial writes, workbook migration or backend calculations.
 - Release candidate uses existing deployment-test branch; no new branch. Verify CI and deploy main after merge; actual phone/laptop visual acceptance is still required.
+
+## Experience refinement
+
+- Attention centre prioritizes pending verifier confirmation, urgent ledger review and actual synchronization/forecast risk. Nearby scheduled commitments use a configurable browser-local 0/1/3/7-day reminder window; other information is quiet. Acknowledgement never resolves an action. Balance differences are separate diagnostics.
+- Symbolic four-dimension assembly uses real response events instead of timed percentage claims, respects reduced motion and avoids fabricated sparkline placeholders. Warm refresh retains previous snapshot until the response; history-dependent Overview extras update in place.
+- Scrollable sidebar interior with fixed footer and independently collapsed account groups; themed thin scrollbars. Single interactive desktop Add transaction action; mobile FAB retained. Account shortcuts and evidence disclosure refined; direct account overview precedes security analysis. Optional quick-start uses existing routes.
+- No backend, ledger, sheet, or accounting contract changes. Browser/device acceptance remains necessary; no claim of market leadership.
