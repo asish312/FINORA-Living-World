@@ -16,7 +16,7 @@ Gemini must never write directly to Transaction Log.
 | Gemini suggestion | Proposes a short factual Purpose based on linked source evidence | Daily Gemini Task, if configured |
 | Approved suggestion application | Validates and applies a human-approved queue row | Manually or via Apps Script time-driven trigger |
 
-Do not mix these responsibilities. The Shortcut must not ask for Purpose.
+Do not mix these responsibilities. The Shortcut must not invent Purpose or invoke this optional Gemini suggestion workflow. It **does** ask the user for factual Purpose when the transaction engine returns `ASK_PURPOSE`; see the [iOS Shortcut contract](../integrations/ios-shortcut-setup.md).
 
 ## Optional queue schema
 

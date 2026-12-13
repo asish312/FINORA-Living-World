@@ -27,7 +27,7 @@ INPUT METADATA
 SOURCE_TYPE: {{SOURCE_TYPE}}
 RECEIVED_AT: {{RECEIVED_AT_OR_NA}}
 CAPTURED_AT: {{CAPTURED_AT}}
-ORIGINAL MESSAGE:
+MESSAGE:
 {{COMPLETE_ORIGINAL_MESSAGE}}
 
 Use the complete original email as context. When subject and body differ, trust the body for transaction facts. Use RECEIVED_AT only as the original message's delivery/receipt timestamp when the capture source genuinely provides it. CAPTURED_AT is when the Shortcut processed or shared the message. These timestamps are metadata, not proof of the transaction time.

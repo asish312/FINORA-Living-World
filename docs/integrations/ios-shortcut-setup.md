@@ -76,7 +76,7 @@ Standardized AI input envelope:
 SOURCE_TYPE: SMS
 RECEIVED_AT: 2026-10-18T10:16:36+05:30
 CAPTURED_AT: 2026-10-18T10:17:02+05:30
-ORIGINAL MESSAGE:
+MESSAGE:
 [complete original SMS/email]
 ~~~
 
@@ -128,7 +128,7 @@ The screenshots/build should therefore map the output of **Get Device Is Locked*
 
 ## Response routing
 
-Use <code>nextAction</code> as the primary router.
+Use <code>nextAction</code> as the primary router. After a successful category update, read the updated response and route again; do not end the Shortcut merely because a category is assigned. <code>needsEnrichment</code> is true if category classification or Purpose is still required, while <code>nextAction</code> controls whether the current response should interact. Replay/reconciliation receipts and deferred review are not invitations to open competing prompts. If classification returns no reliable category, preserve the incomplete record for later enrichment rather than inventing a value.
 
 | nextAction | Shortcut action |
 |---|---|
