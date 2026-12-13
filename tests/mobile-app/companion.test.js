@@ -1892,3 +1892,48 @@ function testUnifiedAskAndMutationReceipts(){
  console.log('[PASS] Unified Ask FINORA privacy gates, receipt request reuse, refresh state and preserved write ordering');
 }
 testUnifiedAskAndMutationReceipts();
+
+
+// Keyboard routing must remain deterministic and never trigger writes or AI.
+function testFinoraKeyboardAccessibility() {
+  const html=read('src/mobile-app/Index.html');
+  const start=html.indexOf('    function finoraKeyboardHandler(e){');
+  const end=html.indexOf('    function openFinoraKeyboardGuide()',start);
+  assert.ok(start>=0&&end>start);
+  const source=html.slice(start,end);
+  const run=(key,options={},modal=null,editable=false)=>{
+    const calls=[];
+    const target={closest:()=>editable?{}:null,matches:q=>q.startsWith('[role="button"]'),click:()=>calls.push('activate')};
+    const box={
+      e:{key,target,preventDefault:()=>calls.push('prevent'),...options},
+      finoraTopModal:()=>modal?{id:modal}:null,
+      finoraTrapTab:()=>calls.push('trap'),
+      closeCommandPalette:()=>calls.push('close command'),
+      closeFullScreenChart:()=>calls.push('close chart'),
+      closeSheet:()=>calls.push('close sheet'),
+      openCommandPalette:()=>calls.push('open command'),
+      openFinoraChartNavigator:()=>calls.push('open charts'),
+      window:{FINORA_COMPANION_CTRL:{closePopover:()=>calls.push('close companion')}}
+    };
+    vm.runInNewContext(source+'\nfinoraKeyboardHandler(e);',box);
+    return calls.filter(x=>x!=='prevent');
+  };
+  assert.deepStrictEqual(run('k',{ctrlKey:true}),['open command']);
+  assert.deepStrictEqual(run('k',{metaKey:true},'cmdPaletteBackdrop'),['close command']);
+  assert.deepStrictEqual(run('Escape',{},'cmdPaletteBackdrop'),['close command']);
+  assert.deepStrictEqual(run('Escape',{},'fsChartModal'),['close chart']);
+  assert.deepStrictEqual(run('Escape',{},'sheetBackdrop'),['close sheet']);
+  assert.deepStrictEqual(run('Tab',{},'sheetBackdrop'),['trap']);
+  assert.deepStrictEqual(run('G',{altKey:true,shiftKey:true}),['open charts']);
+  assert.deepStrictEqual(run(' '),['activate']);
+  assert.deepStrictEqual(run('G',{altKey:true,shiftKey:true},null,true),[]);
+  assert.deepStrictEqual(run('k',{ctrlKey:true},'sheetBackdrop'),[]);
+  assert.deepStrictEqual(run('Enter',{isComposing:true}),[]);
+  assert.deepStrictEqual(run('k',{ctrlKey:true,repeat:true}),[]);
+  assert.ok(html.includes('finoraInertBranches')&&html.includes('finoraModalReturns'));
+  assert.ok(html.includes('id="mfjNodeIncome" role="button" tabindex="0"'));
+  assert.ok(html.includes("finoraDiscoveryKind='Charts'"));
+  assert.ok(html.includes('finora-skip-link'));
+  console.log('[PASS] Keyboard routing, topmost dismissal, typing guards and chart access source contract');
+}
+testFinoraKeyboardAccessibility();
