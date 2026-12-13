@@ -4,9 +4,30 @@ Owner-approved follow-on to the public demo. Production API and workbook schema 
 
 ## Experience
 
-- Tap Search or Ctrl/Cmd+K to find pages, charts, merchants, categories, transactions, accounts, commitments and tools. Search uses the selected reporting period, accounting mode and account; incomplete history is labelled. Amount search is exact and disabled when masked. Income-hidden records are excluded. AI is opt-in via the separate Guardian action; Enter opens the first ranked match, not an AI request.
-- Mobile header keeps search, privacy and trust visible. Scope filters and secondary actions expand on demand. Overview prioritizes the existing hero and calendar before explanatory detail. Desktop navigation and signature visualizations remain.
+- Open Find or ask FINORA (Ctrl/Cmd+K) to find pages, charts, merchants, categories, transactions, accounts, commitments and tools. Search uses the selected reporting period, accounting mode and account; incomplete history is labelled. Amount search is exact and disabled when masked. Income-hidden records are excluded. Ask FINORA uses explicit draft handoff; Enter opens the highlighted match or prepares a question, not an AI request.
+- Desktop uses a central command bar; mobile uses a full-width launcher. Privacy and trust remain visible. Scope filters and secondary actions expand on demand. Overview prioritizes the existing hero and calendar before explanatory detail. Desktop navigation and signature visualizations remain.
 - Keyboard-aware search and deferred history hydration avoid replacing an active search or detail interaction. Existing route/scroll history is retained.
+
+## Keyboard & accessibility
+
+| Shortcut | Action |
+|---|---|
+| Ctrl/Cmd+K | Toggle Discover |
+| Alt+Shift+G | Open chart navigator |
+| Esc | Close topmost dialog |
+| Tab / Shift+Tab | Move focus |
+| Arrow keys | Navigate results and navigation items |
+| Home / End | First / last navigation item |
+| Enter / Space | Activate focused control |
+
+The in-app reference is in App Settings → About & diagnostics, or search for keyboard. Chart navigation covers 15 destinations; Money Flow Journey nodes support keyboard activation. Modal focus restoration and visible focus indicators are implemented. Full canvas data-point exploration, screen-reader testing, contrast and WCAG 2.2 AA acceptance remain open in [TODO](../TODO.md).
+
+## Interaction and mutation receipts
+
+- Context-aware, reasoning-first prompts are shared between Discover and the assistant. Ask uses the selected period/account and is disabled under applicable privacy and sync restrictions. Find supports all loaded history.
+- Semantic card icons and grouped actions preserve existing chart handlers and the Sankey. Accounts distinguish bank cash, card dues and wallets without cross-group netting or mixed-currency totals.
+- Compact receipts are enabled for quick approvals, verifier resolution, mindful tags, ordinary single-transaction edits without rule creation, and bulk categorization. Compound rule workflows retain their existing path. Audited writes, locks, validation, flush and cache invalidation remain unchanged. Receipt timing is recorded; the client labels prior analytics during refresh and retains request IDs until confirmation. Default callers still receive full bootstrap.
+- Browser and real Sheets latency, full edit/bulk coverage, cache TTL limitations and incremental analytics remain acceptance or follow-up work. No live performance claim is made.
 
 ## Financial tools
 
