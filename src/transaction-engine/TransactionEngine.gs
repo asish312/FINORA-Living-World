@@ -1653,7 +1653,7 @@ function pfisLinkPaymentEventSource(match, parsed, evidenceText, params, request
  */
 function pfisSbiDateOnlySpendEvidence_(rawEvidence, amount, date, merchant, identifier) {
   const text = pfisSanitizeRawText(pfisAlertBody_(rawEvidence), false);
-  const match = text.match(/\bRs\.?\s*([\d,]+(?:\.\d{1,2})?)\s+spent on your SBI Credit Card ending\s+(\d{4})\s+at\s+(.+?)\s+on\s+(\d{1,2}\/\d{1,2}\/\d{2,4})\.(?:\s|$)/i);
+  const match = text.match(/\bRs\.?\s*([\d,]+(?:\.\d{1,2})?)\s+spent on your SBI Credit Card ending(?:\s+(?:with|in))?\s*(?:[xX*]{1,4}\s*)?(\d{4})\s+at\s+(.+?)\s+on\s+(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})(?:\.|\s|$)/i);
   if (!match) return '';
   const sourceAmount = -pfisParseAmount(match[1], false);
   const sourceDate = pfisParseInputDate(match[4]);
@@ -4791,7 +4791,7 @@ function pfisExtractAccountIdentifier(rawEvidence) {
   const patterns = [
     /\b(?:a\/c|account)\s*(?:no\.?|number|#)\s*[:.-]?\s*([xX*]{2,}\s*\d*|\d{4,})/i,
     /\bcard\s*(?:no\.?|number|#)\s*[:.-]?\s*([xX*]{2,}\s*\d*|\d{4,})/i,
-    /\b(?:ending(?:\s+(?:with|in))?|ends?\s+in|last\s+(?:four|4|digits?))\s*[:.-]?\s*(?:[xX*]{2,}\s*)?(\d{4})\b/i,
+    /\b(?:ending(?:\s+(?:with|in))?|ends?\s+in|last\s+(?:four|4|digits?))\s*[:.-]?\s*(?:[xX*]+\s*)?(\d{4})\b/i,
     /\b(?:a\/c|account|card)\s*[:.-]?\s*([xX*]{2,}\s*\d*|\d{4,})/i
   ];
   for (let i = 0; i < patterns.length; i++) {

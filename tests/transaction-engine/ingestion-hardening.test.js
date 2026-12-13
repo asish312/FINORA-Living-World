@@ -484,3 +484,19 @@ test('reconciled expense advertises missing purpose without opening a second pro
   assert.equal(b.needsEnrichment,true);
   assert.equal(b.nextAction,'SHOW_RECEIPT');
 });
+
+test('SBI SMS/email pair reconciles but a later date-only same-channel alert remains a review candidate',()=>{
+  const w=workbook();
+  const body='Rs.149.00 spent on your SBI Credit Card ending 4321 at DEMO FOOD on 13/12/26.';
+  const pipe=bank=>['2026-12-13',-149,bank,'Credit Card','','Credit Card','expense','DEMO FOOD','','','','DATE_ONLY'].join('|');
+  const a=w.ingest('SMS',pipe('SBI'),'SBICRD-S\n'+body);
+  const b=w.ingest('EMAIL',pipe('SBI Card'),'Dear Cardholder, '+body.replace('ending 4321','ending with XX4321').replace('13/12/26.','13-12-26'));
+  assert.equal(b.status,'RECONCILED');
+  assert.equal(b.transactionId,a.transactionId);
+  assert.equal(w.active().length,1);
+  const c=w.ingest('SMS',pipe('SBI'),body);
+  assert.equal(c.status,'DUPLICATE_CANDIDATE');
+  assert.notEqual(c.transactionId,a.transactionId);
+  assert.equal(w.active().length,2);
+  assert.equal(c.transaction.validationFlag,'DUPLICATE_CANDIDATE');
+});

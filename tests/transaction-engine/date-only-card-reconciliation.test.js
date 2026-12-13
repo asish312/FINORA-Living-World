@@ -123,3 +123,31 @@ test('SBI alias supports strong reference and remains a same-channel date-only c
   prior.extractedReferenceNo='DEMO-REF';incoming.refNo='DEMO-REF';
   assert.equal(ctx.pfisFindStrongReferenceMatch_(incoming,'EMAIL').status,'MATCHED');
 });
+
+for (const [label, transform] of [
+  ['ending with', body=>body.replace('ending 4321','ending with 4321')],
+  ['ending in', body=>body.replace('ending 4321','ending in 4321')],
+  ['masked suffix', body=>body.replace('ending 4321','ending XX4321')],
+  ['masked spaced suffix', body=>body.replace('ending 4321','ending with **** 4321')],
+  ['single mask', body=>body.replace('ending 4321','ending X4321')],
+  ['hyphenated date', body=>body.replace('11/12/26','11-12-26')],
+  ['missing final period', body=>body.replace('11/12/26.','11/12/26')],
+  ['all variations', body=>body.replace('ending 4321','ending in XX4321').replace('11/12/26.','11-12-2026')]
+]) {
+  test('SBI date-only cross-channel accepts '+label,()=>{
+    const {ctx,incoming,prior}=setup();
+    incoming.bank='SBI';
+    incoming.rawEvidence=transform(email);
+    incoming.accountIdentifier=ctx.pfisExtractAccountIdentifier(incoming.rawEvidence);
+    assert.equal(incoming.accountIdentifier,'4321');
+    assert.equal(ctx.pfisFindCrossChannelMatch(incoming,'EMAIL',incoming.merchant).status,'MATCHED');
+    // Same-channel similarity is still only a candidate, never a strong duplicate.
+    const candidate=ctx.pfisFindSameChannelDuplicate(incoming,'SMS',incoming.merchant);
+    assert.equal(candidate.dateOnlyMatch,true);
+    assert.equal(candidate.exactDateTime,false);
+    assert.equal(candidate.referenceMatch,false);
+    incoming.rawEvidence=incoming.rawEvidence.replace('4321','4322');
+    incoming.accountIdentifier=ctx.pfisExtractAccountIdentifier(incoming.rawEvidence);
+    assert.notEqual(ctx.pfisFindCrossChannelMatch(incoming,'EMAIL',incoming.merchant).status,'MATCHED');
+  });
+}
