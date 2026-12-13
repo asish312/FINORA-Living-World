@@ -741,6 +741,9 @@ function makeMockElement(id) {
     addEventListener: (ev, fn) => { listeners[ev] = listeners[ev] || []; listeners[ev].push(fn); },
     removeEventListener: () => {},
     querySelector: sel => (sel === '.panda-svg' && el.innerHTML.includes('panda-svg') ? makeMockElement('svg') : null),
+    querySelectorAll: () => [],
+    focus: () => {},
+    getClientRects: () => [{}],
     contains: () => false,
     appendChild: () => {},
     remove: () => {},
@@ -881,6 +884,11 @@ function testFrontendCompanion() {
   assert.strictEqual(docAttrs['data-companion-active'], 'true');
   assert.strictEqual(docAttrs['data-finora-identity'],'compass','Compass should be default');
   assert.strictEqual((sandbox.finoraCompassSvg().match(/class="finora-compass-petal"/g)||[]).length,4);
+  const dims={totalAllocated:100,dimensions:[{key:'security',sharePct:50},{key:'growth',sharePct:25},{key:'living',sharePct:25},{key:'giving',sharePct:0}]};
+  const intensity=sandbox.finoraCompassAllocations(dims,false);
+  assert.ok(intensity.security>intensity.growth&&intensity.growth>intensity.giving);
+  assert.equal(sandbox.finoraCompassAllocations(dims,true).security,.18);
+  assert.equal(sandbox.finoraCompassAllocations({totalAllocated:100,dimensions:[]},false).security,.18);
   sandbox.setFinoraIdentityMode('classic');assert.strictEqual(docAttrs['data-finora-identity'],'classic');
   sandbox.setFinoraIdentityMode('compass');assert.strictEqual(docAttrs['data-finora-identity'],'compass');
 
