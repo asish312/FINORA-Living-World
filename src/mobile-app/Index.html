@@ -4901,7 +4901,10 @@
 .cmd-quick-grid .cmd-item{align-items:center;min-width:0}
 .cmd-quick-grid .cmd-item.is-primary{border-color:var(--accent)}
 .cmd-item .finora-discover-row-copy{flex:1;min-width:0;text-align:left}
-.cmd-item .finora-discover-row-copy strong{display:block}
+.cmd-item .finora-discover-row-copy strong{display:block;font-weight:550;line-height:1.45}
+.cmd-list .cmd-item>strong{flex:1;min-width:0;text-align:left;font-weight:550;line-height:1.45}
+.cmd-list .cmd-item>.finora-signature{font-size:16px}
+.cmd-toolbar [hidden]{display:none!important}
 .finora-discover-context{padding:3px 6px;color:var(--muted);font-size:11px}
 @media(max-width:380px){.cmd-quick-grid{grid-template-columns:1fr}}
 
@@ -7774,7 +7777,7 @@
       const f=document.getElementById('finoraFindMode'),a=document.getElementById('finoraAskMode'),s=document.getElementById('finoraDiscoverScope');
       if(f)f.setAttribute('aria-pressed',String(finoraDiscoverMode==='find'));
       if(a){a.disabled=!allowed;a.title=allowed?'Ask using selected period and account':'Unavailable while AI is disabled, masked, or reconciliation is pending';a.setAttribute('aria-pressed',String(finoraDiscoverMode==='ask'));}
-      if(s)s.disabled=finoraDiscoverMode==='ask';
+      if(s){const ask=finoraDiscoverMode==='ask';s.disabled=ask;s.hidden=ask;const label=document.querySelector('label[for="finoraDiscoverScope"]');if(label)label.hidden=ask;}
     }
     function finoraDiscoverAsk(q){if(!finoraDiscoverAiAllowed()||state.askBusy){showToast('info','Ask FINORA unavailable','Check AI settings, privacy or pending sync.');return;}cancelAskAutoType();state.activeChartContext=null;state.askPromptsHidden=true;openAskPfisSheet(true);const inp=document.getElementById('askPfisInput');if(inp){inp.value=q;inp.focus();}}
 
@@ -17225,52 +17228,8 @@
     // ========================================================================
 
     function getContextualAskPrompts() {
-      const tab = state.tab || 'home';
-      const byTab = {
-        home: [
-          'What was my last transaction, when did it happen, and why?',
-          'How is my salary burn pace this month, and what is my safe daily spend?',
-          'Explain my Financial Health Score and how I can raise it by 10 points.',
-          'Can I comfortably afford a ₹35,000 one-off purchase without hurting my buffer?'
-        ],
-        analytics: [
-          'What is pulling the widest branch in my Money River this month?',
-          'Compare my spending this month vs last month — what actually drove the change?',
-          'Which merchants dominate my Merchant Constellation right now?',
-          'How is my 4-Dimension Mindful Flow balanced this month?'
-        ],
-        ledger: [
-          'What was my last transaction, when did it happen, and why?',
-          'Which recurring subscriptions or bills are candidates to review?',
-          'Flag my top 3 largest expenses this period with transaction IDs.',
-          'Are there any pending or unmapped transactions I should fix?'
-        ],
-        accounts: [
-          'Summarize my Axis Savings, SBI Savings, and credit card positions.',
-          'How many Months of Freedom does my liquid cash cover right now?',
-          'Summarize my Household Pulse counterparty transfers this quarter.',
-          'Am I paying any revolving credit card interest risk right now?'
-        ],
-        planning: [
-          'Can I comfortably afford a ₹35,000 one-off purchase without hurting my buffer?',
-          'What happens to my cash buffer if salary is delayed by 10 days?',
-          'Which 3 levers shave the most months off my savings goal?',
-          'Which upcoming recurring commitments create the biggest cash dip?'
-        ],
-        integrity: [
-          'Summarize my Data Integrity parse success rate and open exceptions.',
-          'Are my live Config balances reconciled with closing cash?',
-          'Which unknown merchants should I create categorization rules for?'
-        ]
-      };
-      const groupMap={home:[0,4],analytics:[1,0],ledger:[5,1],accounts:[2,5],planning:[3,4],integrity:[5]};
-      const shared=(groupMap[tab]||groupMap.home).flatMap(i=>FINORA_PROMPT_JOURNEY[i].questions);
-      const b=state.bootstrap,dq=b?.dataIntegrity||{},pending=workspacePendingVerifierCount(b);
-      const suggestions=[];
-      if(!state.mutationReconcilePending&&!state.masked&&!b?.privacy?.hideIncome&&!b?.isPartialHistory&&b&&dq.isReconciled===false&&!state.filterAccount)suggestions.push('Explain the bank cash reconciliation difference. Show evidence and distinguish it from normal card dues.');
-      if(pending>0&&!state.mutationReconcilePending)suggestions.push('Which verifier proposals need my confirmation? Explain the evidence without changing my ledger.');
-      if(Number(dq.urgentActionableCount)>0&&!state.mutationReconcilePending)suggestions.push('Which urgent ledger checks need attention and why?');
-      return Array.from(new Set([...suggestions,...shared,...(byTab[tab]||byTab.home)])).slice(0,4);
+      // Discover and the existing assistant share the same reasoning-first prompts.
+      return finoraDiscoverPrompts();
     }
 
     let finoraDiscoveryScope='month',finoraDiscoveryKind='All',finoraDiscoveryActive=-1;
@@ -17400,29 +17359,72 @@
       return contexts[tab]||common;
     }
     function finoraDiscoverPrompts(){
-      const b=state.bootstrap,dq=b?.dataIntegrity||{},suggestions=[];
-      if(b&&!b.isPartialHistory&&!state.filterAccount&&dq.isReconciled===false)suggestions.push('Explain the bank cash reconciliation difference and show the evidence.');
-      if(workspacePendingVerifierCount(b)>0)suggestions.push('Which verifier proposals need my confirmation and why?');
-      if(Number(dq.urgentActionableCount)>0)suggestions.push('Which urgent ledger checks need attention and why?');
+      // Local selection only: no provider call, no user-specific amounts, no fabricated findings.
+      const b=state.bootstrap,dq=b?.dataIntegrity||{},attention=[];
+      if(b&&!b.isPartialHistory&&!state.filterAccount&&dq.isReconciled===false)attention.push('Could the reconciliation gap change how much cash I can rely on? Explain plausible causes and what to verify first.');
+      if(workspacePendingVerifierCount(b)>0||Number(dq.urgentActionableCount)>0)attention.push('Which unresolved issues could materially change my financial decisions? Separate evidence from suspicion and suggest what to verify first.');
       const byTab={
-        home:['What is driving my financial position this period?','What should I pay attention to next?'],
-        analytics:['What drove my spending change compared with the prior period?','Which categories account for most of my spending?'],
-        ledger:['Which transactions need review and why?','What recurring expenses stand out in this period?'],
-        accounts:['What is my current cash and debt position?','What does the available evidence say about my emergency buffer?'],
-        planning:['Which upcoming commitments create the biggest cash dip?','What risks should I consider before making a major purchase?'],
-        integrity:['Which data issues matter most and what evidence supports them?','Which records or balances still need verification?'],
-        guide:['How is my spending aligned with my life priorities?','What should I consider for a more balanced financial plan?']
+        home:[
+          'Am I building genuine financial resilience, or could strong savings be hiding a cash-flow weakness? Explain the trade-offs using available evidence.',
+          'If I make just one financial improvement this month, what should it be and why? Compare the alternatives and what I would give up.',
+          'What looks healthy at first glance but deserves a closer look? Challenge my assumptions and identify missing evidence.',
+          'Does my spending improvement look sustainable, or could timing, refunds or irregular expenses explain it?'
+        ],
+        analytics:[
+          'Does the change in my spending reflect better habits, or mostly timing and one-off expenses? Explain what the evidence can and cannot establish.',
+          'Which spending patterns are worth changing, and which might be reasonable commitments? Avoid judging necessity without evidence.',
+          'Where might my spending be drifting away from my priorities despite acceptable overall totals?',
+          'What could make my month-to-date comparison misleading? Check comparable windows, refunds and unusual records.'
+        ],
+        ledger:[
+          'Which transactions or patterns deserve investigation before I trust my totals? Explain why, without declaring unsupported errors.',
+          'Where could a repeated charge be a legitimate recurring payment rather than a duplicate? Identify evidence to check.',
+          'Which classifications could materially distort my view of spending or income if wrong?',
+          'What would you investigate first if I wanted to make my ledger more reliable with the least effort?'
+        ],
+        accounts:[
+          'Could my apparent savings be masking a liquidity problem once debt and commitments are considered? Explain using available cash evidence.',
+          'How should I weigh keeping cash available against allocating more to growth or debt repayment? Explain trade-offs and missing inputs.',
+          'Which part of my financial position looks most vulnerable to an unexpected expense, and why?',
+          'What do investment contributions tell us about my progress, and what would require actual holdings or market-return evidence?'
+        ],
+        planning:[
+          'What assumption in my cash-flow forecast could make my plan overly optimistic? Explain which risk matters most.',
+          'How should I balance upcoming obligations, a cash buffer and discretionary spending without compromising my priorities?',
+          'Which commitments or spending decisions would be most worth reconsidering if cash becomes tight? Explain trade-offs, not just amounts.',
+          'What information would change your view of whether I can safely make a major purchase?'
+        ],
+        integrity:[
+          'Which unresolved data issue could change a real financial decision, and which is mostly housekeeping? Explain the distinction.',
+          'Could my totals appear reconciled while still containing classification or coverage problems? Explain what to verify.',
+          'Which evidence should I check before relying on my cash position or forecast?',
+          'What should I fix first to improve confidence in my ledger with the least manual effort?'
+        ],
+        guide:[
+          'Where might my actual financial choices conflict with my stated life priorities? Explain the trade-offs without assuming my intentions.',
+          'Am I pursuing financial growth at the expense of stability or meaningful experiences? What evidence supports or challenges that idea?',
+          'Which realistic change could better align my money with my priorities without creating a restrictive budget?',
+          'What should I deliberately not optimize, and why, given the available evidence and my stated preferences?'
+        ]
       };
-      return Array.from(new Set([...suggestions,...(byTab[state.tab]||byTab.home)])).slice(0,4);
+      // Keep at least three workspace questions even when multiple review signals exist.
+      let prompts=(byTab[state.tab]||byTab.home).slice();
+      if(state.filterAccount){
+        prompts=prompts.filter(q=>!/(forecast|cash-flow|liquidity|cash buffer|cash position|financial position|cash evidence|cash becomes tight|growth or debt|upcoming obligations|major purchase)/i.test(q));
+        prompts.push('What conclusions would be unsafe to draw from this account alone? Explain what other evidence I would need.');
+        prompts.push('Which patterns in this account deserve a closer look, and what alternative explanations should I consider?');
+        prompts.push('What change would be worth investigating first in this account, given the available records?');
+      }
+      return Array.from(new Set([...attention.slice(0,1),...prompts])).slice(0,4);
     }
     function renderCommandPaletteItems(rawQuery){
       const list=document.getElementById('cmdPaletteList');if(!list)return;
       syncFinoraDiscoverModes();
       if(finoraDiscoverMode==='ask'){
         const q=String(rawQuery||'').trim().slice(0,1000),questions=q?[q]:finoraDiscoverPrompts();
-        const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');if(scopeLabel)scopeLabel.textContent=[state.period,state.viewMode,state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].join(' · ');
+        const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');if(scopeLabel)scopeLabel.textContent=[state.period,state.viewMode==='income_month'?'Income month':state.viewMode==='budget_month'?'Budget month':'Calendar month',state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].join(' · ');
         window._cmdPaletteRegistry=Object.create(null);
-        list.innerHTML='<div class="finora-ask-mode-note">Ask about the selected period and account. Review your question before sending; typing never calls AI.</div>'+questions.map((question,i)=>{const id='ask-mode-'+i;window._cmdPaletteRegistry[id]=()=>finoraDiscoverAsk(question);return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+id+'" data-discovery-id="'+id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+id+'\')">'+finoraSemanticIcon('ask')+'<strong>'+esc(question)+'</strong><span aria-hidden="true">↗</span></button>';}).join('');
+        list.innerHTML='<div class="finora-ask-mode-note">Explore a decision, challenge an assumption or investigate a risk. Review before sending.</div>'+questions.map((question,i)=>{const id='ask-mode-'+i;window._cmdPaletteRegistry[id]=()=>finoraDiscoverAsk(question);return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+id+'" data-discovery-id="'+id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+id+'\')">'+finoraSemanticIcon('ask')+'<strong>'+esc(question)+'</strong><span aria-hidden="true">↗</span></button>';}).join('');
         const items=Array.from(list.querySelectorAll('[data-discovery-id]'));finoraDiscoveryActive=items.length?0:-1;syncFinoraDiscoveryActive(items);return;
       }
       const q=String(rawQuery||'').trim().slice(0,120),index=getDiscoveryIndex();
