@@ -4704,6 +4704,16 @@
       .topbar .filter-strip{margin-top:0}
     }
     @media(max-width:1023px){.workspace-toolbar-title{display:none}}
+    /* Active workspace context: native disclosure, no second routing system. */
+    .workspace-subnav{display:none}
+    @media(min-width:1024px){
+      .side-nav-btn.active + .workspace-subnav{display:block;position:relative;z-index:1;margin:0 0 3px 19px;border-left:1px solid var(--border);padding-left:8px}
+      .workspace-subnav summary{cursor:pointer;color:var(--muted);font-size:10px;font-weight:600;padding:6px 5px}
+      .workspace-subnav button{display:block;width:100%;border:0;border-radius:7px;padding:7px 6px;background:transparent;color:var(--muted);text-align:left;font:inherit;font-size:11.5px;cursor:pointer}
+      .workspace-subnav button:hover{background:var(--surface-elev);color:var(--text)}
+      .workspace-subnav button:focus-visible,.workspace-subnav summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      .app-frame.sidebar-collapsed .side-nav-btn.active + .workspace-subnav{display:none}
+    }
     [hidden].workspace-account-shortcuts{display:none!important}
   </style>
 </head>
@@ -4727,24 +4737,60 @@
           <button type="button" class="side-nav-btn active" data-tab="home" title="Overview" onclick="switchTab('home', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg><span class="side-nav-lbl">Overview</span></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('home_flow_journey')">Money Flow Journey</button>
+            <button type="button" onclick="openWorkspaceSection('home_daily_preview')">Daily spending calendar</button>
+            <button type="button" onclick="openWorkspaceSection('home_health_card')">Financial readiness</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="analytics" title="Insights" onclick="switchTab('analytics', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-6"/></svg><span class="side-nav-lbl">Insights</span></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('flow_canvas_v8')">Money River &amp; map</button>
+            <button type="button" onclick="openWorkspaceSection('flow_heatmap')">Spending calendar</button>
+            <button type="button" onclick="openWorkspaceSection('flow_spending_dna')">Spending patterns</button>
+            <button type="button" onclick="openWorkspaceSection('flow_cat_breakdown')">Categories &amp; merchants</button>
+            <button type="button" onclick="openWorkspaceSection('flow_trajectory')">Financial trends</button>
+            <button type="button" onclick="openWorkspaceSection('report')">Executive report</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="ledger" title="Transactions" onclick="switchTab('ledger', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg><span class="side-nav-lbl">Transactions</span></span>
             <span class="side-nav-dot warn" id="sideReviewBadge" aria-hidden="true"></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('ledger:all')">All transactions</button>
+            <button type="button" onclick="openWorkspaceSection('ledger:review')">Needs review</button>
+            <button type="button" onclick="openWorkspaceSection('ledger:transfer')">Transfers &amp; settlements</button>
+            <button type="button" onclick="openWorkspaceSection('ledger_invisible_money')">Recurring spending</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="accounts" title="Accounts" onclick="switchTab('accounts', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg><span class="side-nav-lbl">Accounts</span></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('acc_networth')">Net worth</button>
+            <button type="button" onclick="openWorkspaceSection('acc_banks_v7')">Bank accounts</button>
+            <button type="button" onclick="openWorkspaceSection('acc_cards_v7')">Credit cards</button>
+            <button type="button" onclick="openWorkspaceSection('acc_holdings')">Investments</button>
+            <button type="button" onclick="openWorkspaceSection('acc_recon')">Reconciliation</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="planning" title="Plan" onclick="switchTab('planning', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg><span class="side-nav-lbl">Plan</span></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('plan_weather')">Financial Weather</button>
+            <button type="button" onclick="openWorkspaceSection('plan_gravity')">Commitments</button>
+            <button type="button" onclick="openWorkspaceSection('plan_forecast')">Cash projection</button>
+            <button type="button" onclick="openWorkspaceSection('plan_simulator')">Scenario simulator</button>
+            <button type="button" onclick="openWorkspaceSection('plan_stress')">Stress test</button>
+          </details>
           <span class="workspace-nav-label">Trust &amp; guidance</span>
           <button type="button" class="side-nav-btn" data-tab="integrity" title="Data Health" onclick="toggleTrustView()">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="side-nav-lbl">Data Health</span></span>
             <span class="side-nav-dot" id="sideTrustBadge" aria-hidden="true"></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('dq_v1_info')">Background checks &amp; audit</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="guide" title="FINORA Guide" onclick="switchTab('guide', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg><span class="side-nav-lbl">FINORA Guide</span></span>
           </button>
@@ -5458,6 +5504,9 @@
     function toggleFinoraMore(btn){const top=btn.closest('.topbar');const open=top.classList.toggle('finora-more-open');btn.setAttribute('aria-expanded',String(open));}
     function bindEvents() {
       document.getElementById('btnSearch').addEventListener('click', () => openCommandPalette());
+      document.querySelectorAll('.workspace-subnav').forEach(section => {
+        section.addEventListener('toggle', () => updateSidebarGlideIndicator());
+      });
       document.getElementById('btnAlertsPill').addEventListener('click', () => toggleTrustView());
       document.getElementById('btnCopilot').addEventListener('click', ev => {
         ev.stopPropagation();
@@ -7102,6 +7151,40 @@
         list.dataset.signature = signature;
       }
       shell.hidden = grouped.size === 0;
+    }
+
+    // Workspace subnavigation only targets existing rendered cards or supported ledger views.
+    function openWorkspaceSection(key) {
+      if (!state.bootstrap) return;
+      if (key === 'report') { openExecutiveReportSheet(); return; }
+      if (key === 'ledger:all' || key === 'ledger:review' || key === 'ledger:transfer') {
+        if (state.tab !== 'ledger') return;
+        resetDiscoveryLedger();
+        state.ledgerQuickChip = key.split(':')[1];
+        if (state.ledgerQuickChip === 'review') state.ledgerScope = 'all';
+        switchTab('ledger', true);
+        return;
+      }
+      // Keys are authored destinations, not untrusted ledger or AI values.
+      if (!/^(home|flow|ledger|acc|plan|dq)_[a-z0-9_]+$/.test(key)) return;
+      if ((key === 'acc_banks_v7' || key === 'acc_cards_v7') && state.tab === 'accounts' && state.accountGroupFilter && state.accountGroupFilter !== 'all') {
+        setAccountGroupFilter('all');
+      }
+      const target = document.querySelector('[data-card-key="' + key + '"]');
+      if (!target) {
+        showToast('info', 'Not available in this view', 'Try a different reporting scope or wait for data synchronization.');
+        return;
+      }
+      state.activeCardFocus = key;
+      const label = CARD_DISPLAY_LABELS[key] || ({
+        home_health_card:'Financial readiness', acc_banks_v7:'Bank accounts',
+        acc_cards_v7:'Credit cards', acc_holdings:'Investments', acc_recon:'Reconciliation',
+        plan_weather:'Financial Weather', plan_gravity:'Commitments',
+        ledger_invisible_money:'Recurring spending', dq_v1_info:'Background checks & audit'
+      })[key] || getTabDisplayName(state.tab);
+      const trail = [{label:getTabDisplayName(state.tab),tab:state.tab,cardKey:''},{label:label,tab:state.tab,cardKey:key}];
+      pushNavHistory({trail:trail,cardKey:key,label:label,drawer:null});
+      scrollToAnalyticsCard(key);
     }
 
     function getAccountLabelForCode(code) {
