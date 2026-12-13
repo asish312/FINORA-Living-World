@@ -1701,3 +1701,59 @@ function testWorkspaceShell() {
   console.log('[PASS] Workspace account shortcut grouping, deduplication, routing, focus and privacy');
 }
 testWorkspaceShell();
+
+
+function testWorkspaceContextNavigation() {
+  const html = read('src/mobile-app/Index.html');
+  const start = html.indexOf('    function openWorkspaceSection(');
+  const end = html.indexOf('    function getAccountLabelForCode(', start);
+  assert.ok(start >= 0 && end > start);
+  const events = [];
+  const sandbox = {
+    state: { bootstrap: {}, tab: 'ledger', accountGroupFilter: 'cards' },
+    document: { querySelector: selector => selector.includes('missing') ? null : {} },
+    CARD_DISPLAY_LABELS: {home_flow_journey:'Money Flow Journey'},
+    getTabDisplayName: tab => tab,
+    openExecutiveReportSheet: () => events.push('report'),
+    resetDiscoveryLedger: () => {events.push('reset'); sandbox.state.ledgerScope='month';},
+    switchTab: (tab, explicit) => events.push([tab, explicit]),
+    setAccountGroupFilter: group => {sandbox.state.accountGroupFilter=group;events.push(group);},
+    showToast: (...args) => events.push(args[0]),
+    pushNavHistory: opts => events.push(opts.cardKey),
+    scrollToAnalyticsCard: key => events.push('scroll:'+key)
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(html.slice(start,end),sandbox);
+  sandbox.openWorkspaceSection('ledger:review');
+  assert.equal(sandbox.state.ledgerQuickChip,'review');
+  assert.equal(sandbox.state.ledgerScope,'all');
+  assert.deepStrictEqual(events.slice(),['reset',['ledger',true]]);
+  events.length=0;
+  sandbox.openWorkspaceSection('ledger:all');
+  assert.equal(sandbox.state.ledgerScope,'month');
+  assert.equal(sandbox.state.ledgerQuickChip,'all');
+  events.length=0;
+  sandbox.state.tab='accounts';
+  sandbox.openWorkspaceSection('acc_banks_v7');
+  assert.deepStrictEqual(events.slice(),['all','acc_banks_v7','scroll:acc_banks_v7']);
+  assert.equal(sandbox.state.activeCardFocus,'acc_banks_v7');
+  events.length=0;
+  sandbox.openWorkspaceSection('acc_missing');
+  assert.deepStrictEqual(events.slice(),['info']);
+  events.length=0;
+  sandbox.openWorkspaceSection('invalid"><script>');
+  assert.deepStrictEqual(events.slice(),[]);
+  sandbox.openWorkspaceSection('report');
+  assert.deepStrictEqual(events.slice(),['report']);
+  sandbox.state.bootstrap=null;
+  sandbox.openWorkspaceSection('report');
+  assert.deepStrictEqual(events.slice(),['report']);
+  const links = [...html.matchAll(/onclick="openWorkspaceSection\('([^']+)'\)"/g)].map(m=>m[1]);
+  assert.equal(links.length,24);
+  for(const key of links.filter(k=>k.includes('_'))) {
+    assert.ok(html.includes('data-card-key="'+key+'"') || html.includes("renderCollapsibleCard('"+key+"'") || html.includes("'"+key+"',"),'Missing existing destination '+key);
+  }
+  assert.ok(html.includes('.side-nav-btn.active + .workspace-subnav'));
+  console.log('[PASS] Context navigation, existing destinations, ledger scope and history');
+}
+testWorkspaceContextNavigation();
