@@ -4917,6 +4917,30 @@
 #mainView:focus-visible,[data-card-key]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 [data-card-key],#mainView{scroll-margin-top:140px}
 @media(prefers-reduced-motion:reduce){.sheet,.cmd-dialog{animation:none!important}}
+
+/* Calm workspace: assistant launcher is opt-in; discovery stays available. */
+html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!important}
+.finora-discover-mobile-label{display:none}
+.finora-chat-compass{width:38px;height:38px;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--accent)}
+.finora-chat-compass svg{width:100%;height:100%}
+.finora-chat-compass[data-orb-state="processing"] svg{animation:finoraChatThinking 2s ease-in-out infinite}
+.finora-chat-compass[data-orb-state="responding"] svg{animation:finoraChatThinking .62s ease-out}
+@keyframes finoraChatThinking{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.88);opacity:.65}}
+[data-live-motion="false"] .finora-chat-compass svg,[data-companion-reduced-motion="true"] .finora-chat-compass svg{animation:none!important}
+@media(prefers-reduced-motion:reduce){.finora-chat-compass svg{animation:none!important}}
+@media(max-width:767px){
+  .topbar-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+  .topbar-row>.topbar-actions{grid-column:2;grid-row:1}
+  .topbar-row>.finora-scope-toggle{grid-column:1;grid-row:2;justify-self:start;min-width:0;max-width:100%;min-height:44px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #btnSearch{grid-column:2;grid-row:2;justify-self:end;width:auto;min-width:44px;max-width:100%;min-height:44px;padding:0 10px;gap:6px}
+  #btnSearch .finora-discover-launch-label{display:none}
+  #btnSearch .finora-discover-mobile-label{display:inline;font-size:12px;font-weight:600;white-space:nowrap}
+  .cmd-backdrop{align-items:flex-end;padding:0}
+  .cmd-dialog{width:100%;max-width:none;height:auto;max-height:min(100%,82dvh);border-radius:20px 20px 0 0;border:1px solid var(--border-hi);padding-top:6px;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .cmd-dialog .cmd-list{flex:1 1 auto;min-height:0;overflow:auto}
+  .cmd-dialog .cmd-titlebar,.cmd-dialog .cmd-input-row,.cmd-dialog .finora-discover-modes,.cmd-dialog .cmd-toolbar{flex-shrink:0}
+}
+@media(max-width:360px){#btnSearch{padding:0 8px}}
 </style>
 </head>
 <body>
@@ -5018,8 +5042,9 @@
         </div>
         <div class="workspace-toolbar-title" id="workspaceToolbarTitle" aria-hidden="true">Overview</div>
         <button type="button" class="icon-btn" id="btnSearch" aria-label="Find or ask FINORA" aria-controls="cmdPaletteBackdrop" aria-expanded="false" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Find, explore or ask FINORA">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="finora-discover-launch-label">Find or ask FINORA</span><kbd aria-hidden="true">Ctrl/⌘ K</kbd>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="finora-discover-launch-label">Find or ask FINORA</span><span class="finora-discover-mobile-label">Find / Ask</span><kbd aria-hidden="true">Ctrl/⌘ K</kbd>
         </button>
+      <button class="pill finora-scope-toggle" type="button" aria-expanded="false" onclick="toggleFinoraScope(this)">Scope &amp; filters</button>
         <div class="topbar-actions">
           <button type="button" class="pill active workspace-desktop-add" onclick="document.getElementById('btnFab').click()">＋ Add transaction</button>
           <button class="icon-btn finora-more-toggle" type="button" aria-label="More actions" aria-expanded="false" onclick="toggleFinoraMore(this)">⋯</button>
@@ -5044,7 +5069,6 @@
           </button>
         </div>
       </div>
-      <button class="pill finora-scope-toggle" type="button" aria-expanded="false" onclick="toggleFinoraScope(this)">Scope &amp; filters</button>
       <div class="filter-strip">
         <select id="periodSelect" aria-label="Reporting period"></select>
         <select id="viewModeSelect" aria-label="Accounting view mode">
@@ -5143,7 +5167,7 @@
       <div class="cmd-input-row">
         <span class="cmd-brand" id="finoraDiscoverBrand" aria-hidden="true"></span>
         <input type="search" id="cmdPaletteInput" placeholder="Find transactions, tools or pages…" aria-label="Find or ask FINORA" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="cmdPaletteList" aria-expanded="false">
-        <button type="button" class="close-pill" onclick="closeCommandPalette()" style="padding:3px 9px;font-size:10.5px;">Esc</button>
+        <button type="button" class="close-pill" onclick="closeCommandPalette()" aria-label="Close Find or ask FINORA" style="padding:3px 9px;font-size:10.5px;">Close</button>
       </div>
       <div class="finora-discover-modes"><button type="button" class="pill" id="finoraFindMode" aria-pressed="true" onclick="setFinoraDiscoverMode('find')">Find</button><button type="button" class="pill" id="finoraAskMode" aria-pressed="false" onclick="setFinoraDiscoverMode('ask')">Ask FINORA</button></div><div class="cmd-toolbar"><label for="finoraDiscoverScope" class="c-muted">Search scope</label><select id="finoraDiscoverScope" onchange="setDiscoveryScope(this.value)"><option value="month">Selected month</option><option value="history">All loaded history</option></select><span id="finoraDiscoverScopeLabel" class="c-muted"></span></div>
       <div class="cmd-list" id="cmdPaletteList" role="listbox" aria-label="Search results"></div>
@@ -16168,7 +16192,8 @@
         </div>
         </details>
         ${group('companion','Companion & life priorities')}
-        <div class="kv"><span>Assistant position · returns after 1 min idle</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>
+        <div class="kv"><div><strong>Floating companion</strong><div class="c-muted" style="font-size:10.5px;">Optional dashboard shortcut on this browser. Find / Ask and contextual intelligence remain available when hidden.</div></div><button type="button" class="pill ${window.FINORA_COMPANION_CTRL?.getFloatingPreference() ? 'active' : ''}" aria-pressed="${Boolean(window.FINORA_COMPANION_CTRL?.getFloatingPreference())}" onclick="window.FINORA_COMPANION_CTRL?.setFloatingPreference(!window.FINORA_COMPANION_CTRL.getFloatingPreference());openSettingsSheet();">${window.FINORA_COMPANION_CTRL?.getFloatingPreference() ? 'Shown' : 'Hidden'}</button></div>
+        ${window.FINORA_COMPANION_CTRL?.getFloatingPreference() ? '<div class="kv"><span>Assistant position · returns after 1 min idle</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>' : ''}
         <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
         <div class="kv"><label for="finoraIdentitySelect">Assistant identity</label><select id="finoraIdentitySelect" onchange="setFinoraIdentityMode(this.value)"><option value="compass" ${finoraIdentityMode()==='compass'?'selected':''}>Living Compass</option><option value="classic" ${finoraIdentityMode()==='classic'?'selected':''}>Classic companion</option></select></div>
         <div class="kv"><span>Assistant appearance</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
@@ -18045,7 +18070,7 @@
         `
           <div class="ai-modern-header">
             <div class="ai-modern-brand">
-              <span class="finora-assistant-mark finora-signature">${finoraSemanticIcon('ask')}</span>
+              ${companionOn ? (finoraIdentityMode()==='compass' ? '<span class="finora-chat-compass" data-orb-mirror="true" data-orb-state="'+escAttr(state.orbState||'idle')+'" aria-hidden="true">'+finoraCompassSvg()+'</span>' : renderAuroraOrbHtml('lg',state.orbState,'finoraChatOrbGrad')) : '<span class="finora-assistant-mark finora-signature">'+finoraSemanticIcon('ask')+'</span>'}
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong style="font-family:var(--font-display);font-size:14.5px;letter-spacing:0.03em;">Ask FINORA</strong>
@@ -22344,6 +22369,16 @@
       const LOCAL_PREF_KEY = 'finora_companion_prefs_v1';
       const IDLE_MEM_KEY = 'finora_companion_idle_v1';
       const BRAIN_KEY = 'finora_companion_brain_v1';
+      const FLOATING_PREF_KEY = 'finora_floating_companion_v1';
+      let floatingPreference = readJsonStorage(FLOATING_PREF_KEY) === true;
+      function getFloatingPreference() { return floatingPreference; }
+      function isFloatingVisible() { return floatingPreference && (isActive() || isAiEnabled()); }
+      function setFloatingPreference(value) {
+        floatingPreference = value === true;
+        writeJsonStorage(FLOATING_PREF_KEY, floatingPreference);
+        syncFloatingState();
+        if (isFloatingVisible()) applySavedDockPos();
+      }
 
       const ALL_MOODS = ['idle', 'curious', 'thinking', 'investigating', 'welcoming', 'playful', 'yawn', 'quiet', 'celebrate', 'walk', 'wakeup'];
       const DEFAULT_CONFIG = {
@@ -22847,11 +22882,14 @@
         syncFinoraIdentity();
         const active = isActive();
         const aiOn = isAiEnabled();
+        const floatingVisible = isFloatingVisible();
+        document.documentElement.setAttribute('data-floating-companion', floatingVisible ? 'true' : 'false');
+        if (!floatingVisible) { closePopover(); hideBubble(); }
         document.documentElement.setAttribute('data-companion-enabled', config.enabled && !config.serverLockedOff ? 'true' : 'false');
         document.documentElement.setAttribute('data-companion-active', active ? 'true' : 'false');
         document.documentElement.setAttribute('data-companion-intensity', config.animationIntensity || 'balanced');
         document.documentElement.setAttribute('data-companion-reduced-motion', isReducedMotionActive() ? 'true' : 'false');
-        if (!active || isReducedMotionActive() || !isLiveMotionEnabled()) {
+        if (!floatingVisible || !active || isReducedMotionActive() || !isLiveMotionEnabled()) {
           const dockBtn=document.getElementById('btnCopilot');
           if (dockBtn) dockBtn.classList.remove('presence-saved','presence-changed');
         }
@@ -22861,9 +22899,9 @@
           lbl.textContent = 'Ask FINORA';
         }
         const nest = document.getElementById('companionOrbNest');
-        if (active && nest && !nest.querySelector('.panda-svg')) {
+        if (floatingVisible && active && nest && !nest.querySelector('.panda-svg')) {
           mountCharacter(nest, 'dock', 'panda-mini');
-        } else if (!active && nest) {
+        } else if ((!floatingVisible || !active) && nest) {
           nest.innerHTML = '';
         }
       }
@@ -23310,6 +23348,7 @@
       }
 
       function togglePopover() {
+        if (!isFloatingVisible()) return;
         popoverOpen = !popoverOpen;
         if (popoverOpen) {
           setMood('welcoming', { transientMs: 1400 });
@@ -23343,7 +23382,7 @@
       // Phase 4: Safe Browser-Signal Idle Companion
       // ------------------------------------------------------------------
       function isIdlePromptSuppressed() {
-        if (!isActive() || !config.idleCompanionEnabled || !config.proactivePromptsEnabled || idleMem.proactiveMuted) return true;
+        if (!isFloatingVisible() || !isActive() || !config.idleCompanionEnabled || !config.proactivePromptsEnabled || idleMem.proactiveMuted) return true;
         if (document.visibilityState === 'hidden') return true;
         if (popoverOpen || state.bulkMode) return true;
         if ((Date.now() - lastScrollAt) < 5000) return true;
@@ -23790,7 +23829,7 @@
       }
 
       function ambientMicroTick() {
-        if (destroyed || !isActive() || isReducedMotionActive() || popoverOpen || document.visibilityState === 'hidden') return;
+        if (destroyed || !isFloatingVisible() || !isActive() || isReducedMotionActive() || popoverOpen || document.visibilityState === 'hidden') return;
         if (currentMood !== 'idle') return;
         const idleMs = Date.now() - lastActivityAt;
         if (idleMs > (config.idleDelaySeconds || 45) * 0.65 * 1000) return;
@@ -23964,6 +24003,8 @@
         confirmConsentSave,
         deleteMemoryNote,
         resetAllPreferences,
+        getFloatingPreference,
+        setFloatingPreference,
         getConfig: () => Object.assign({}, config),
         getPrefs: () => Object.assign({}, prefs),
         wasRecentlyDragged,

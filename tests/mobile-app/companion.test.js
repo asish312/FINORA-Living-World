@@ -882,6 +882,17 @@ function testFrontendCompanion() {
   ctrl.init();
   assert.strictEqual(ctrl.isActive(), true);
   assert.strictEqual(docAttrs['data-companion-active'], 'true');
+  assert.strictEqual(ctrl.getFloatingPreference(), false, 'Existing companion configuration does not opt in to floating UI');
+  assert.strictEqual(docAttrs['data-floating-companion'], 'false');
+  ctrl.togglePopover();
+  assert.strictEqual(elements.companionPopover.hidden, true, 'Hidden companion cannot open a floating popover');
+  assert.strictEqual(ctrl._test.isIdlePromptSuppressed(), true);
+  ctrl.setFloatingPreference(true);
+  assert.strictEqual(storage.finora_floating_companion_v1, 'true');
+  assert.strictEqual(docAttrs['data-floating-companion'], 'true');
+  ctrl.setFloatingPreference(false);
+  assert.strictEqual(docAttrs['data-floating-companion'], 'false');
+  ctrl.setFloatingPreference(true); // Exercise the optional legacy dock below.
   assert.strictEqual(docAttrs['data-finora-identity'],'compass','Compass should be default');
   assert.strictEqual((sandbox.finoraCompassSvg().match(/class="finora-compass-petal"/g)||[]).length,4);
   const dims={totalAllocated:100,dimensions:[{key:'security',sharePct:50},{key:'growth',sharePct:25},{key:'living',sharePct:25},{key:'giving',sharePct:0}]};
@@ -1652,6 +1663,11 @@ function testIntelligentSimplicity() {
   assert.ok(Math.abs(sandbox.finoraXirr([{time:0,amount:-10000},{time:31536000000,amount:11200}])-.12)<1e-8);
   assert.equal(sandbox.finoraXirr([{time:0,amount:-100},{time:1,amount:10},{time:2,amount:100}]),null);
   assert.ok(html.includes("btnSearch').addEventListener('click', () => openCommandPalette())"));
+  assert.ok(html.includes('html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!important}'));
+  assert.ok(html.includes('finora-discover-mobile-label">Find / Ask'));
+  assert.ok(html.includes('finora-chat-compass') && html.includes('data-orb-mirror="true"'));
+  assert.ok(html.includes('id="btnFab" aria-label="Add manual transaction"'));
+  assert.ok(html.includes('Floating companion') && html.includes('setFloatingPreference'));
   assert.ok(html.includes('items[finoraDiscoveryActive]?.click()'),'Enter should open the highlighted result');
   assert.ok(html.includes('handleFinoraDiscoveryKey')&&html.includes('aria-activedescendant')&&html.includes('visualViewport'),'Search must support keyboard navigation and mobile viewport');
   assert.ok(html.includes('plan_weather')&&html.includes('home_flow_journey')&&html.includes('flow_heatmap'));
