@@ -910,6 +910,9 @@ function testFrontendCompanion() {
   sandbox.state.askBusy=false;sandbox.state.askVisualState='ready';assert.strictEqual(sandbox.assistantVisualState(),'ready');
   sandbox.setAssistantMotionPreference(false);assert.strictEqual(docAttrs['data-assistant-motion'],'false');
   sandbox.setAssistantMotionPreference(true);assert.strictEqual(docAttrs['data-assistant-motion'],'true');
+  assert.strictEqual(ctrl._test.loadMergedConfig({idleDelaySeconds:1},true).idleDelaySeconds,15,'Incoming preferences still use bounds');
+  assert.strictEqual(ctrl._test.loadMergedConfig({enabled:true,serverLockedOff:true},true).enabled,false,'Server lock must win');
+  assert.ok(Array.isArray(ctrl._test.loadMergedPrefs({notes:null},true).notes),'Incoming notes are normalized');
   sandbox.setFinoraIdentityMode('compass');assert.strictEqual(docAttrs['data-finora-identity'],'compass');
 
   // Phase 0: 10-Animation Soft-3D SVG rig + sleeping garden + sidebar safe-bounds clamping

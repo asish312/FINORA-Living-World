@@ -22592,9 +22592,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         writeJsonStorage(IDLE_MEM_KEY, idleMem);
       }
 
-      function loadMergedConfig(serverCfg) {
+      function loadMergedConfig(serverCfg, preferIncoming=false) {
         const local = readJsonStorage(LOCAL_CFG_KEY) || {};
-        const merged = Object.assign({}, DEFAULT_CONFIG, COMPANION_BOOT_INJECTED || {}, serverCfg || {}, local);
+        const merged = Object.assign({}, DEFAULT_CONFIG, COMPANION_BOOT_INJECTED || {}, preferIncoming?local:serverCfg||{}, preferIncoming?serverCfg||{}:local);
         if (serverCfg && serverCfg.serverLockedOff) {
           merged.enabled = false;
           merged.serverLockedOff = true;
@@ -22613,9 +22613,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         return merged;
       }
 
-      function loadMergedPrefs(serverPrefs) {
+      function loadMergedPrefs(serverPrefs, preferIncoming=false) {
         const local = readJsonStorage(LOCAL_PREF_KEY) || {};
-        const merged = Object.assign({}, DEFAULT_PREFS, serverPrefs || {}, local);
+        const merged = Object.assign({}, DEFAULT_PREFS, preferIncoming?local:serverPrefs||{}, preferIncoming?serverPrefs||{}:local);
         if (!Array.isArray(merged.preferredPromptTypes) || !merged.preferredPromptTypes.length) {
           merged.preferredPromptTypes = DEFAULT_PREFS.preferredPromptTypes.slice();
         }
@@ -23550,8 +23550,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       // Phase 5: Companion Studio & Consent-Based PFIS_Context Memory
       // ------------------------------------------------------------------
       function saveLocalConfig(nextCfg) {
-        config = loadMergedConfig(nextCfg);
-        if(nextCfg){config=Object.assign({},config,nextCfg);if((COMPANION_BOOT_INJECTED||{}).serverLockedOff||nextCfg.serverLockedOff){config.enabled=false;config.serverLockedOff=true;}}
+        const incoming=Object.assign({},nextCfg||{});
+        if(config.serverLockedOff)incoming.serverLockedOff=true;
+        config = loadMergedConfig(incoming,true);
         writeJsonStorage(LOCAL_CFG_KEY, {
           enabled: config.enabled,
           loadingSequence: config.loadingSequence,
@@ -23568,7 +23569,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       }
 
       function saveLocalPrefs(nextPrefs) {
-        prefs = Object.assign({},loadMergedPrefs(nextPrefs),nextPrefs||{});
+        prefs = loadMergedPrefs(nextPrefs,true);
         writeJsonStorage(LOCAL_PREF_KEY, prefs);
       }
 
@@ -24078,7 +24079,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         setPersonality,
         cyclePersonality,
         getPersonalityMood,
-        _test: { buildPandaSvg, pickSurprise, isIdlePromptSuppressed, evaluateIdleTick, markActivity, clampDockCoords, dockBounds, dockHomeCoords, maybeReturnDockHome }
+        _test: { buildPandaSvg, pickSurprise, isIdlePromptSuppressed, evaluateIdleTick, markActivity, clampDockCoords, dockBounds, dockHomeCoords, maybeReturnDockHome, loadMergedConfig, loadMergedPrefs }
       };
     })();
 
