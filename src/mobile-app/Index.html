@@ -5547,7 +5547,7 @@
         return;
       }
       if(key.toLowerCase()==='k'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey){
-        if(modal&&modal.id!=='cmdPaletteBackdrop')return;
+        if(modal&&modal.id!=='cmdPaletteBackdrop'){e.preventDefault();return;}
         e.preventDefault();if(e.repeat)return;if(modal)closeCommandPalette();else openCommandPalette();return;
       }
       if(key==='Escape'&&!modal){window.FINORA_COMPANION_CTRL?.closePopover();return;}
@@ -5572,12 +5572,13 @@
     }
     function finoraNavKeys(e){
       if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key)||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+      if(e.defaultPrevented||e.isComposing||finoraTopModal())return;
       const target=e.target?.closest?.('button.side-nav-btn,button.nav-btn,button[data-workspace-analytics]');if(!target)return;
       const nav=target.closest('nav');if(!nav)return;
       const selector=target.matches('.side-nav-btn')?'.side-nav-btn':target.matches('.nav-btn')?'.nav-btn':'[data-workspace-analytics]';
       const list=Array.from(nav.querySelectorAll(selector)).filter(finoraVisible),i=list.indexOf(target);if(i<0||!list.length)return;
       e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?list.length-1:(i+(['ArrowRight','ArrowDown'].includes(e.key)?1:-1)+list.length)%list.length;
-      finoraFocus(list[next]);
+      if(finoraFocus(list[next]))list[next].scrollIntoView({block:'nearest',inline:'nearest'});
     }
     let overlayScrollLock = null;
     function syncOverlayBodyClass() {
@@ -10368,7 +10369,7 @@
     function setJourneyFilter(mode) {
       state.journeyFilter = mode || 'all';
       document.querySelectorAll('[data-journey-filter]').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-journey-filter') === state.journeyFilter);
+        const active=btn.getAttribute('data-journey-filter')===state.journeyFilter;btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));
       });
       // Apply subtle dimming on nodes & refresh SVG + Canvas curves cleanly
       const stage = document.getElementById('mfjStage');
@@ -11770,13 +11771,13 @@
         state.activeCardFocus=cardKey;applyWorkspaceAnalyticsFocus(cardKey);
       }
       const el = document.querySelector('[data-card-key="' + cardKey + '"]') || document.getElementById(cardKey);
-      if (!el) return;
+      if (!el) {if(focusCard)showToast('info','Chart unavailable','This visualization is not available in the selected scope.');return;}
       const parentDetails=el.closest?el.closest('details.workspace-overview-story'):null;if(parentDetails)parentDetails.open=true;
       if (el.classList.contains('is-collapsed')) {
         toggleCardCollapse(cardKey, true);
       }
       if(state.tab==='analytics'&&state.echartsReady&&window.echarts&&!el.classList.contains('is-collapsed'))initChartsForActiveTab(cardKey);
-      if(focusCard){el.setAttribute('tabindex','-1');const heading=el.querySelector('.card-title,.story-chapter-head strong');if(heading&&!el.hasAttribute('aria-label'))el.setAttribute('aria-label',heading.textContent.trim());finoraFocus(el);}
+      if(focusCard){el.setAttribute('tabindex','-1');const heading=el.querySelector('.card-title,.story-chapter-head strong');if(!el.hasAttribute('aria-label'))el.setAttribute('aria-label',heading?.textContent.trim()||(cardKey==='home_flow_journey'?'Money Flow Journey':getTabDisplayName(state.tab)+' visualization'));finoraFocus(el);}
       el.scrollIntoView({ behavior: focusCard||prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
     }
 
@@ -16271,7 +16272,7 @@
       syncOverlayBodyClass();
     }
 
-    function flushFinoraHydration(){if(!state.discoveryHydrationPending)return;const focused=document.activeElement;if(focused&&focused.id==='ledgerSearchInput')return;if(['sheetBackdrop','cmdPaletteBackdrop','fsChartModal'].some(id=>document.getElementById(id)?.classList.contains('open')))return;state.discoveryHydrationPending=false;if(!state.bootstrap)return;const top=window.scrollY;renderActiveTab();window.scrollTo({top,behavior:'auto'});}
+    function flushFinoraHydration(){if(!state.discoveryHydrationPending)return;const focused=document.activeElement;if(focused&&focused.id==='ledgerSearchInput')return;if(['sheetBackdrop','cmdPaletteBackdrop','fsChartModal'].some(id=>document.getElementById(id)?.classList.contains('open')))return;state.discoveryHydrationPending=false;if(!state.bootstrap)return;const top=window.scrollY,main=document.getElementById('mainView'),hadMainFocus=main?.contains(focused),focusId=focused?.id,card=focused?.closest?.('[data-card-key]')?.getAttribute('data-card-key');renderActiveTab();window.scrollTo({top,behavior:'auto'});if(hadMainFocus&&!focused.isConnected){const target=focusId&&document.getElementById(focusId);if(!finoraFocus(target)){const group=card&&Array.from(main.querySelectorAll('[data-card-key]')).find(el=>el.getAttribute('data-card-key')===card);if(group){group.tabIndex=-1;if(finoraFocus(group))return;}finoraFocus(main);}}}
     function closeSheet(silent) {
       cancelAskAutoType();
       const wasAi = state.activeSheetKind === 'ask';
