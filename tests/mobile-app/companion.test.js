@@ -1757,3 +1757,40 @@ function testWorkspaceContextNavigation() {
   console.log('[PASS] Context navigation, existing destinations, ledger scope and history');
 }
 testWorkspaceContextNavigation();
+
+
+function testWorkspaceExpansion() {
+  const html=read('src/mobile-app/Index.html');
+  const source=read('src/mobile-app/workspace/Workspace.js');
+  const start=html.indexOf('    // Intelligent Workspace / Phase 1A: isolated account shortcuts.');
+  const end=html.indexOf('    function getAccountLabelForCode(code) {',start);
+  assert.equal(html.slice(start,end),source,'Generated Apps Script workspace must match editable module');
+  const state={};
+  const sandbox={state,localStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},document:{getElementById:()=>null}};
+  vm.createContext(sandbox);
+  vm.runInContext(source,sandbox);
+  const b={dataIntegrity:{urgentActionableCount:2,actionableLooseEndsCount:5},forecast:{shortfallRisk:true,upcomingEvents:[{kind:'commitment',date:'2026-12-10'},{kind:'commitment',date:'2026-12-15'}]}};
+  assert.deepStrictEqual(Array.from(sandbox.workspaceNoticeModel(b,'Sync complete',true,'2026-12-13'),x=>x.key),['review:2','mapping:3','forecast-risk','commitment:2026-12-15']);
+  assert.deepStrictEqual(Array.from(sandbox.workspaceNoticeModel({...b,isPartialHistory:true},'History incomplete',true),x=>x.key),['sync-failed','review:2','mapping:3']);
+  assert.equal(sandbox.workspaceNoticeModel({...b,privacy:{hideIncome:true}},'',true).length,2);
+  assert.equal(sandbox.workspaceNoticeModel(b,'',false).length,2);
+  assert.equal(sandbox.workspaceNoticeModel(null,'Sync error',false)[0].key,'sync-failed');
+  assert.equal(sandbox.workspaceWidgetPrefs().story,true);
+  state.workspaceSavedViews=[{chip:'expense',scope:'month',secret:'must not persist'},{chip:'invalid',scope:'all'}];
+  assert.equal(JSON.stringify(sandbox.workspaceSavedViews()),'[{"chip":"expense","scope":"month"}]');
+  const rows=[{merchant:'B',signedAmount:5,currency:'INR'},{merchant:'A',signedAmount:-20,currency:'INR'}];
+  assert.equal(sandbox.workspaceSortLedger(rows,'amount',false)[0].merchant,'A');
+  assert.equal(sandbox.workspaceSortLedger(rows,'amount',true)[0].merchant,'B');
+  assert.equal(sandbox.workspaceEffectiveSort([rows[0],{currency:'USD'}],'amount',false),'newest');
+  assert.equal(sandbox.workspaceSortLedger(rows,'merchant',true)[0].merchant,'A');
+  const csv='date,description,amount,currency\r\n2026-12-01,"Shop, ""sample""",-50.25,INR\r\n2026-12-01,"Shop, ""sample""",-50.25,INR\r\n2026-02-30,Invalid,-3,INR\r\n2026-12-02,Other,2.00,USD';
+  const preview=sandbox.workspaceStatementPreview(csv);
+  assert.equal(preview.total,4);assert.equal(preview.valid,3);assert.equal(preview.invalid,1);assert.equal(preview.duplicates,1);
+  assert.deepStrictEqual(Array.from(preview.currencies),['INR','USD']);
+  assert.throws(()=>sandbox.workspaceStatementPreview('date,description,amount,currency\n2026-12-01,"unclosed,5,INR'));
+  assert.throws(()=>sandbox.workspaceStatementPreview('a,b\n1,2'));
+  assert.ok(!source.slice(source.indexOf('    function workspaceParseCsv(')).includes('google.script.run'));
+  assert.ok(html.includes('workspace-settings-group')&&html.includes('workspace-mobile-list')&&html.includes('workspace-table-desktop'));
+  console.log('[PASS] Workspace notification evidence, privacy, preferences, saved views, sorting, local CSV and source synchronization');
+}
+testWorkspaceExpansion();

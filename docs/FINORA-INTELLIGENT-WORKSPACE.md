@@ -46,3 +46,16 @@ Keep Overview, Accounts, Transactions, Insights, Plan, Data Health, FINORA Guide
 - [ ] Phase 2 and subsequent phases (not started).
 
 Reference: [Product reference](product-reference.md), [Mobile experience](mobile-experience.md), [Intelligent simplicity](intelligent-simplicity.md), [Release acceptance](operations/release-acceptance.md).
+
+## Phase 2–6 implementation log (2026-12-13)
+
+- Phase 2: grouped read-only notifications with session acknowledgement, filters, sync-failure status, public feedback link without attached data, categorized existing settings.
+- Phase 3: optional overview widget visibility, browser-local fixed boolean preferences, protected Money Flow/calendar, available spending estimate and attention panel. No drag-and-drop or invented scores.
+- Phase 4: responsive desktop table, mobile Money Moments fallback, existing bulk mode, merchant/amount ordering (amount ordering disabled for masked or mixed-currency data), five browser-local type/scope saved views, account detail disclosure and existing calendar drill-down. Account details remain a drawer, not a new route.
+- Phase 5: session category watchlist (gross consumption, currencies separated), last successful manual entry setup reuse (session only; explicit apply and submit), data-dependent attention border; existing optional Gemini, Guardian and motion retained. No autonomous writes or invented life scores.
+- Phase 6: Data Connections read-only view; normalized CSV validation and duplicate-within-file preview entirely in browser; no ledger comparison, bank-format parsing or write. Receipt OCR, statement ingestion, persistent cross-device notifications/watchlists and direct AA connectivity remain deferred.
+- Workspace source: `src/mobile-app/workspace/Workspace.js`. Run `node scripts/sync-workspace.cjs` to update its embedded copy in Index.html; `--check` and regression tests detect drift. Deploy assembled Index only, not the source module as a separate Apps Script runtime file.
+- Phase 1B and subsequent web/demo checks passed at 3b5ab20, dcd3c7b and 95e5ca6. Expanded suite and device acceptance pending. No production deployment or merge yet.
+
+### Connectivity boundaries
+India AA requires consent and eligible regulated FIU participation; no API access or licensing assumed. See [RBI 2025 AA Directions](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12936) and [DFS AA framework](https://www.financialservices.gov.in/account-aggregator-framework). A future adapter must validate format, preserve immutable source evidence, assign deterministic source IDs, reconcile duplicates against the canonical ledger, support dry-run review and invoke existing authenticated ingestion only after explicit approval. Receipt OCR must be opt-in, redact sensitive content, label extracted values as candidates and never silently post transactions. Do not upload private financial data to the public demo or GitHub.
