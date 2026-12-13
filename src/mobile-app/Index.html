@@ -4874,6 +4874,12 @@
 [data-live-motion="false"] .finora-compass-dock,[data-companion-reduced-motion="true"] .finora-compass-dock,body.finora-page-hidden .finora-compass-dock{animation:none!important}
 @media(prefers-reduced-motion:reduce){.finora-compass-dock,.cmd-dialog{animation:none!important}}
 </style>
+<style>
+/* Intelligent Simplicity — semantic identity, compact controls. */
+.finora-signature{display:inline-flex;align-items:center;justify-content:center;color:var(--teal);flex:none;vertical-align:middle}.finora-signature svg{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.finora-assistant-mark{width:38px;height:38px;font-size:27px;border-radius:50%;background:var(--accent-soft);border:1px solid var(--accent-border)}.finora-card-symbol{font-size:15px;color:var(--muted);margin-right:3px}.finora-card-actions{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}.finora-card-more{display:none;min-width:32px;min-height:28px;font-size:17px;line-height:1;color:var(--muted);border:1px solid var(--border);border-radius:8px;background:var(--surface-solid);cursor:pointer}.is-collapsed .finora-card-more{display:inline-flex;align-items:center;justify-content:center}.is-collapsed .finora-card-actions:not(.is-action-open)>.finora-card-action{display:none!important}.finora-discover-launch-label{display:none}.finora-discover-modes{display:flex;gap:6px;padding:8px 14px 0}.finora-discover-modes button{min-height:36px;flex:1}.finora-discover-modes [aria-pressed=true]{background:var(--accent-soft);color:var(--teal);border-color:var(--accent-border)}.finora-ask-mode-note{padding:10px 14px;color:var(--muted);font-size:11px}.finora-group-summary{grid-template-columns:repeat(3,minmax(0,1fr))}.finora-group-summary button .finora-signature{font-size:19px;margin-bottom:5px}.finora-group-summary button strong{font-size:clamp(13px,2vw,19px);overflow-wrap:anywhere}.finora-group-summary button small{margin-top:4px}.finora-group-summary button:nth-child(1) .finora-signature{color:var(--teal)}.finora-group-summary button:nth-child(2) .finora-signature{color:var(--invest)}.finora-group-summary button:nth-child(3) .finora-signature{color:var(--amber)}.finora-assistant-explore{width:100%}.finora-assistant-explore>summary{cursor:pointer;color:var(--muted);font-size:12px}
+@media(min-width:1050px){#btnSearch{width:auto;min-width:130px;display:inline-flex;gap:7px;padding:0 10px;align-items:center}#btnSearch svg{width:16px;height:16px;flex:none}.finora-discover-launch-label{display:inline;font-size:11px;white-space:nowrap}}
+@media(max-width:600px){.finora-card-symbol{display:none}.finora-group-summary{gap:5px}.finora-group-summary button{padding:8px 6px}.finora-card-more{min-width:36px;min-height:36px}.finora-assistant-mark{width:34px;height:34px;font-size:23px}}
+</style>
 </head>
 <body>
   <canvas id="cosmicAmbientBg" aria-hidden="true"></canvas>
@@ -4986,8 +4992,8 @@
           </button>
           <button type="button" class="icon-btn" id="btnWorkspaceNotice" aria-label="Attention centre" title="Attention centre" onclick="openWorkspaceNotifications()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="workspaceNoticeCount" hidden></span></button>
           <button type="button" class="icon-btn" id="btnWorkspaceFeedback" aria-label="Send feedback" title="Send feedback" onclick="openWorkspaceFeedback()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/></svg></button>
-          <button class="icon-btn" id="btnSearch" aria-label="Search FINORA">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <button class="icon-btn" id="btnSearch" aria-label="Open FINORA Discover" title="Find or ask · Ctrl/⌘ K">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="finora-discover-launch-label">Find or ask <small>Ctrl/⌘ K</small></span>
           </button>
           <button class="icon-btn active" id="btnMask" aria-label="Toggle privacy mask">
             <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -5098,7 +5104,7 @@
         <input type="search" id="cmdPaletteInput" placeholder="Find anything in your financial world…" aria-label="Search financial world" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="cmdPaletteList" aria-expanded="false">
         <button type="button" class="close-pill" onclick="closeCommandPalette()" style="padding:3px 9px;font-size:10.5px;">Esc</button>
       </div>
-      <div class="cmd-toolbar"><label for="finoraDiscoverScope" class="c-muted">Search scope</label><select id="finoraDiscoverScope" onchange="setDiscoveryScope(this.value)"><option value="month">Selected month</option><option value="history">All loaded history</option></select><span id="finoraDiscoverScopeLabel" class="c-muted"></span></div>
+      <div class="finora-discover-modes"><button type="button" class="pill" id="finoraFindMode" aria-pressed="true" onclick="setFinoraDiscoverMode('find')">Find</button><button type="button" class="pill" id="finoraAskMode" aria-pressed="false" onclick="setFinoraDiscoverMode('ask')">✧ Ask FINORA</button></div><div class="cmd-toolbar"><label for="finoraDiscoverScope" class="c-muted">Search scope</label><select id="finoraDiscoverScope" onchange="setDiscoveryScope(this.value)"><option value="month">Selected month</option><option value="history">All loaded history</option></select><span id="finoraDiscoverScopeLabel" class="c-muted"></span></div>
       <div class="cmd-list" id="cmdPaletteList" role="listbox" aria-label="Search results"></div>
       <div class="cmd-footer">↑ ↓ Navigate · Enter Open · Esc Close · Search is local unless you ask the assistant.</div>
     </div>
@@ -7703,6 +7709,46 @@
       }
     }
 
+
+    // Shared presentation semantics. No financial calculation or provider calls.
+    function finoraSemanticIcon(kind) {
+      const shapes={ask:'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z',bank:'M3 9l9-6 9 6M4 10h16M6 11v8m6-8v8m6-8v8M3 21h18',card:'M3 5h18v14H3zM3 10h18M6 15h4',wallet:'M3 6h16v14H3zM3 6l13-3v3m3 6h-5v4h5',flow:'M3 6h4c5 0 5 6 10 6h4M3 18h4c5 0 5-6 10-6m-2-4 6 4-6 4',chart:'M3 3v18h18M6 15l5-5 4 3 6-7',shield:'M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM8 12l3 3 5-6',calendar:'M3 5h18v16H3zM3 10h18M8 3v4m8-4v4',info:'M12 7h.01M12 11v6M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20'};
+      return '<span class="finora-signature" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="'+(shapes[kind]||shapes.chart)+'"/></svg></span>';
+    }
+    function finoraCardIcon(key,title) {
+      const label=(String(key)+' '+String(title)).toLowerCase();
+      return /credit|card_recon|acc_cards/.test(label)?'card':/bank|acc_banks/.test(label)?'bank':/wallet/.test(label)?'wallet':/sankey|cash bridge|money flow|flow journey/.test(label)?'flow':/data health|integrity|^dq_/.test(label)?'shield':/calendar|commitment|weather/.test(label)?'calendar':'chart';
+    }
+    function finoraCardHeaderActions(markup) {
+      if(!markup)return '';
+      const template=document.createElement('template');template.innerHTML=markup;
+      const actions=Array.from(template.content.children).filter(n=>n.tagName==='BUTTON'&&n.matches('.guide-q-btn,.explain-btn,.expand-btn'));
+      if(!actions.length)return markup;
+      actions.forEach(n=>{n.classList.add('finora-card-action');if(n.classList.contains('explain-btn')){n.classList.add('ai-only-el');n.innerHTML=finoraSemanticIcon('ask')+' Ask FINORA';}if(n.classList.contains('guide-q-btn'))n.innerHTML=finoraSemanticIcon('info')+' Explain';n.remove();});
+      return template.innerHTML+'<span class="finora-card-actions" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()"><button type="button" class="finora-card-more" aria-label="Chart actions" aria-expanded="false" onclick="toggleFinoraCardActions(this,event)">···</button>'+actions.map(n=>n.outerHTML).join('')+'</span>';
+    }
+    function toggleFinoraCardActions(btn,ev){ev.stopPropagation();const wrap=btn.parentElement;const opened=wrap.classList.toggle('is-action-open');btn.setAttribute('aria-expanded',String(opened));}
+    function finoraAccountGroupSummary(groups,selected){
+      const buckets=[['banks','Bank cash','bank',groups.bankAccounts],['cards','Card dues','card',groups.creditCards],['wallets','Wallets','wallet',groups.wallets]];
+      if(selected!=='all'){const b=buckets.find(x=>x[0]===selected);return '<div class="workspace-account-summary">'+(b?b[3]:[]).map(x=>'<button type="button" onclick="openAccountDetailSheet(\''+escJsAttr(x.accountCode)+'\')"><small>'+esc(x.group||'Account')+'</small><span>'+esc(maskText(x.label||x.accountCode))+'</span><strong>'+esc(fmtAmt(x.currentBalance))+'</strong></button>').join('')+'</div>';}
+      return '<div class="workspace-account-summary finora-group-summary">'+buckets.map(([id,label,icon,rows])=>{const currencies=new Set(rows.map(x=>String(x.currency||'INR').toUpperCase()));const values=rows.map(x=>x.currentBalance);const amount=currencies.size>1||values.some(v=>v===null||v===''||!Number.isFinite(Number(v)))?'See accounts':fmtAmt(values.reduce((sum,v)=>sum+Number(v),0),Array.from(currencies)[0]||'INR');return '<button type="button" onclick="setAccountGroupFilter(\''+id+'\')" aria-label="View '+escAttr(label)+'">'+finoraSemanticIcon(icon)+'<span>'+esc(label)+'</span><strong>'+esc(amount)+'</strong><small>'+rows.length+' account'+(rows.length===1?'':'s')+' · View ↗</small></button>';}).join('')+'</div>';
+    }
+    function finoraDiscoverAiAllowed(){return Boolean(state.bootstrap&&isAiEnabled()&&!state.masked&&!state.bootstrap.privacy?.hideIncome&&!state.mutationReconcilePending);}
+    let finoraDiscoverMode='find';
+    function setFinoraDiscoverMode(mode){
+      finoraDiscoverMode=mode==='ask'&&finoraDiscoverAiAllowed()?'ask':'find';
+      if(finoraDiscoverMode==='ask'){finoraDiscoveryScope='month';document.getElementById('finoraDiscoverScope').value='month';}
+      const inp=document.getElementById('cmdPaletteInput');if(inp){inp.placeholder=finoraDiscoverMode==='ask'?'Ask about your selected financial period…':'Find anything in your financial world…';inp.maxLength=finoraDiscoverMode==='ask'?1000:120;renderCommandPaletteItems(inp.value);inp.focus();}
+    }
+    function syncFinoraDiscoverModes(){
+      const allowed=finoraDiscoverAiAllowed();if(!allowed)finoraDiscoverMode='find';
+      const f=document.getElementById('finoraFindMode'),a=document.getElementById('finoraAskMode'),s=document.getElementById('finoraDiscoverScope');
+      if(f)f.setAttribute('aria-pressed',String(finoraDiscoverMode==='find'));
+      if(a){a.disabled=!allowed;a.title=allowed?'Ask using selected period and account':'Unavailable while AI is disabled, masked, or reconciliation is pending';a.setAttribute('aria-pressed',String(finoraDiscoverMode==='ask'));}
+      if(s)s.disabled=finoraDiscoverMode==='ask';
+    }
+    function finoraDiscoverAsk(q){if(!finoraDiscoverAiAllowed()||state.askBusy){showToast('info','Ask FINORA unavailable','Check AI settings, privacy or pending sync.');return;}cancelAskAutoType();state.activeChartContext=null;state.askPromptsHidden=true;openAskPfisSheet(true);const inp=document.getElementById('askPfisInput');if(inp){inp.value=q;inp.focus();}}
+
     function renderCollapsibleCard(key, title, badgeHtml, bodyHtml, extraClass, defaultCollapsed) {
       const collapsed = isCardCollapsed(key, defaultCollapsed);
       const defFlag = defaultCollapsed ? 'true' : 'false';
@@ -7711,9 +7757,9 @@
           <div class="card-head collapsible" onclick="toggleCardCollapse('${escJsAttr(key)}', ${defFlag})" role="button" tabindex="0">
             <div class="card-head-left">
               <svg class="collapse-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-              <span class="card-title">${esc(title)}</span>
+              <span class="finora-card-symbol">${finoraSemanticIcon(finoraCardIcon(key,title))}</span><span class="card-title">${esc(title)}</span>
             </div>
-            <div class="card-head-right">${badgeHtml || ''}</div>
+            <div class="card-head-right">${finoraCardHeaderActions(badgeHtml)}</div>
           </div>
           <div class="card-body">${bodyHtml}</div>
         </div>
@@ -15360,7 +15406,7 @@
           ${transferAlertsHtml}
 
           ${groupFilterBar}
-          <div class="workspace-account-summary">${(grp==='banks'?ai.bankAccounts:grp==='cards'?ai.creditCards:grp==='wallets'?ai.wallets:ai.all).map(x=>'<button type="button" onclick="openAccountDetailSheet(\''+escJsAttr(x.accountCode)+'\')"><small>'+esc(x.group||'Account')+'</small><span>'+esc(maskText(x.label||x.accountCode))+'</span><strong>'+esc(fmtAmt(x.currentBalance))+'</strong></button>').join('')}</div>
+          ${finoraAccountGroupSummary(ai,grp)}
 
           <div class="grid-cards">
             ${bankCardsHtml}
@@ -17188,11 +17234,18 @@
           'Which unknown merchants should I create categorization rules for?'
         ]
       };
-      return byTab[tab] || byTab.home;
+      const groupMap={home:[0,4],analytics:[1,0],ledger:[5,1],accounts:[2,5],planning:[3,4],integrity:[5]};
+      const shared=(groupMap[tab]||groupMap.home).flatMap(i=>FINORA_PROMPT_JOURNEY[i].questions);
+      const b=state.bootstrap,dq=b?.dataIntegrity||{},pending=workspacePendingVerifierCount(b);
+      const suggestions=[];
+      if(!state.mutationReconcilePending&&!state.masked&&!b?.privacy?.hideIncome&&!b?.isPartialHistory&&b&&dq.isReconciled===false&&!state.filterAccount)suggestions.push('Explain the bank cash reconciliation difference. Show evidence and distinguish it from normal card dues.');
+      if(pending>0&&!state.mutationReconcilePending)suggestions.push('Which verifier proposals need my confirmation? Explain the evidence without changing my ledger.');
+      if(Number(dq.urgentActionableCount)>0&&!state.mutationReconcilePending)suggestions.push('Which urgent ledger checks need attention and why?');
+      return Array.from(new Set([...suggestions,...shared,...(byTab[tab]||byTab.home)])).slice(0,4);
     }
 
     let finoraDiscoveryScope='month',finoraDiscoveryKind='All',finoraDiscoveryActive=-1;
-    function setDiscoveryScope(value){finoraDiscoveryScope=value==='history'?'history':'month';finoraDiscoveryKind='All';renderCommandPaletteItems(document.getElementById('cmdPaletteInput').value);}
+    function setDiscoveryScope(value){finoraDiscoveryScope=finoraDiscoverMode!=='ask'&&value==='history'?'history':'month';finoraDiscoveryKind='All';renderCommandPaletteItems(document.getElementById('cmdPaletteInput').value);}
     function setDiscoveryKind(value){finoraDiscoveryKind=value;renderCommandPaletteItems(document.getElementById('cmdPaletteInput').value);}
     function finoraDiscoveryViewport(){
       const backdrop=document.getElementById('cmdPaletteBackdrop'),vv=window.visualViewport;
@@ -17205,7 +17258,7 @@
       discoveryFocus=document.activeElement;finoraDiscoveryScope='month';finoraDiscoveryKind='All';
       document.getElementById('finoraDiscoverScope').value='month';syncFinoraIdentity();
       backdrop.classList.add('open');inp.setAttribute('aria-expanded','true');syncOverlayBodyClass();
-      inp.value='';renderCommandPaletteItems('');finoraDiscoveryViewport();
+      inp.value='';finoraDiscoverMode='find';setFinoraDiscoverMode('find');finoraDiscoveryViewport();
       window.visualViewport?.addEventListener('resize',finoraDiscoveryViewport);
       window.visualViewport?.addEventListener('scroll',finoraDiscoveryViewport);
       inp.focus();
@@ -17300,6 +17353,14 @@
     function getDiscoveryIndex(){const key=[state.period,state.viewMode,state.filterAccount,state.masked,isAiEnabled(),finoraDiscoveryScope].join('|');if(!discoveryCache||discoveryBoot!==state.bootstrap||discoveryCacheKey!==key){discoveryCache=discoveryIndex();discoveryBoot=state.bootstrap;discoveryCacheKey=key;}return discoveryCache;}
     function renderCommandPaletteItems(rawQuery){
       const list=document.getElementById('cmdPaletteList');if(!list)return;
+      syncFinoraDiscoverModes();
+      if(finoraDiscoverMode==='ask'){
+        const q=String(rawQuery||'').trim().slice(0,1000),questions=q?[q]:getContextualAskPrompts().slice(0,4);
+        const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');if(scopeLabel)scopeLabel.textContent=[state.period,state.viewMode,state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].join(' · ');
+        window._cmdPaletteRegistry=Object.create(null);
+        list.innerHTML='<div class="finora-ask-mode-note">Prepare a question with the selected period and account. Review and send in Ask FINORA; no AI request is made while typing.</div>'+questions.map((question,i)=>{const id='ask-mode-'+i;window._cmdPaletteRegistry[id]=()=>finoraDiscoverAsk(question);return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+id+'" data-discovery-id="'+id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+id+'\')">'+finoraSemanticIcon('ask')+'<strong>'+esc(question)+'</strong><span aria-hidden="true">↗</span></button>';}).join('');
+        const items=Array.from(list.querySelectorAll('[data-discovery-id]'));finoraDiscoveryActive=items.length?0:-1;syncFinoraDiscoveryActive(items);return;
+      }
       const q=String(rawQuery||'').trim().slice(0,120),index=getDiscoveryIndex();
       const ranked=discoveryRank(index,q,state.masked,80);
       const kinds=['All','Merchants','Transactions','Categories','Accounts','Pages','Tools','Commitments'];
@@ -17318,7 +17379,7 @@
         output+='<div class="cmd-section-lbl">'+hits.length+' matching results'+(hits.length===40?' · first 40':'')+'</div>'+hits.map(x=>row(x)).join('');
         if(!hits.length)output+='<p class="c-muted" style="padding:12px">'+(state.masked&&/^[₹\s+-]*\d/.test(q)?'Amount search is disabled while masked.':'No matches in this scope. Try another term or all loaded history.')+'</p>';
       }
-      if(q&&isAiEnabled()&&!state.masked&&!state.bootstrap?.privacy?.hideIncome)output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask FINORA about this query ↗</button>';
+      if(q&&finoraDiscoverAiAllowed()){const id='ask-current-query';window._cmdPaletteRegistry[id]=()=>finoraDiscoverAsk(q);output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" role="option" aria-selected="false" id="cmd-result-'+id+'" data-discovery-id="'+id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+id+'\')">'+finoraSemanticIcon('ask')+' Ask FINORA about this query ↗</button>';}
       list.innerHTML=output;const items=Array.from(list.querySelectorAll('[data-discovery-id]'));
       finoraDiscoveryActive=items.length?0:-1;discoveryFirst=hits[0]?.id||null;syncFinoraDiscoveryActive(items);
     }
@@ -17734,10 +17795,14 @@
     }
     function assistantStartSummary() {
       if(!state.bootstrap) return 'Your ledger is still loading. Ask a question after sync completes.';
-      const presence=getPandaPresence(state.bootstrap);
-      if(presence.kind==='risk') return 'Your cash forecast needs attention. Explore upcoming commitments and what drives the projected buffer.';
-      if(presence.kind==='review') return 'Some items need review. Inspect the evidence before relying on affected conclusions.';
-      return 'Explore the selected period, trace numbers to the ledger, or compare possible decisions. No automatic changes.';
+      if(state.mutationReconcilePending)return 'A change was saved. Financial calculations are refreshing; check the latest evidence before relying on totals.';
+      const b=state.bootstrap,dq=b.dataIntegrity||{},pending=workspacePendingVerifierCount(b),urgent=Number(dq.urgentActionableCount||0),parts=[];
+      if(!state.masked&&!b.privacy?.hideIncome&&!b.isPartialHistory&&!state.filterAccount&&dq.isReconciled===false&&Number.isFinite(Number(dq.reconciliationGap)))parts.push('All-account bank cash difference: '+fmtAmt(Math.abs(Number(dq.reconciliationGap)))+'.');
+      if(pending>0)parts.push(pending+' verifier proposal'+(pending===1?' needs':'s need')+' your confirmation.');
+      if(urgent>0)parts.push(urgent+' urgent ledger check'+(urgent===1?'':'s')+' to review.');
+      if(parts.length)return parts.join(' ')+' Inspect the evidence before making changes.';
+      if(getPandaPresence(b).kind==='risk')return 'Your cash forecast needs attention. Explore upcoming commitments and the projected buffer.';
+      return 'Explore the selected period, trace numbers to the ledger, or compare decisions. No automatic changes.';
     }
     function resetAskThread() {
       state.askRequestSeq=(state.askRequestSeq||0)+1;
@@ -17761,10 +17826,10 @@
         { cls: 'gold', ico: '₹', label: 'Decision Trade-Off' }
       ];
       return (prompts || []).slice(0, 4).map((q, i) => {
-        const m = metas[i % metas.length];
+        const m = /reconcil|verifier|urgent ledger|evidence/i.test(q)?{cls:'gold',ico:'',label:'Evidence & Review'}:/forecast|cash|spend|commitment/i.test(q)?metas[1]:/compare|categor|merchant/i.test(q)?{cls:'sky',ico:'',label:'Explore patterns'}:metas[2];
         return `
           <button type="button" class="ai-prompt-card" onclick="submitAskPfis('${escJsAttr(q)}')">
-            <span class="ai-prompt-ico ${m.cls}" aria-hidden="true">${m.ico}</span>
+            <span class="ai-prompt-ico ${m.cls}" aria-hidden="true">${finoraSemanticIcon('ask')}</span>
             <div style="min-width:0;flex:1;">
               <div class="ai-prompt-card-kicker">${esc(m.label)}</div>
               <div class="ai-prompt-card-text">${esc(q)}</div>
@@ -17810,7 +17875,7 @@
         `
           <div class="ai-modern-header">
             <div class="ai-modern-brand">
-              ${companionOn ? renderAssistantGuardian() : renderAuroraOrbHtml('', state.orbState, 'orbGradHero')}
+              <span class="finora-assistant-mark finora-signature">${finoraSemanticIcon('ask')}</span>
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong style="font-family:var(--font-display);font-size:14.5px;letter-spacing:0.03em;">Ask FINORA</strong>
@@ -17841,12 +17906,12 @@
                 ` : '<div class="c-muted" style="font-size:10px;text-transform:uppercase;letter-spacing:0.07em;align-self:flex-start;">Suggested for ' + esc(tabLabel) + '</div>'}
                 <div class="ai-start-summary"><strong>What matters in ${esc(tabLabel)}</strong><span class="c-muted">${esc(assistantStartSummary())}</span></div>
                 ${companionOn ? `
-                  <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:100%;">
+                  <details class="finora-assistant-explore"><summary>Explore more experiences</summary><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:100%;margin-top:6px;">
                     <button type="button" class="surprise-pill-btn" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat('discover')">🔍 Discover</button>
                     <button type="button" class="surprise-pill-btn" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat('explore')">🧭 Explore</button>
                     <button type="button" class="surprise-pill-btn" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat('lighten_up')">🌿 Lighten Up</button>
                     <button type="button" class="surprise-pill-btn" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat('teach_me')">💡 Teach Me</button>
-                  </div>
+                  </div></details>
                 ` : ''}
                 <div class="ai-prompt-grid">${cardsHtml}</div>
                 <details style="width:100%;"><summary style="cursor:pointer;font-size:12px;">Explore more questions</summary>${renderPromptJourneyHtml(true)}</details>
