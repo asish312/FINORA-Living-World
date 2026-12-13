@@ -1,7 +1,7 @@
 # FINORA — Living TODO & Project Handover
 
 **Product:** FINORA — See Beyond Your Money.  
-**Last verified:** 2026-12-12 (IST)  
+**Last verified:** 2026-12-13 (IST)  
 **Current focus:** Owner-approved Intelligent Simplicity experience upgrades, deterministic read-only financial tools and staged release acceptance. Canonical accounting, ingestion and production write safety remain frozen. Phase 5 is a future, need-driven direction. Live acceptance and cross-project write-safety gates remain open.  
 **Release contract:** engine, parser and schema remain v1.0.0.
 
@@ -92,6 +92,15 @@ This is the single active cross-phase checklist. Read it at the beginning of eac
 - [x] Add source regression assertions for desktop/mobile/zoom bounds, typography, disclosure and session arrival; no financial computation, ingestion or schema change.
 - [ ] Verify latest CI, then deploy web app only to staging; test actual Chrome/Safari mobile and desktop, both drag edges, refresh, resize, expanded/collapsed sidebar, masked mode, reduced motion, all themes and proof drilldowns. Confirm welcome never obstructs controls or replays on refresh in same tab. Browser visual acceptance remains owner-controlled.
 - [ ] Complete remaining Phase 1 deployment/security/accounting acceptance; do not infer Phase 0/1 or full Phase 2 acceptance from UI source commits.
+
+### Keyboard accessibility & safe interaction — 2026-12-13
+
+- [x] Ctrl/Cmd+K toggles Discover; Escape dismisses only the highest active modal. Modal focus containment, inert background branches, focus restoration and focus-visible styling implemented.
+- [x] Alt+Shift+G opens the chart navigator; Discover searches 15 visualization destinations. Existing chart drilldowns, Money Flow Journey nodes, collapse controls and navigation buttons support keyboard activation. Keyboard guide is available from Discover and App Settings → About & diagnostics.
+- [x] Source syntax verified; source commits 00af222 and 1353780. No new financial writes, AI calls, dependencies, schema or backend changes.
+- [ ] Verify CI and browser acceptance on Chrome/Safari, keyboard-only and screen-reader sessions: nested overlays, draft preservation, focus order/return, collapsed sidebar, 200% zoom, masked data, reduced motion and chart navigation.
+- [ ] Extend deterministic accessible data tables / summaries and point-by-point keyboard exploration to all canvas-based charts; preserve masking, scope and unavailable-data semantics. Existing chart explanations and numerical tables remain available.
+- [ ] Audit WCAG 2.2 AA contrast, non-text contrast, focus visibility/obscuring, target sizes, labels, live announcements and mobile screen-reader operation. No conformance claim before independent manual and automated testing.
 
 ### Financial intelligence backlog (unchanged)
 
