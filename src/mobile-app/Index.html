@@ -4179,7 +4179,7 @@
     .myth-verdict-box.is-grow { border-left-color: #9B83FF; }
 
     /* ================================================================
-       FINORA LIVING COMPANION — Panda Rig, Loading Story,
+       FINORA LIVING COMPANION — FINORA Assistant Rig, Loading Story,
        Surprise Me, Idle Companion & Consent-Based Personalisation
        ================================================================ */
     :root { --panda-speed: 1; }
@@ -4440,7 +4440,7 @@
     #finoraCompanionWrap.has-custom-pos { right:auto; bottom:auto; }
     #finoraCompanionWrap.is-dragging #btnCopilot { cursor:grabbing; transform:none; }
 
-    /* Final Panda Living Guardian: dimensional glass shell and nine depth-layered motes.
+    /* Final FINORA Assistant Living Guardian: dimensional glass shell and nine depth-layered motes.
        All movement is local CSS; no new rendering loop, polling or financial data access. */
     #btnCopilot { --presence-light:#8cebd7;--presence-halo:rgba(80,220,197,.25); }
     #btnCopilot[data-presence="review"] { --presence-light:#fbd38d;--presence-halo:rgba(251,191,36,.42); }
@@ -4747,6 +4747,49 @@
     .workspace-extra-grid h3{margin:0 0 7px;font-size:13px}
     .workspace-config-row{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:7px 0;border-bottom:1px solid var(--border)}
     .workspace-config-row:last-child{border-bottom:0}
+    /* FINORA focused workspace: calm application chrome, living analytics. */
+    .workspace-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+    .workspace-heading h2{margin:0;font-size:clamp(18px,2vw,24px);font-weight:650;letter-spacing:-.025em}
+    .workspace-heading p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+    .workspace-analytics-nav{display:flex;gap:6px;flex-wrap:wrap;padding:9px;border:1px solid var(--border);border-radius:12px;background:var(--surface-solid)}
+    .workspace-analytics-nav button{font:inherit;font-size:12px;padding:9px 11px;min-height:38px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);text-align:left;cursor:pointer}
+    .workspace-analytics-nav button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent-border);background:var(--accent-soft)}
+    .workspace-analytics-nav button:focus-visible{outline:2px solid var(--accent)}
+    .workspace-analytics-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+    .workspace-analytics-content{min-width:0;display:flex;flex-direction:column;gap:12px}
+    .workspace-analytics-grid>[hidden]{display:none!important}
+    .workspace-analytics-description{color:var(--muted);font-size:12px;margin:0}
+    .workspace-overview-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .workspace-overview-story{border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface-solid)}
+    .workspace-overview-story>summary{cursor:pointer;font-size:14px;font-weight:650;padding:5px 0}
+    .workspace-overview-story>div{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+    .workspace-account-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+    .workspace-account-overview>div{min-width:0;display:flex;flex-direction:column;gap:12px}
+    .workspace-account-overview .story-box{margin:0!important}
+    .workspace-account-overview .row-item{cursor:pointer}
+    .workspace-account-overview .row-item:focus-visible{outline:2px solid var(--accent)}
+    .sheet.is-account-workspace .sheet-body-scroll{scrollbar-color:var(--border-hi) var(--surface-solid);scrollbar-width:thin}
+    .sheet.is-account-workspace .recon-strip{margin:12px 0;gap:10px}
+    .sheet.is-account-workspace .recon-val{font-size:clamp(15px,1.7vw,21px);overflow-wrap:anywhere}
+    .sheet.is-account-workspace #chartAccDrawerTrend{height:250px!important}
+    .workspace-account-meta{font-size:11px;color:var(--muted);margin:8px 0}
+    .workspace-desktop-add{display:none}
+    @media(min-width:1024px){
+      .workspace-desktop-add{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+      .topbar-actions{flex-wrap:wrap}
+      .workspace-analytics-layout{grid-template-columns:minmax(170px,205px) minmax(0,1fr)}
+      .workspace-analytics-nav{position:sticky;top:130px;display:flex;flex-direction:column;align-items:stretch}
+      .workspace-analytics-nav button{width:100%}
+      .sheet.is-account-workspace{width:min(94vw,1120px);max-width:1120px;max-height:90dvh}
+      .workspace-account-overview{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+      .sheet.is-account-workspace .sheet-body-scroll{padding:20px}
+      .side-nav-btn{min-height:42px;font-size:13px}
+      .workspace-subnav button{min-height:32px;font-size:12px}
+      .workspace-account-shortcuts summary{font-size:12px}
+      .workspace-account-btn{min-height:34px}
+    }
+    @media(max-width:1023px){.workspace-analytics-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.workspace-analytics-nav button{flex:none;white-space:nowrap}.sheet.is-account-workspace{max-height:94dvh}.sheet.is-account-workspace #chartAccDrawerTrend{height:205px!important}}
+    @media(prefers-reduced-motion:reduce){.workspace-analytics-nav button{transition:none}}
   </style>
 </head>
 <body>
@@ -4847,6 +4890,7 @@
         </div>
         <div class="workspace-toolbar-title" id="workspaceToolbarTitle" aria-hidden="true">Overview</div>
         <div class="topbar-actions">
+          <button type="button" class="pill active workspace-desktop-add" onclick="openCreateSheet()">＋ Add transaction</button>
           <button class="icon-btn finora-more-toggle" type="button" aria-label="More actions" aria-expanded="false" onclick="toggleFinoraMore(this)">⋯</button>
           <button class="alert-pill-btn clean mobile-guide-btn" id="btnGuideTop" aria-label="Open FINORA Guide" onclick="toggleGuideView()" style="border-color:var(--ai-border);background:var(--ai-soft);color:#C4B5FD;">
             <span>Guide</span>
@@ -4891,9 +4935,9 @@
 
     <div class="finora-ai-floating-wrap" id="finoraCompanionWrap">
       <div class="companion-bubble" id="companionBubble" role="status" aria-live="polite" hidden></div>
-      <div class="companion-popover" id="companionPopover" role="dialog" aria-label="Panda Companion" hidden></div>
+      <div class="companion-popover" id="companionPopover" role="dialog" aria-label="FINORA Assistant" hidden></div>
       <span class="panda-dock-firefly" id="pandaDockFirefly" aria-hidden="true"></span>
-      <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open Panda Companion and Chat" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
+      <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open FINORA Assistant" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
         <span class="companion-orb-nest" id="companionOrbNest" aria-hidden="true"></span>
         <span class="aurora-orb" id="auroraOrbFallback" aria-hidden="true">
           <span class="panda-presence-field" aria-hidden="true"><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span></span>
@@ -4919,7 +4963,7 @@
             <rect class="orb-wave-bar b3" x="18.5" y="12" width="2" height="8" rx="1" fill="#9B83FF"/>
           </svg>
         </span>
-        <span class="finora-ai-label" id="finoraFloatingLabel">Panda</span>
+        <span class="finora-ai-label" id="finoraFloatingLabel">FINORA Assistant</span>
         <span class="kbd-hint ai-only-el">⌘K</span>
       </button>
     </div>
@@ -5178,8 +5222,8 @@
       try { localStorage.setItem('pfis_ai_enabled', state.aiEnabledUser ? 'true' : 'false'); } catch (e) {}
       applyAiVisibility();
       if (!state.aiEnabledUser && state.activeSheetKind === 'ask') closeSheet();
-      showToast('info', state.aiEnabledUser ? 'Panda Enabled' : 'Panda Disabled',
-        state.aiEnabledUser ? 'Panda chat, chart insights & briefs are active.' : 'AI chat hidden — showing verified ledger data & charts directly.',
+      showToast('info', state.aiEnabledUser ? 'FINORA Assistant Enabled' : 'FINORA Assistant Disabled',
+        state.aiEnabledUser ? 'FINORA Assistant chat, chart insights & briefs are active.' : 'AI chat hidden — showing verified ledger data & charts directly.',
         { duration: 3400 });
       renderActiveTab();
     }
@@ -6956,13 +7000,13 @@
     }
 
     function getPandaPresence(data) {
-      if (!data) return {kind:'quiet',label:'Panda · Waiting for ledger'};
+      if (!data) return {kind:'quiet',label:'FINORA Assistant · Waiting for ledger'};
       const dq=data.dataIntegrity || {}, fc=data.forecast || {};
       const urgent=Number(dq.urgentActionableCount || 0);
       const pending=Number((data.aiQueue || {}).pendingCount || 0);
-      if (fc.shortfallRisk) return {kind:'risk',label:'Panda · Forecast needs attention'};
-      if (urgent>0 || pending>0) return {kind:'review',label:'Panda · Review available'};
-      return {kind:'quiet',label:'Panda · Ready when you need me'};
+      if (fc.shortfallRisk) return {kind:'risk',label:'FINORA Assistant · Forecast needs attention'};
+      if (urgent>0 || pending>0) return {kind:'review',label:'FINORA Assistant · Review available'};
+      return {kind:'quiet',label:'FINORA Assistant · Ready when you need me'};
     }
     function syncPandaPresence(data) {
       const btn=document.getElementById('btnCopilot');
@@ -7940,7 +7984,7 @@
             <div class="story-feed-top">
               <div style="display:flex;align-items:center;gap:6px;">
                 <span class="chapter-chip why">Financial Brief</span>
-                <span class="badge inv" id="aiBriefStatusBadge">Panda ${ai.source === 'cache' ? '(Cached)' : '(Live)'}</span>
+                <span class="badge inv" id="aiBriefStatusBadge">FINORA Assistant ${ai.source === 'cache' ? '(Cached)' : '(Live)'}</span>
               </div>
               <button class="expand-btn" onclick="event.stopPropagation(); requestAiBriefIfNeeded(true)">↻ Refresh</button>
             </div>
@@ -8359,7 +8403,7 @@
             ${isBriefLoading ? `
               <div class="ai-brief-skel-banner" role="status" aria-live="polite">
                 <span class="live-pulse-dot" style="background:var(--aurora-violet);"></span>
-                <span id="aiBriefLoadingStage">Refreshing your Panda Brief asynchronously — charts &amp; page stay interactive...</span>
+                <span id="aiBriefLoadingStage">Refreshing your FINORA Assistant Brief asynchronously — charts &amp; page stay interactive...</span>
               </div>
             ` : ''}
             <div class="ai-brief-headline" id="homeAiHeadlineText" style="cursor:pointer;" onclick="toggleCardCollapse('home_ai_brief', false)">${headlineInitial}</div>
@@ -8485,7 +8529,7 @@
       }
       const badgeEl = document.getElementById('aiBriefStatusBadge');
       if (badgeEl) {
-        badgeEl.textContent = useAiBrief ? (aiBrief.source === 'cache' ? 'Panda (Cached)' : 'Panda (Live)') : 'Verified Ledger';
+        badgeEl.textContent = useAiBrief ? (aiBrief.source === 'cache' ? 'FINORA Assistant (Cached)' : 'FINORA Assistant (Live)') : 'Verified Ledger';
       }
       if (isFreshArrival && useAiBrief && state.charts && state.charts.salaryBurn && a.salaryBurn) {
         try {
@@ -8540,7 +8584,7 @@
             if (state.bootstrap) state.bootstrap.philosophyState = res.data.philosophyState;
           }
           state.aiBriefCache = {};
-          showToast('ok', successTitle || 'Saved to PFIS_Context', successDetail || 'Synced with Panda.', { duration: 3400 });
+          showToast('ok', successTitle || 'Saved to PFIS_Context', successDetail || 'Synced with FINORA Assistant.', { duration: 3400 });
           if (typeof onDone === 'function') onDone();
           renderActiveTab();
         })
@@ -8830,7 +8874,7 @@
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <div>
                     <div style="font-family:var(--font-display);font-size:13px;font-weight:700;">Your 2–3 Priorities This Quarter</div>
-                    <div class="c-muted" style="font-size:10.5px;">Plan, alerts &amp; Panda align around these exact goals</div>
+                    <div class="c-muted" style="font-size:10.5px;">Plan, alerts &amp; FINORA Assistant align around these exact goals</div>
                   </div>
                   <button type="button" class="pill ${state.philEditMode ? 'active' : ''}" style="padding:3px 10px;font-size:10.5px;" onclick="togglePhilEditMode(${!state.philEditMode})">
                     ${state.philEditMode ? 'View Cards' : '✎ Edit Priorities'}
@@ -8898,7 +8942,7 @@
           savePhilosophyPatch(
             [{ key: 'Active Quarterly Priorities', value: JSON.stringify(nextPris) }],
             'Quarterly Focus Saved',
-            'Plan and Panda now anchor to your ' + nextPris.length + ' active priorities.',
+            'Plan and FINORA Assistant now anchor to your ' + nextPris.length + ' active priorities.',
             () => openPhilosophyPrioritiesSheet()
           );
         });
@@ -9962,7 +10006,8 @@
 
     function buildMiniKpiSparkSvg(values, color, gradId) {
       const nums = (values || []).map(v => Number(v)).filter(v => !isNaN(v));
-      const pts = nums.length >= 2 ? nums : [1, 1.05, 1.02, 1.12, 1.18];
+      if(state.masked||nums.length<2)return '';
+      const pts = nums;
       const minV = Math.min.apply(null, pts);
       const maxV = Math.max.apply(null, pts);
       const span = Math.max(1e-6, maxV - minV);
@@ -10036,6 +10081,7 @@
         : null;
 
       function fmtCompactDelta(cur, prev, higherIsGood, isPctPoint) {
+        if(state.masked)return '<span class="c-muted" style="font-size:10px;">Private</span>';
         if (cur === null || cur === undefined || prev === null || prev === undefined) return '<span class="c-muted" style="font-size:10px;">Current period</span>';
         if (!isPctPoint && prev <= 0) return '<span class="c-muted" style="font-size:10px;">Verified ledger</span>';
         const diff = isPctPoint ? round2Val(cur - prev) : round2Val(((cur - prev) / prev) * 100);
@@ -11043,7 +11089,7 @@
             <div class="recovery-calm-card">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span class="chapter-chip why">Recover, Don't Regret · Calm Adjustment</span>
-                <button type="button" class="expand-btn ai-only-el" onclick="askPfisQuick('Help me review a calm recovery plan aligned with my active quarterly priorities.')">Discuss with Panda →</button>
+                <button type="button" class="expand-btn ai-only-el" onclick="askPfisQuick('Help me review a calm recovery plan aligned with my active quarterly priorities.')">Discuss with FINORA Assistant →</button>
               </div>
               <strong style="font-size:12.5px;">${esc(recPlan.title)}</strong>
               <div class="c-muted" style="font-size:11px;line-height:1.42;">${esc(maskText(recPlan.reason))}</div>
@@ -11170,7 +11216,7 @@
               <div class="prov-legend-item"><span class="prov-badge calc">Calculated Metric</span><span>Deterministic total, savings rate, or cash balance</span></div>
               <div class="prov-legend-item"><span class="prov-badge forecast">Forecast Estimate</span><span>Forward projection from committed bills &amp; averages</span></div>
               <div class="prov-legend-item"><span class="prov-badge assump">User Priority / Assumption</span><span>Your configured savings buffer or stated financial goal</span></div>
-              <div class="prov-legend-item ai-only-el"><span class="prov-badge ai">AI Interpretation</span><span>Contextual Panda narrative grounded in verified numbers</span></div>
+              <div class="prov-legend-item ai-only-el"><span class="prov-badge ai">AI Interpretation</span><span>Contextual FINORA Assistant narrative grounded in verified numbers</span></div>
             </div>
           </details>
           </div>
@@ -11178,9 +11224,9 @@
           ${buildVisualOverviewHeroHtml(a, fc, dq, hideInc)}
 
           ${buildOverviewDailyPulsePreviewHtml(a)}
-          <div class="finora-brief-actions"><button class="pill" type="button" onclick="openWorkspaceCustomize()">Customize</button><button class="pill" type="button" onclick="openWorkspaceWatchlist()">Category watchlist</button></div>
           ${renderWorkspaceOverviewExtras(a)}
-          <div class="finora-brief-actions"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button></div>
+          <div class="workspace-overview-tools"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button><button class="pill" type="button" onclick="openWorkspaceWatchlist()">Watchlist</button><button class="pill" type="button" onclick="openWorkspaceCustomize()">Customize overview</button></div>
+          <details class="workspace-overview-story" id="workspaceOverviewStory"><summary>Explore the full financial story</summary><div>
           ${ch1AnchorHtml}
           ${workspaceWidgetPrefs().ai ? aiBriefCardHtml : ''}
 
@@ -11198,6 +11244,7 @@
           ${workspaceWidgetPrefs().radar ? radarHtml : ''}
 
           ${workspaceWidgetPrefs().story ? ch05Html : ''}
+          </div></details>
         </div>
       `;
 
@@ -11333,12 +11380,50 @@
       };
     }
 
+    function workspaceAnalyticsGroups() {
+      return [
+        {id:'cash',label:'Cash flow',description:'Follow income, consumption, investments and retained cash.',keys:['flow_canvas_v8','flow_waterfall']},
+        {id:'calendar',label:'Spending calendar',description:'Understand the daily rhythm of genuine consumption.',keys:['flow_heatmap']},
+        {id:'categories',label:'Categories & merchants',description:'See what drives spending and which accounts are used.',keys:['flow_cat_breakdown','flow_constellation','flow_account_spend']},
+        {id:'trends',label:'Financial trends',description:'Compare loaded reporting periods and category movements.',keys:['flow_trajectory']},
+        {id:'habits',label:'Habits & runway',description:'Understand spending patterns and the safe-spend estimate.',keys:['flow_spending_dna','flow_salary_burn']},
+        {id:'wealth',label:'Wealth & reserve',description:'Explore tracked wealth progression and configured reserves.',keys:['flow_wealth_prog']}
+      ];
+    }
+    function workspaceAnalyticsGroup(key) {const groups=workspaceAnalyticsGroups();return groups.find(g=>g.id===key||g.keys.includes(key))||groups[0];}
+    function renderWorkspaceAnalyticsNav() {
+      const current=workspaceAnalyticsGroup(state.activeCardFocus).id;
+      return '<nav class="workspace-analytics-nav" aria-label="Analytics views">'+workspaceAnalyticsGroups().map(g=>'<button type="button" data-workspace-analytics="'+g.id+'" aria-pressed="'+(g.id===current)+'" onclick="openWorkspaceAnalytics(\''+g.id+'\')">'+esc(g.label)+'</button>').join('')+'</nav>';
+    }
+    function applyWorkspaceAnalyticsFocus(key) {
+      const grid=document.getElementById('workspaceAnalyticsGrid');
+      if(!grid)return;
+      const group=workspaceAnalyticsGroup(key);
+      Array.from(grid.children||[]).forEach(el=>{const k=el.getAttribute('data-card-key');if(k)el.hidden=!group.keys.includes(k);});
+      document.querySelectorAll('[data-workspace-analytics]').forEach(el=>el.setAttribute('aria-pressed',String(el.getAttribute('data-workspace-analytics')===group.id)));
+      const title=document.getElementById('workspaceAnalyticsTitle'),description=document.getElementById('workspaceAnalyticsDescription');
+      if(title)title.textContent=group.label;if(description)description.textContent=group.description;
+    }
+    function openWorkspaceAnalytics(id) {
+      if(state.tab!=='analytics'||!state.bootstrap)return;
+      const g=workspaceAnalyticsGroups().find(x=>x.id===id);if(!g)return;
+      const key=g.keys[0];
+      state.activeCardFocus=key;
+      applyWorkspaceAnalyticsFocus(key);
+      pushNavHistory({trail:[{label:'Insights',tab:'analytics',cardKey:''},{label:g.label,tab:'analytics',cardKey:key}],cardKey:key,label:g.label,drawer:null});
+      scrollToAnalyticsCard(key);
+    }
     function scrollToAnalyticsCard(cardKey) {
+      if(state.tab==='analytics'&&workspaceAnalyticsGroups().some(g=>g.keys.includes(cardKey))){
+        state.activeCardFocus=cardKey;applyWorkspaceAnalyticsFocus(cardKey);
+      }
       const el = document.querySelector('[data-card-key="' + cardKey + '"]') || document.getElementById(cardKey);
       if (!el) return;
+      const parentDetails=el.closest?el.closest('details.workspace-overview-story'):null;if(parentDetails)parentDetails.open=true;
       if (el.classList.contains('is-collapsed')) {
         toggleCardCollapse(cardKey, true);
       }
+      if(state.tab==='analytics'&&state.echartsReady&&window.echarts&&!el.classList.contains('is-collapsed'))initChartsForActiveTab(cardKey);
       el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
     }
 
@@ -11488,7 +11573,7 @@
         <div id="chartSalaryBurn" class="echart-box"></div>
         <div class="chart-story-strip">
           <div style="flex:1;min-width:200px;">${esc(maskText(runwayStory.twoSentenceStory))}</div>
-          <button class="explain-btn" onclick="explainChart('salaryBurn', 'Runway Gauge — Flight Path')">🐼 Ask Panda</button>
+          <button class="explain-btn" onclick="explainChart('salaryBurn', 'Runway Gauge — Flight Path')">Ask Assistant</button>
         </div>
         <div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Formula:</span><span>Safe/Day = (${hideInc ? 'Salary Pool' : fmtAmt(sb.salaryPool)} − Spent ${fmtAmt(sb.totalOutflowFromSalary)} − Unpaid Fixed ${fmtAmt(sb.remainingUnpaidCommitments || 0)}) ÷ ${sb.remainingDays || 1} remaining days.</span></div>
       `;
@@ -11507,7 +11592,7 @@
         <div id="chartConstellation" class="echart-box tall" style="height:290px;"></div>
         <div class="chart-story-strip">
           <div style="flex:1;min-width:200px;">${esc(maskText(constStory.twoSentenceStory))}</div>
-          <button class="explain-btn" onclick="explainChart('constellation', 'Merchant Constellation')">🐼 Ask Panda</button>
+          <button class="explain-btn" onclick="explainChart('constellation', 'Merchant Constellation')">Ask Assistant</button>
         </div>
       `;
 
@@ -11580,7 +11665,7 @@
       const treemapBadge = topCat ? '<span class="badge">' + (a.categories || []).length + ' cats</span>' : '<span class="badge">0 cats</span>';
       const heatmapBadge = '<span class="badge ok">Rhythm ' + streaks.calmStreakMax + 'd</span>';
 
-      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">🐼 Ask Panda</button>';
+      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">Ask Assistant</button>';
       const fsBtn = (key, title) => '<button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">⤢</button>';
 
       const anaSubText = formatPeriodLongLabel(state.period) + ' · Interactive Money River, Financial Universe Map, Spending DNA & Multi-Month Diagnostics.';
@@ -11654,35 +11739,29 @@
 
       document.getElementById('mainView').innerHTML = `
         <div class="view-animate" style="display:flex;flex-direction:column;gap:10px;">
-          <div class="analytics-hero-strip">
-            <div>
-              <div style="font-family:var(--font-display);font-size:17px;font-weight:700;">Interactive Money Insights</div>
-              <div class="c-muted" style="font-size:11px;">${esc(anaSubText)}</div>
+          <div class="workspace-heading"><div><h2>Understand your money</h2><p>${esc(anaSubText)}</p></div><button class="pill" onclick="openExecutiveReportSheet()">Report</button></div>
+          <div class="workspace-analytics-layout">
+            ${renderWorkspaceAnalyticsNav()}
+            <div class="workspace-analytics-content">
+              <div><h2 id="workspaceAnalyticsTitle" style="margin:0 0 5px;font-size:20px;">${esc(workspaceAnalyticsGroup(state.activeCardFocus).label)}</h2><p class="workspace-analytics-description" id="workspaceAnalyticsDescription">${esc(workspaceAnalyticsGroup(state.activeCardFocus).description)}</p></div>
+              <div class="grid-cards workspace-analytics-grid" id="workspaceAnalyticsGrid">
+            ${renderCollapsibleCard('flow_canvas_v8', 'Money River & Money Map', '<span class="badge teal">Interactive</span>' + chartGuideBtn('sankey') + exBtn('sankey', 'Money River Cash Flow') + fsBtn('sankey', 'Money River Cash Flow'), flowCanvasBody, 'span-2', false)}
+            ${renderCollapsibleCard('flow_heatmap', 'Daily Spending Calendar & Pace', '<span class="badge ' + (pulse.paceBadgeCls || 'teal') + '">' + esc(pulse.paceShortLabel || 'Daily Pulse') + '</span>' + chartGuideBtn('dailyPulse') + exBtn('heatmap', 'Month Spending Pulse'), dowBody, 'span-2', false)}
+            ${renderCollapsibleCard('flow_spending_dna', 'Spending habits', '<span class="badge inv">' + dnaModel.sampleSize + ' txns analyzed</span>' + chartGuideBtn('spendingDna'), dnaBody, 'span-2', true)}
+            ${renderCollapsibleCard('flow_salary_burn', 'Safe-spend runway', burnBadge + chartGuideBtn('salaryBurn') + exBtn('salaryBurn', 'Runway Gauge — Flight Path') + fsBtn('salaryBurn', 'Runway Gauge'), runwayGaugeBody, 'span-2', true)}
+            ${renderCollapsibleCard('flow_cat_breakdown', 'Category & merchant breakdown', treemapBadge + chartGuideBtn('treemap') + exBtn('treemap', 'Spending Breakdown') + fsBtn('treemap', 'Category & Merchant Treemap'), catBreakdownBody, 'span-2', true)}
+            ${renderCollapsibleCard('flow_constellation', 'Merchant constellation', '<span class="badge inv">' + merchCount + ' payees</span>' + chartGuideBtn('constellation') + exBtn('constellation', 'Merchant Constellation'), constellationBody, 'span-2', true)}
+            ${renderCollapsibleCard('flow_account_spend', 'Spending by account', '<span class="badge teal">' + ((a.periodAccountBreakdown || []).length) + ' accounts</span>' + chartGuideBtn('accountSpend'), '<div id="chartAccountSpend" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Fact:</span><span>Operating consumption grouped by bank account, wallet, and credit card for ' + esc(formatPeriodLongLabel(state.period)) + ' (excludes settlements &amp; transfers).</span></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_wealth_prog', 'Net worth & reserve progression', '<span class="prov-badge calc">Calculated</span>' + chartGuideBtn('savingsGoal') + '<button type="button" class="expand-btn" onclick="event.stopPropagation(); navigateFromChart(\'accounts\', \'Insights · Net Worth\', \'acc_networth\')">Full Net Worth Storyline →</button>', '<div id="chartSavingsGoal" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Progression:</span><span>Verified Liquid Cash + Cumulative Ledger SIPs projected toward your configured reserve target (' + esc((a.savingsGoal && a.savingsGoal.goalLabel) || 'Reserve Target') + ').</span></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_trajectory', 'Financial trend & breakdown', trajBadge + chartGuideBtn('trajectory') + exBtn('trajectory', 'Long-Run Trajectory') + fsBtn('trajectory', 'Long-Run Trajectory'), trajectoryBody + '<div style="margin-top:12px;"><div class="c-muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;margin-bottom:6px;">6-Month Income, Spend &amp; Savings %</div><div id="chartTrends" class="echart-box"></div></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_waterfall', 'Monthly Cash Bridge & Key Ratios', reconStatusBadge + chartGuideBtn('waterfall') + exBtn('waterfall', 'Cash Flow Waterfall') + fsBtn('waterfall', 'Cash Flow Waterfall'), waterfallBenchBody, 'span-2', true)}
+              </div>
             </div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button class="pill" onclick="scrollToAnalyticsCard('flow_canvas_v8')">Money River &amp; Map</button>
-              <button class="pill active" onclick="scrollToAnalyticsCard('flow_heatmap')">Month Calendar</button>
-              <button class="pill" onclick="scrollToAnalyticsCard('flow_spending_dna')">Spending DNA</button>
-              <button class="pill" onclick="scrollToAnalyticsCard('flow_salary_burn')">Runway</button>
-              <button class="pill" onclick="scrollToAnalyticsCard('flow_cat_breakdown')">Categories</button>
-            </div>
-          </div>
-
-          <div class="grid-cards">
-            ${renderCollapsibleCard('flow_canvas_v8', '1. Cash Flow River ↔ Money Map (Where Your Money Lives)', '<span class="badge teal">Interactive</span>' + chartGuideBtn('sankey') + exBtn('sankey', 'Money River Cash Flow') + fsBtn('sankey', 'Money River Cash Flow'), flowCanvasBody, 'span-2', false)}
-            ${renderCollapsibleCard('flow_heatmap', '2. Month Spending Pulse — Daily Calendar & Cumulative Pace', '<span class="badge ' + (pulse.paceBadgeCls || 'teal') + '">' + esc(pulse.paceShortLabel || 'Daily Pulse') + '</span>' + chartGuideBtn('dailyPulse') + exBtn('heatmap', 'Month Spending Pulse'), dowBody, 'span-2', false)}
-            ${renderCollapsibleCard('flow_spending_dna', '3. Your Spending Habits (Spending DNA)', '<span class="badge inv">' + dnaModel.sampleSize + ' txns analyzed</span>' + chartGuideBtn('spendingDna'), dnaBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_salary_burn', '4. Daily Safe-Spend Flight Path', burnBadge + chartGuideBtn('salaryBurn') + exBtn('salaryBurn', 'Runway Gauge — Flight Path') + fsBtn('salaryBurn', 'Runway Gauge'), runwayGaugeBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_cat_breakdown', '5. Spending by Category & Merchant', treemapBadge + chartGuideBtn('treemap') + exBtn('treemap', 'Spending Breakdown') + fsBtn('treemap', 'Category & Merchant Treemap'), catBreakdownBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_constellation', '6. Merchant Constellation (Gravity-Weighted Payees)', '<span class="badge inv">' + merchCount + ' payees</span>' + chartGuideBtn('constellation') + exBtn('constellation', 'Merchant Constellation'), constellationBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_account_spend', '7. Account-Wise Spending Breakdown', '<span class="badge teal">' + ((a.periodAccountBreakdown || []).length) + ' accounts</span>' + chartGuideBtn('accountSpend'), '<div id="chartAccountSpend" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Fact:</span><span>Operating consumption grouped by bank account, wallet, and credit card for ' + esc(formatPeriodLongLabel(state.period)) + ' (excludes settlements &amp; transfers).</span></div>', 'span-2', true)}
-            ${renderCollapsibleCard('flow_wealth_prog', '8. Net Worth & Savings Goal Progression', '<span class="prov-badge calc">Calculated</span>' + chartGuideBtn('savingsGoal') + '<button type="button" class="expand-btn" onclick="event.stopPropagation(); navigateFromChart(\'accounts\', \'Insights · Net Worth\', \'acc_networth\')">Full Net Worth Storyline →</button>', '<div id="chartSavingsGoal" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Progression:</span><span>Verified Liquid Cash + Cumulative Ledger SIPs projected toward your configured reserve target (' + esc((a.savingsGoal && a.savingsGoal.goalLabel) || 'Reserve Target') + ').</span></div>', 'span-2', true)}
-            ${renderCollapsibleCard('flow_trajectory', '9. 6-Month Financial Trend & Breakdown', trajBadge + chartGuideBtn('trajectory') + exBtn('trajectory', 'Long-Run Trajectory') + fsBtn('trajectory', 'Long-Run Trajectory'), trajectoryBody + '<div style="margin-top:12px;"><div class="c-muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;margin-bottom:6px;">6-Month Income, Spend &amp; Savings %</div><div id="chartTrends" class="echart-box"></div></div>', 'span-2', true)}
-            ${renderCollapsibleCard('flow_waterfall', '10. Monthly Cash Bridge & Key Ratios', reconStatusBadge + chartGuideBtn('waterfall') + exBtn('waterfall', 'Cash Flow Waterfall') + fsBtn('waterfall', 'Cash Flow Waterfall'), waterfallBenchBody, 'span-2', true)}
           </div>
         </div>
       `;
 
+      applyWorkspaceAnalyticsFocus(state.activeCardFocus);
       updateRunwayLiveReadout();
       if (state.echartsReady && window.echarts) {
         initChartsForActiveTab('all');
@@ -11776,38 +11855,38 @@
       }
       if (state.tab !== 'analytics') return;
 
-      if ((targetKey === 'all' || targetKey === 'flow_canvas_v8') && !isCardCollapsed('flow_canvas_v8', false)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_canvas_v8')) || targetKey === 'flow_canvas_v8') && !isCardCollapsed('flow_canvas_v8', false)) {
         if (state.flowCanvasMode === 'universe') initMoneyUniverseChart();
         else initSankeyChart(a.sankey, 'chartAnaSankey');
       }
-      if ((targetKey === 'all' || targetKey === 'flow_spending_dna') && !isCardCollapsed('flow_spending_dna', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_spending_dna')) || targetKey === 'flow_spending_dna') && !isCardCollapsed('flow_spending_dna', true)) {
         initSpendingDnaCharts();
       }
-      if ((targetKey === 'all' || targetKey === 'flow_salary_burn') && !isCardCollapsed('flow_salary_burn', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_salary_burn')) || targetKey === 'flow_salary_burn') && !isCardCollapsed('flow_salary_burn', true)) {
         initSalaryBurnChart(a.salaryBurn, hideInc);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_cat_breakdown') && !isCardCollapsed('flow_cat_breakdown', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_cat_breakdown')) || targetKey === 'flow_cat_breakdown') && !isCardCollapsed('flow_cat_breakdown', true)) {
         initSpendingDonutChart(a.categories, a.kpis ? a.kpis.netConsumption : 0, 'chartAnaDonut');
         initTreemapChart(a.treemap);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_constellation') && !isCardCollapsed('flow_constellation', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_constellation')) || targetKey === 'flow_constellation') && !isCardCollapsed('flow_constellation', true)) {
         initMerchantConstellationChart(a);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_heatmap') && !isCardCollapsed('flow_heatmap', false)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_heatmap')) || targetKey === 'flow_heatmap') && !isCardCollapsed('flow_heatmap', false)) {
         initDailyPulseChart(buildDailyPulseModel(state.period, a));
         initDowMatrixChart(a.dowCategoryMatrix);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_account_spend') && !isCardCollapsed('flow_account_spend', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_account_spend')) || targetKey === 'flow_account_spend') && !isCardCollapsed('flow_account_spend', true)) {
         initAccountSpendChart(a.periodAccountBreakdown);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_wealth_prog') && !isCardCollapsed('flow_wealth_prog', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_wealth_prog')) || targetKey === 'flow_wealth_prog') && !isCardCollapsed('flow_wealth_prog', true)) {
         initSavingsGoalChart(a.savingsGoal);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_trajectory') && !isCardCollapsed('flow_trajectory', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_trajectory')) || targetKey === 'flow_trajectory') && !isCardCollapsed('flow_trajectory', true)) {
         initTrajectoryChart(getActiveTrajectory(), hideInc);
         initTrendsChart(a.trends, hideInc);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_waterfall') && !isCardCollapsed('flow_waterfall', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_waterfall')) || targetKey === 'flow_waterfall') && !isCardCollapsed('flow_waterfall', true)) {
         initWaterfallChart(a.waterfall, hideInc);
       }
       } catch (chartErr) {
@@ -14577,7 +14656,7 @@
         <div class="kv"><span>${esc(m.merchant)} <span class="c-muted">(${m.count}×)</span></span><strong class="num c-expense">${fmtAmt(m.amount)}</strong></div>
       `).join('') || '<div class="c-muted">No merchants recorded.</div>';
 
-      const txnRows = (acc.recentTxns || []).map(t => {
+      const txnRows = (acc.recentTxns || []).slice(0,8).map(t => {
         const cls = t.txnType === 'income' || t.txnType === 'refund' ? 'c-income' : (t.txnType === 'investment' ? 'c-invest' : (t.txnType === 'card_payment' || t.txnType === 'transfer' ? 'c-transfer' : 'c-expense'));
         return `
           <div class="row-item" onclick="openTxnDetailSheet('${escJsAttr(t.transactionId)}')">
@@ -14595,7 +14674,7 @@
               <span class="badge teal">${esc(acc.institution)} · ${esc(acc.accountType)}</span>
               <span class="badge ${acc.balanceVerification === 'Verified' ? 'ok' : 'warn'}">${esc(acc.reconciliationStatus)}</span>
             </div>
-            <button class="explain-btn" onclick="explainAccount('${escJsAttr(acc.accountCode)}')">✦ Ask Panda</button>
+            <button class="explain-btn" onclick="explainAccount('${escJsAttr(acc.accountCode)}')">Ask Assistant</button>
           </div>
 
           <div class="recon-strip">
@@ -14605,12 +14684,14 @@
             <div class="recon-cell"><span class="recon-lbl">${isCard ? 'Card Repayments' : 'Transfers & Bills'}</span><span class="recon-val num c-transfer">${fmtAmt(acc.transfersAndPayments)}</span></div>
           </div>
 
+          <p class="workspace-account-meta">Balance from the existing account source · Activity across loaded history, not the selected dashboard month.</p>
+          <div class="workspace-account-overview"><div>
           <div class="story-box" style="margin-bottom:10px;">
-            <div class="story-box-title">Monthly Actual Spending Trend</div>
+            <div class="story-box-title">Monthly actual spending</div>
             <div id="chartAccDrawerTrend" class="echart-box short" style="height:170px;"></div>
           </div>
 
-          <details class="story-box workspace-account-section" style="margin-bottom:10px;">
+          <details class="story-box workspace-account-section" style="margin-bottom:10px;" open>
             <summary>Top spending categories</summary>
             ${catRows}
           </details>
@@ -14620,12 +14701,15 @@
             ${merchRows}
           </details>
 
+          </div><div>
           <div class="story-box">
-            <div class="story-box-title">Recent Account Transactions (${acc.txnCount} total)</div>
+            <div class="story-box-title">Recent activity · ${acc.txnCount} loaded records</div>
             <div class="list">${txnRows}</div>
+            <button class="pill" onclick="filterLedgerByAccount('${escJsAttr(acc.accountCode)}')">See all account transactions →</button>
           </div>
+          </div></div>
         `,
-        '<button class="pill active" onclick="filterLedgerByAccount(\'' + escJsAttr(acc.accountCode) + '\')">Open in Ledger →</button><button class="close-pill" onclick="closeSheet()">Close ×</button>'
+        '<button class="pill active" onclick="filterLedgerByAccount(\'' + escJsAttr(acc.accountCode) + '\')">Open in Ledger →</button><button class="close-pill" onclick="closeSheet()">Close ×</button>',{isWide:true,isAccountWorkspace:true}
       );
 
       setTimeout(() => {
@@ -14817,7 +14901,7 @@
       const netWorthHeroHtml = renderCollapsibleCard(
         'acc_networth',
         'Net Worth Storyline — Verified Trajectory & Plan Projection',
-        '<span class="badge teal num">' + fmtAmt(w.trackedNetWorth) + '</span>' + chartGuideBtn('netWorth') + '<button class="explain-btn ai-only-el" onclick="event.stopPropagation(); explainChart(\'netWorthStoryline\', \'Net Worth Storyline\')">🐼 Ask Panda</button><button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(\'netWorthStoryline\', \'Net Worth Storyline\')">⤢</button>',
+        '<span class="badge teal num">' + fmtAmt(w.trackedNetWorth) + '</span>' + chartGuideBtn('netWorth') + '<button class="explain-btn ai-only-el" onclick="event.stopPropagation(); explainChart(\'netWorthStoryline\', \'Net Worth Storyline\')">Ask Assistant</button><button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(\'netWorthStoryline\', \'Net Worth Storyline\')">⤢</button>',
         netWorthBody,
         'span-2',
         true
@@ -15060,7 +15144,7 @@
         ` : ''}
       `;
 
-      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">🐼 Ask Panda</button>';
+      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">Ask Assistant</button>';
       const fsBtn = (key, title) => '<button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">⤢</button>';
 
       document.getElementById('mainView').innerHTML = `
@@ -15642,12 +15726,12 @@
       const openGroups=state.workspaceSettingsOpen||['appearance'];
       const group=(key,label)=>'<details class="workspace-settings-group" '+(openGroups.includes(key)?'open':'')+' ontoggle="rememberWorkspaceSettings(this,\''+key+'\')"><summary>'+label+'</summary>';
       openSheet('FINORA App Settings & Status', `
-        ${group('intelligence','Intelligence & Guardian')}
+        ${group('intelligence','Intelligence & Assistant')}
         <div class="story-box" style="margin-bottom:10px;border-color:${aiOn ? 'var(--ai-border)' : 'var(--border-hi)'};">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div>
-              <strong style="font-size:12.5px;">Panda Analysis</strong>
-              <div class="c-muted" style="font-size:10.5px;">${serverDisabled ? 'Disabled globally via Script Property PFIS_AI_ENABLED=FALSE.' : (aiOn ? 'Active — Panda chat, chart stories & briefs shown.' : 'Disabled — pure verified ledger & charts without AI.')}</div>
+              <strong style="font-size:12.5px;">FINORA Assistant Analysis</strong>
+              <div class="c-muted" style="font-size:10.5px;">${serverDisabled ? 'Disabled globally via Script Property PFIS_AI_ENABLED=FALSE.' : (aiOn ? 'Active — FINORA Assistant chat, chart stories & briefs shown.' : 'Disabled — pure verified ledger & charts without AI.')}</div>
             </div>
             ${serverDisabled
               ? '<span class="badge warn">Locked Off (Server)</span>'
@@ -15718,7 +15802,7 @@
         ${group('companion','Companion & life priorities')}
         <div class="kv"><span>Assistant position · returns after 1 min idle</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>
         <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
-        <div class="kv"><span>Living Companion &amp; Panda</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
+        <div class="kv"><span>Assistant appearance</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
         </details>
         ${group('workspace','Workspace & reporting')}
         <div class="kv"><span>Overview widgets</span><button class="pill" onclick="openWorkspaceCustomize()">Customize</button></div>
@@ -15731,7 +15815,7 @@
         <div class="kv"><span>PFIS_HIDE_INCOME</span><span>${p.hideIncome ? 'Enabled' : 'Disabled'}</span></div>
         <div class="kv"><span>PFIS_AI_ENABLED (Script Prop)</span><span>${serverDisabled ? 'FALSE' : 'TRUE'}</span></div>
         <div class="kv"><span>Time Zone</span><span>Asia/Kolkata (+05:30)</span></div>
-        ${aiOn ? '<div class="kv"><span>Panda Memory (PFIS_Context)</span><button class="pill active" onclick="openAiContextSheet()">Edit Context</button></div>' : ''}
+        ${aiOn ? '<div class="kv"><span>FINORA Assistant Memory (PFIS_Context)</span><button class="pill active" onclick="openAiContextSheet()">Edit Context</button></div>' : ''}
         ${b.workbookUrl ? '<div style="margin-top:14px;"><a class="btn-primary" style="text-decoration:none;display:inline-block;" href="' + esc(b.workbookUrl) + '" target="_blank" rel="noopener">Open Source Google Sheet</a></div>' : ''}
         </details>
         ${group('notifications','Notifications & feedback')}
@@ -15765,6 +15849,7 @@
       if (sheetEl) {
         sheetEl.classList.toggle('is-finora-ai', Boolean(o.isFinoraAi));
         sheetEl.classList.toggle('is-wide-sheet', Boolean(o.isWide));
+        sheetEl.classList.toggle('is-account-workspace', Boolean(o.isAccountWorkspace));
       }
       const topOrb = document.getElementById('btnCopilot');
       if (topOrb) {
@@ -15826,7 +15911,7 @@
       state.activeSheetKind = '';
       state.activeDrawerContext = null;
       const sheetEl = document.querySelector('#sheetBackdrop .sheet');
-      if (sheetEl) { sheetEl.classList.remove('is-finora-ai'); sheetEl.classList.remove('is-wide-sheet'); }
+      if (sheetEl) { sheetEl.classList.remove('is-finora-ai'); sheetEl.classList.remove('is-wide-sheet'); sheetEl.classList.remove('is-account-workspace'); }
       const topOrb = document.getElementById('btnCopilot');
       if (topOrb) {
         topOrb.setAttribute('aria-expanded', 'false');
@@ -16047,10 +16132,10 @@
 
           <div class="ask-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <span class="story-box-title" style="color:var(--invest);">🐼 Panda</span>
+              <span class="story-box-title" style="color:var(--invest);">FINORA Assistant</span>
               <div style="display:flex;gap:5px;">
                 <button class="expand-btn" onclick="openAiContextSheet()">Context</button>
-                <button class="ask-btn-animated" onclick="openAskPfisSheet(false)">🐼 Panda</button>
+                <button class="ask-btn-animated" onclick="openAskPfisSheet(false)">FINORA Assistant</button>
               </div>
             </div>
             <div class="ask-chips">
@@ -16091,7 +16176,7 @@
               <div class="hero-val num c-income">${hs.score} <span style="font-size:13px;color:var(--muted);">/ 100</span></div>
               <div class="c-muted" style="font-size:11px;">Calculated Metric · Grade: <strong>${esc(hs.grade)}</strong></div>
             </div>
-            <button class="explain-btn" onclick="explainChart('healthScore', 'Financial Health Score')">🐼 Ask Panda</button>
+            <button class="explain-btn" onclick="explainChart('healthScore', 'Financial Health Score')">Ask Assistant</button>
           </div>
           ${rows}
           <div class="c-muted" style="font-size:10.5px;border-top:1px solid var(--border);padding-top:8px;">${esc(hs.basisNote)}</div>
@@ -16289,7 +16374,7 @@
           if(key!==getAiBriefCacheKey() || !isAiEnabled()) {setFinoraOrbState('idle');return;}
           if (!res || !res.success || !res.data) {
             setFinoraOrbState('idle');
-            if (forceRefresh) showToast('warn', 'Panda Brief Fallback', (res && res.error) || 'Using verified ledger story.');
+            if (forceRefresh) showToast('warn', 'FINORA Assistant Brief Fallback', (res && res.error) || 'Using verified ledger story.');
             if (state.tab === 'home' || state.tab === 'flow') patchHomeAiBriefSlot(false);
             return;
           }
@@ -16317,7 +16402,7 @@
           clearInterval(stageTimer);
           state.aiBriefLoading[key] = false;
           setFinoraOrbState('idle');
-          if (forceRefresh) showToast('warn', 'Panda Brief Unavailable', (err && err.message) || 'Falling back to deterministic story.');
+          if (forceRefresh) showToast('warn', 'FINORA Assistant Brief Unavailable', (err && err.message) || 'Falling back to deterministic story.');
           if (state.tab === 'home' || state.tab === 'flow') patchHomeAiBriefSlot(false);
         })
         .PFIS_MOBILE_GET_AI_BRIEF({
@@ -16964,7 +17049,7 @@
       if(typeof openFinoraBrief==='function')add('Tools','Morning brief','Read-only financial snapshot','daily briefing',openFinoraBrief,true);
       if(typeof openFinoraCheckup==='function')add('Tools','Financial checkup','Ratios and recurring charges','subscriptions ratios loan xirr tax fd',openFinoraCheckup,true);
       if(typeof openFinoraCalculators==='function')add('Tools','Financial calculators','Loan, XIRR and hypothetical after-tax returns','prepayment investment fd tax',openFinoraCalculators,true);
-      if(isAiEnabled())add('Tools','Guardian','Optional financial intelligence','panda assistant ai chat',()=>openAskPfisSheet(false));
+      if(isAiEnabled())add('Tools','FINORA Assistant','Optional financial intelligence','panda assistant ai chat',()=>openAskPfisSheet(false));
       const merchants=new Map(),cats=new Map(),accounts=new Map();
       rows.forEach(t=>{const m=t.merchant||'Unknown',c=t.category||'Uncategorized';[[merchants,m],[cats,c]].forEach(([map,name])=>{const key=discoveryNorm(name);if(!map.has(key))map.set(key,{name,count:0});map.get(key).count++;});if(t.accountCode)accounts.set(t.accountCode,t.accountLabel||t.accountCode);add('Transactions',m,[t.date,c,t.accountLabel].filter(Boolean).join(' · '),[t.transactionId,t.txnType].join(' '),()=>openDiscoveryTxn(t.transactionId),false,typeof t.signedAmount==='number'?t.signedAmount:null,t.currency||'INR');});
       merchants.forEach(m=>add('Merchants',m.name,m.count+' records in scope','merchant payee',()=>{resetDiscoveryLedger();filterLedgerByMerchant(m.name);}));
@@ -16988,7 +17073,7 @@
       let output='<div class="c-muted" style="padding:8px 10px;font-size:11px">'+esc([state.period,state.viewMode,state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].filter(Boolean).join(' · '))+(state.bootstrap?.isPartialHistory?' · History loading; results may be incomplete':'')+'</div>';
       groups.forEach((rows,kind)=>{output+='<div class="cmd-section-lbl">'+esc(kind)+'</div>'+rows.map(x=>'<button type="button" class="cmd-item" onclick="executeCommandPaletteItem(\''+x.id+'\')"><div style="min-width:0"><strong>'+esc(x.title)+'</strong><div class="c-muted" style="font-size:11px">'+esc(x.sub)+'</div></div>'+(x.amount!==null?'<span class="num">'+esc(fmtAmt(x.amount,x.currency))+'</span>':'')+'</button>').join('');});
       if(!hits.length)output+='<p class="c-muted" style="padding:12px">'+(state.masked&&/^[₹\s+-]*\d/.test(q)?'Amount search is disabled while masked.':'No matches in the selected scope.')+'</p>';
-      if(q&&isAiEnabled())output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask Guardian about this query</button>';
+      if(q&&isAiEnabled())output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask Assistant about this query</button>';
       list.innerHTML=output;
     }
 
@@ -17229,7 +17314,7 @@
         const ph = getPhilosophyState();
         const priTitles = (ph.activePriorities || []).map(p => p.title).filter(Boolean);
         return {
-          model: 'Panda Brain',
+          model: 'FINORA Assistant',
           verdict: 'Right now you are on ' + getTabDisplayName(state.tab) + ' for ' + formatPeriodLongLabel(state.period) + (mem.recentTopics && mem.recentTopics.length ? (', and I remember you recently checked ' + mem.recentTopics.slice(0, 3).join(', ') + '.') : '.'),
           bullets: [
             priTitles.length ? ('Your active priorities in PFIS_Context: ' + priTitles.join(' · ') + '.') : 'You can set 2–3 active quarterly priorities under Priorities.',
@@ -17295,7 +17380,7 @@
         {
           role: 'assistant',
           data: {
-            model: 'Panda Storyteller',
+            model: 'FINORA Assistant',
             verdict: (brief && brief.headline) ? brief.headline : ('Here is the live chapter behind your ' + pLbl + ' numbers:'),
             bullets: [
               '1. What Happened: ' + happenedLine,
@@ -17447,7 +17532,7 @@
     }
 
     function openAskPfisSheet(preserveThread) {
-      if (!isAiEnabled()) { showToast('info', 'Panda is Disabled', 'Enable Panda in Settings to use assistant chat.'); return; }
+      if (!isAiEnabled()) { showToast('info', 'FINORA Assistant is Disabled', 'Enable FINORA Assistant in Settings to use assistant chat.'); return; }
       if (state.activeSheetKind !== 'ask') {
         state.orbReturnFocusEl = document.activeElement || document.getElementById('btnCopilot');
       }
@@ -17645,7 +17730,7 @@
             ${d.recommendation ? '<div style="font-size:11.5px;color:var(--aurora-mint);border-top:1px solid var(--border);padding-top:7px;"><strong>Next Step:</strong> ' + esc(maskText(d.recommendation)) + '</div>' : ''}
             ${editsHtml}
             ${handoffHtml}
-            ${d.assumptions ? '<div class="c-muted" style="font-size:10px;"><strong>Basis:</strong> ' + esc(maskText(d.assumptions)) + (d.model && d.model !== 'Panda' ? (' · ' + esc(d.model)) : '') + '</div>' : ''}
+            ${d.assumptions ? '<div class="c-muted" style="font-size:10px;"><strong>Basis:</strong> ' + esc(maskText(d.assumptions)) + (d.model && !['Panda','FINORA Assistant'].includes(d.model) ? (' · ' + esc(d.model)) : '') + '</div>' : ''}
             ${localFollow}${followUps}
           </div>
         `;
@@ -17780,13 +17865,13 @@
           '<input type="text" class="ctx-key" style="flex:1;" value="' + esc(presetKey || '') + '" placeholder="e.g., Upcoming Travel / Bonus">' +
           '<button type="button" class="expand-btn" onclick="this.closest(\'.ctx-row-item\').remove()" title="Remove row">×</button>' +
         '</div>' +
-        '<textarea class="ctx-val" rows="2" placeholder="Describe guidance for Panda...">' + esc(presetVal || '') + '</textarea>';
+        '<textarea class="ctx-val" rows="2" placeholder="Describe guidance for FINORA Assistant...">' + esc(presetVal || '') + '</textarea>';
       wrap.appendChild(div);
     }
 
     function openAiContextSheet() {
       state.activeSheetKind = 'context';
-      openSheet('PFIS_Context — Panda Memory', '<div class="c-muted">Loading PFIS_Context from your Google Sheet...</div>');
+      openSheet('PFIS_Context — FINORA Assistant Memory', '<div class="c-muted">Loading PFIS_Context from your Google Sheet...</div>');
       google.script.run
         .withSuccessHandler(res => {
           if(state.activeSheetKind!=='context') return;
@@ -17811,12 +17896,12 @@
               <span class="c-muted" style="font-size:10px;">Prop: ${esc(d.keyProperty)} · ${(d.entries || []).length} rules</span>
             </div>
             <div class="c-muted" style="font-size:11px;margin-bottom:8px;">
-              Stored transparently in your <strong>PFIS_Context</strong> sheet tab. Panda reads these notes before every answer and never auto-edits your ledger.
+              Stored transparently in your <strong>PFIS_Context</strong> sheet tab. FINORA Assistant reads these notes before every answer and never auto-edits your ledger.
             </div>
             <div class="ask-chips" style="margin-bottom:10px;">
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Global Rules', 'Keep responses under 3 sentences per section. Track external NPS / SIP contributions separately from market returns.')">+ Global Prompt Rule</button>
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Brief Focus', 'Highlight upcoming 7-day commitments, safe daily pace, and any pending AI Action Queue items first.')">+ Brief Prompt Focus</button>
-              <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Ask Panda Rules', 'When I mention changing a category, note, or holding value, propose an Apply Change card immediately.')">+ Ask Panda Prompt</button>
+              <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Ask Panda Rules', 'When I mention changing a category, note, or holding value, propose an Apply Change card immediately.')">+ Ask FINORA Assistant Prompt</button>
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('One-Off Expense Note', 'Treat this month\\'s medical/travel/appliance bill as a one-off spike, not lifestyle creep.')">+ One-Off Note</button>
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('Savings Goal Target', 'Maintain at least 3 months of confirmed commitments in Axis/SBI Savings before extra discretionary spend.')">+ Goal Rule</button>
             </div>
@@ -17847,7 +17932,7 @@
                   return;
                 }
                 state.aiBriefCache = {};
-                showToast('ok', 'PFIS_Context Saved', 'Updated ' + saveRes.data.savedCount + ' memory rules. Refreshing Panda Brief...', { duration: 3600 });
+                showToast('ok', 'PFIS_Context Saved', 'Updated ' + saveRes.data.savedCount + ' memory rules. Refreshing FINORA Assistant Brief...', { duration: 3600 });
                 if(state.activeSheetKind==='context') { if(state.assistantReturn) returnToAssistant(); else closeSheet(); }
                 if (state.tab === 'home' || state.tab === 'flow') requestAiBriefIfNeeded(true);
               })
@@ -19636,7 +19721,7 @@
         })
         .withFailureHandler(finishErr);
 
-      const base = { sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode, reason: ed.reason || 'Applied from Panda Chat' };
+      const base = { sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode, reason: ed.reason || 'Applied from FINORA Assistant Chat' };
       if (ed.target === 'UPDATE_TXN') {
         runner.PFIS_MOBILE_UPDATE_TXN(Object.assign({}, base, { transactionId: ed.transactionId, updates: ed.updates }));
       } else if (ed.target === 'UPSERT_HOLDING') {
@@ -21260,7 +21345,7 @@
       const sp = getChartGuideSpec(chartKey);
       state.activeSheetKind = 'chartGuide';
       const aiDeepBtn = isAiEnabled()
-        ? '<button type="button" class="pill active ai-only-el" onclick="closeSheet(true); explainChart(\'' + escJsAttr(chartKey) + '\', \'' + escJsAttr(sp.title) + '\')">🐼 Deep Dive with Panda</button>'
+        ? '<button type="button" class="pill active ai-only-el" onclick="closeSheet(true); explainChart(\'' + escJsAttr(chartKey) + '\', \'' + escJsAttr(sp.title) + '\')">🐼 Deep Dive with FINORA Assistant</button>'
         : '<span class="badge teal">Offline Deterministic Guide</span>';
 
       openSheet(
@@ -21768,7 +21853,7 @@
 
     // ========================================================================
     // FINORA LIVING COMPANION ENGINE (Phases 0 - 5)
-    //   - Phase 0: Rigged Panda + Rive adapter hook + Orb fallback
+    //   - Phase 0: Rigged FINORA Assistant + Rive adapter hook + Orb fallback
     //   - Phase 1: Configuration-first controller, greetings, intensity & reduced motion
     //   - Phase 2: 5-stage illustrative loading story & non-blocking handoff
     //   - Phase 3: Surprise Me (Discover, Explore, Lighten Up, Teach Me) + context
@@ -21790,7 +21875,7 @@
         enabledMoods: ALL_MOODS.slice(),
         greetings: [
           'Welcome back. Let us see what your money supports today.',
-          'Quiet clarity first — tap anytime to explore or ask Panda.',
+          'Quiet clarity first — tap anytime to explore or ask FINORA Assistant.',
           'Everything here stays grounded in your verified ledger.'
         ],
         loadingSequence: true,
@@ -21816,7 +21901,7 @@
       const LIGHTEN_UP_POOL = [
         { id: 'lu_1', title: 'Mindful Pause', body: 'Bamboo grows slowly underground before shooting up. Quiet consistency beats dramatic bursts.', basis: 'FINORA Principle' },
         { id: 'lu_2', title: 'Calm Perspective', body: 'A single treat or family outing is not a budget crisis — it is why Security exists in the first place.', basis: 'Empty Box Philosophy' },
-        { id: 'lu_3', title: 'Panda Check-In', body: 'You do not need a perfect month to have a good financial year. Steady beats intense.', basis: 'Recover, Don\'t Regret' },
+        { id: 'lu_3', title: 'FINORA Assistant Check-In', body: 'You do not need a perfect month to have a good financial year. Steady beats intense.', basis: 'Recover, Don\'t Regret' },
         { id: 'lu_4', title: 'Zero Guilt Reminder', body: 'Numbers are weather, not report cards. Check the forecast, pack an umbrella if needed, and keep moving.', basis: 'FINORA Guide' }
       ];
 
@@ -22293,7 +22378,7 @@
 
         const lbl = document.getElementById('finoraFloatingLabel');
         if (lbl) {
-          lbl.textContent = active ? 'Panda' : (aiOn ? 'Panda' : 'Companion');
+          lbl.textContent = active ? 'FINORA Assistant' : (aiOn ? 'FINORA Assistant' : 'Companion');
         }
         const nest = document.getElementById('companionOrbNest');
         if (active && nest && !nest.querySelector('.panda-svg')) {
@@ -22640,11 +22725,11 @@
         state.askThread.push({
           role: 'assistant',
           data: {
-            model: 'Panda',
+            model: 'FINORA Assistant',
             verdict: chosen.title,
             bullets: [chosen.body],
             recommendation: typeof chosen.ctaFn === 'function' && chosen.ctaLabel ? 'Open the linked view to inspect the supporting details.' : '',
-            dataBasis: chosen.basis || 'Panda',
+            dataBasis: chosen.basis || 'FINORA Assistant',
             assumptions: 'Deterministic context-aware companion insight (zero external AI call needed).',
             confidence: 'High',
             citedTransactionIds: [],
@@ -22671,7 +22756,7 @@
         const aiOn = isAiEnabled();
         const activeAction = currentSurprise ? currentSurprise.action : '';
         const card = currentSurprise || {
-          title: 'Panda',
+          title: 'FINORA Assistant',
           body: getConfiguredGreeting(),
           basis: prefs.consentGrantedAt ? 'User Preference' : 'FINORA Companion',
           ctaLabel: '',
@@ -22679,7 +22764,7 @@
         };
 
         const aiElaborateBtn = (aiOn && currentSurprise)
-          ? `<button type="button" class="pill" style="padding:4px 9px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.elaborateWithAi()">🐼 Ask Panda</button>`
+          ? `<button type="button" class="pill" style="padding:4px 9px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.elaborateWithAi()">Ask Assistant</button>`
           : '';
 
         pop.innerHTML = `
@@ -22688,7 +22773,7 @@
               <div id="companionPopoverPanda" class="panda-hero-mini" data-panda-mood="${escAttr(currentMood)}"></div>
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <strong style="font-family:var(--font-display);font-size:13px;">Panda</strong>
+                  <strong style="font-family:var(--font-display);font-size:13px;">FINORA Assistant</strong>
                   <span class="badge teal" id="companionMoodBadge" style="font-size:9.5px;">${esc(currentMood)}</span>
                 </div>
                 <div class="c-muted" style="font-size:10px;">${esc(getBrainContextLine())} · ${esc(prefs.tone.replace('_', ' '))}</div>
@@ -22729,7 +22814,7 @@
 
           <div class="companion-popover-foot">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              ${aiOn ? `<button type="button" class="pill active" style="padding:5px 12px;font-size:11px;" onclick="window.FINORA_COMPANION_CTRL.openAiChat()">Open Panda Chat →</button>` : `<span class="c-muted" style="font-size:10px;">AI Chat Off · Deterministic Mode</span>`}
+              ${aiOn ? `<button type="button" class="pill active" style="padding:5px 12px;font-size:11px;" onclick="window.FINORA_COMPANION_CTRL.openAiChat()">Open FINORA Assistant Chat →</button>` : `<span class="c-muted" style="font-size:10px;">AI Chat Off · Deterministic Mode</span>`}
             </div>
             <button type="button" class="pill" style="padding:4px 10px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.closePopover(); openCompanionStudioSheet();">⚙ Preferences</button>
           </div>
@@ -22980,23 +23065,23 @@
             </div>
             <button type="button" class="expand-btn" onclick="window.FINORA_COMPANION_CTRL.deleteMemoryNote('${escJsAttr(n.id)}')" title="Delete memory">Delete</button>
           </div>
-        `).join('') || '<div class="c-muted" style="font-size:11px;">No personal notes saved yet. Add preferences only when you want Panda to remember them.</div>';
+        `).join('') || '<div class="c-muted" style="font-size:11px;">No personal notes saved yet. Add preferences only when you want FINORA Assistant to remember them.</div>';
 
         openSheet(
-          'Panda Preferences',
+          'FINORA Assistant Preferences',
           `
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div class="story-box" style="display:flex;align-items:center;gap:14px;">
                 <div id="studioPandaMount" class="panda-hero-mini" style="width:66px;height:66px;flex-shrink:0;" data-panda-mood="${escAttr(getPersonalityMood(activeTone))}"></div>
                 <div>
-                  <strong style="font-size:13.5px;font-family:var(--font-display);">Panda Assistant</strong>
+                  <strong style="font-size:13.5px;font-family:var(--font-display);">FINORA Assistant</strong>
                   <div class="c-muted" style="font-size:11px;margin-top:2px;">Lives calmly inside your chat drawer so your dashboard stays focused on verified numbers.</div>
                 </div>
               </div>
 
               <div class="story-box">
                 <strong style="font-size:12.5px;">Personality</strong>
-                <div class="c-muted" style="font-size:10.5px;margin-bottom:8px;">Pick how Panda behaves inside chat and greets you</div>
+                <div class="c-muted" style="font-size:10.5px;margin-bottom:8px;">Pick how FINORA Assistant behaves inside chat and greets you</div>
                 <div id="studioPersonalityGrid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
                   ${personalities.map(p => `
                     <button type="button" class="pill ${activeTone === p.key ? 'active' : ''}" data-tone="${p.key}" style="display:flex;flex-direction:column;align-items:flex-start;padding:8px 10px;border-radius:10px;height:auto;text-align:left;" onclick="window.FINORA_COMPANION_CTRL.setPersonality('${p.key}')">
@@ -23012,7 +23097,7 @@
                 <strong style="font-size:12.5px;">Display &amp; Motion</strong>
                 <div class="c-muted" style="font-size:10.5px;margin-bottom:8px;">Deterministic &amp; private — never accesses camera, mic, or ledger writes.</div>
                 <div class="form-grid">
-                  <div class="kv"><span>Enable Panda Assistant</span><input type="checkbox" id="cmpEnabled" ${config.enabled ? 'checked' : ''} ${config.serverLockedOff ? 'disabled' : ''}></div>
+                  <div class="kv"><span>Enable FINORA Assistant</span><input type="checkbox" id="cmpEnabled" ${config.enabled ? 'checked' : ''} ${config.serverLockedOff ? 'disabled' : ''}></div>
                   <div class="kv"><span>Show Surprise Me Chips in Chat</span><input type="checkbox" id="cmpSurprise" ${config.surpriseMeEnabled ? 'checked' : ''}></div>
                   <div>
                     <label class="field-label">Motion Mode</label>
@@ -23230,7 +23315,7 @@
         const idleMs = Date.now() - lastActivityAt;
         if (idleMs > (config.idleDelaySeconds || 45) * 0.65 * 1000) return;
 
-        // Floating particle drifts past Panda — Panda tracks it with its eyes and occasionally tries to catch it
+        // Floating particle drifts past FINORA Assistant — FINORA Assistant tracks it with its eyes and occasionally tries to catch it
         const ff = document.getElementById('pandaDockFirefly');
         const nest = document.getElementById('companionOrbNest');
         if (ff && Math.random() < 0.72) {
