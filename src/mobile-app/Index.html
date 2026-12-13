@@ -4941,6 +4941,34 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
   .cmd-dialog .cmd-titlebar,.cmd-dialog .cmd-input-row,.cmd-dialog .finora-discover-modes,.cmd-dialog .cmd-toolbar{flex-shrink:0}
 }
 @media(max-width:360px){#btnSearch{padding:0 8px}}
+/* Assistant identity: only real chat request state drives the visual. */
+.finora-assistant-visual--hero{width:84px;height:84px;margin:0 auto}
+#askWelcomeIdentity{display:flex;justify-content:center;width:100%}
+#askHeaderIdentity{display:inline-flex;flex:none}
+#askHeaderIdentity[hidden]{display:none!important}
+.finora-assistant-visual[data-assistant-visual="minimal"] svg{width:60%;height:60%}
+.finora-classic-mark{display:inline-flex;width:88%;height:88%;border-radius:50%;align-items:center;justify-content:center;gap:12%;background:radial-gradient(ellipse at 29% 18%,rgba(255,255,255,.36),transparent 26%),radial-gradient(circle at 33% 25%,#597783,#2c4454 35%,#172434 65%,#090f19 92%);box-shadow:inset 0 1px 2px rgba(255,255,255,.27),0 0 14px rgba(80,220,197,.20)}
+.finora-classic-mark>span{width:13%;height:26%;border-radius:7px;background:#d9fff3;box-shadow:0 0 5px #8cebd7}
+.finora-assistant-visual[data-assistant-state="processing"]{color:var(--invest)}
+.finora-assistant-visual:not([data-assistant-visual="minimal"])[data-assistant-state="processing"]>svg,.finora-assistant-visual[data-assistant-state="processing"]>.finora-classic-mark{animation:finoraChatThinking 2s ease-in-out infinite}
+.finora-assistant-visual:not([data-assistant-visual="minimal"])[data-assistant-state="ready"]>svg,.finora-assistant-visual[data-assistant-state="ready"]>.finora-classic-mark{animation:finoraChatThinking .62s ease-out 1}
+[data-assistant-motion="false"] .finora-assistant-visual *,[data-live-motion="false"] .finora-assistant-visual *,[data-companion-reduced-motion="true"] .finora-assistant-visual *,body.finora-page-hidden .finora-assistant-visual *{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){.finora-assistant-visual *{animation:none!important;transition:none!important}}
+.finora-minimal-dock{display:none;width:26px;height:26px;color:var(--accent)}
+.finora-minimal-dock svg{width:100%;height:100%}
+[data-finora-identity="minimal"] #btnCopilot .finora-minimal-dock{display:inline-flex}
+[data-finora-identity="minimal"] #btnCopilot #auroraOrbFallback,[data-finora-identity="minimal"] #btnCopilot #companionOrbNest{display:none!important}
+.finora-assistant-pref-row{gap:12px;align-items:center}
+.finora-assistant-pref-row>label{flex:1;min-width:0}
+.finora-assistant-pref-row>input[type="checkbox"]{width:22px;height:22px;flex:none;accent-color:var(--accent)}
+.finora-note-editor{display:block;width:100%;min-height:132px;resize:vertical;line-height:1.55;box-sizing:border-box;padding:12px;font-size:14px}
+.finora-edit-section{font-size:12px;font-weight:700;color:var(--muted);margin:8px 0 0}
+.finora-edit-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.finora-edit-actions .btn-primary{flex:1;min-height:44px}
+.finora-edit-actions .pill{min-height:44px}
+.finora-edit-archive{margin-top:4px;padding:10px 0;border-top:1px solid var(--border)}
+.finora-edit-archive summary{cursor:pointer;color:var(--muted);padding:6px 0}
+@media(max-width:600px){.finora-assistant-visual--hero{width:64px;height:64px}#finoraAiLiveStatus{display:block;white-space:normal!important}.finora-note-editor{font-size:16px;min-height:144px}}
 </style>
 </head>
 <body>
@@ -5091,7 +5119,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       <div class="companion-popover" id="companionPopover" role="dialog" aria-label="Ask FINORA" hidden></div>
       <span class="panda-dock-firefly" id="pandaDockFirefly" aria-hidden="true"></span>
       <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Ask FINORA" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
-        <span class="finora-compass-dock" id="finoraCompassDock" aria-hidden="true"></span>
+        <span class="finora-compass-dock" id="finoraCompassDock" aria-hidden="true"></span><span class="finora-minimal-dock" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
         <span class="companion-orb-nest" id="companionOrbNest" aria-hidden="true"></span>
         <span class="aurora-orb" id="auroraOrbFallback" aria-hidden="true">
           <span class="panda-presence-field" aria-hidden="true"><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span></span>
@@ -6630,12 +6658,36 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const particles=loading?Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return '<circle cx="'+(60+Math.cos(a)*49).toFixed(2)+'" cy="'+(60+Math.sin(a)*49).toFixed(2)+'" r="'+(i%3===0?1.8:0.8)+'" fill="currentColor" opacity=".65"/>';}).join(''):'';
       return '<svg class="finora-compass-svg" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="49" stroke="currentColor" stroke-opacity=".35" fill="none"/><g class="'+(loading?'workspace-assembly-orbit':'')+'">'+particles+'</g>'+petals+'<g class="'+(loading?'workspace-assembly-core':'')+'"><circle cx="60" cy="60" r="11" fill="currentColor" opacity=".20"/><circle cx="60" cy="60" r="5" fill="currentColor"/></g></svg>';
     }
-    function finoraIdentityMode(){try{return localStorage.getItem('finora_identity_v1')==='classic'?'classic':'compass';}catch(e){return 'compass';}}
+    let assistantIdentityFallback='compass',assistantMotionFallback=true;
+    function normalizeAssistantIdentity(mode){return ['compass','classic','minimal'].includes(mode)?mode:'compass';}
+    function finoraIdentityMode(){try{const v=localStorage.getItem('finora_identity_v1');if(v!==null)assistantIdentityFallback=normalizeAssistantIdentity(v);}catch(e){}return assistantIdentityFallback;}
+    function getAssistantMotionPreference(){try{const v=localStorage.getItem('finora_assistant_motion_v1');if(v!==null)assistantMotionFallback=v!=='false';}catch(e){}return assistantMotionFallback;}
     function syncFinoraIdentity(){
       document.documentElement.setAttribute('data-finora-identity',finoraIdentityMode());
+      document.documentElement.setAttribute('data-assistant-motion',String(getAssistantMotionPreference()));
       ['finoraCompassDock','finoraDiscoverBrand'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.firstElementChild)el.innerHTML=finoraCompassSvg();});
     }
-    function setFinoraIdentityMode(mode){try{localStorage.setItem('finora_identity_v1',mode==='classic'?'classic':'compass');}catch(e){}syncFinoraIdentity();}
+    function setFinoraIdentityMode(mode){assistantIdentityFallback=normalizeAssistantIdentity(mode);try{localStorage.setItem('finora_identity_v1',assistantIdentityFallback);}catch(e){}syncFinoraIdentity();}
+    function setAssistantMotionPreference(value){assistantMotionFallback=value===true;try{localStorage.setItem('finora_assistant_motion_v1',String(assistantMotionFallback));}catch(e){}syncFinoraIdentity();}
+    function assistantVisualState(){return state.askBusy?'processing':state.askVisualState==='ready'?'ready':'idle';}
+    function assistantVisualStatus(phase){return phase==='processing'?'Checking your selected ledger scope…':phase==='ready'?'Response available':'Ready · Ask about your selected period';}
+    function assistantVisualMode(){return window.FINORA_COMPANION_CTRL?.isActive()?finoraIdentityMode():'minimal';}
+    function assistantSparkleSvg(){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';}
+    function renderAssistantIdentity(size,mode,visualState){
+      const identity=normalizeAssistantIdentity(mode),slot=size==='hero'?'hero':'compact',phase=['processing','ready'].includes(visualState)?visualState:'idle';
+      const content=identity==='compass'?finoraCompassSvg():identity==='classic'?'<span class="finora-classic-mark"><span></span><span></span></span>':assistantSparkleSvg();
+      return '<span class="finora-chat-compass finora-assistant-visual finora-assistant-visual--'+slot+'" data-assistant-visual="'+identity+'" data-assistant-state="'+phase+'" aria-hidden="true">'+content+'</span>';
+    }
+    function setAssistantVisualState(next){
+      state.askVisualState=['processing','ready'].includes(next)?next:'idle';
+      const phase=assistantVisualState();
+      document.querySelectorAll('[data-assistant-visual]').forEach(el=>el.setAttribute('data-assistant-state',phase));
+      const status=document.getElementById('finoraAiLiveStatus');if(status)status.textContent=assistantVisualStatus(phase);
+    }
+    function syncAssistantHomeVisual(){
+      const header=document.getElementById('askHeaderIdentity'),hero=document.getElementById('askWelcomeIdentity');
+      if(header)header.hidden=Boolean(hero&&!state.askPromptsHidden&&!state.askThread.length);
+    }
     // Relative allocation intensity, never a health grade. Neutral if evidence or scope is unsuitable.
     function finoraCompassAllocations(mindful,privateOrIncomplete){
       const keys=['security','growth','living','giving'];
@@ -7218,10 +7270,6 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       document.querySelectorAll('[data-orb-mirror="true"]').forEach(el => {
         el.setAttribute('data-orb-state', normalized);
       });
-      const statusEl = document.getElementById('finoraAiLiveStatus');
-      if (statusEl && statusLabel) {
-        statusEl.textContent = statusLabel;
-      }
       if (window.FINORA_COMPANION_CTRL) {
         if (normalized === 'processing') {
           window.FINORA_COMPANION_CTRL.notifyEvent('data_processing');
@@ -14348,7 +14396,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             </div>
             <div>
               <label class="field-label">Notes</label>
-              <input type="text" id="spNotes" value="Promoted from ${esc(sourceId)}">
+              <textarea id="spNotes" class="finora-note-editor" rows="4">Promoted from ${esc(sourceId)}</textarea>
             </div>
           </div>
           <div id="srcResolveErr" class="c-expense"></div>
@@ -15815,7 +15863,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             <div><label class="field-label">Date</label><input type="date" id="cDate" value="${today}" required></div>
             <div><label class="field-label">Budget Month (YYYY-MM)</label><input type="text" id="cBudgetMonth" value="${today.slice(0, 7)}" pattern="\\d{4}-\\d{2}"></div>
           </div>
-          <div><label class="field-label">Notes / Purpose</label><input type="text" id="cNotes" placeholder="Optional context"></div>
+          <div><label class="field-label" for="cNotes">Notes / Purpose</label><textarea id="cNotes" class="finora-note-editor" rows="4" placeholder="Optional context"></textarea></div>
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input type="checkbox" id="cRecurring"> Mark as Recurring Commitment</label>
           <div id="createErr" class="c-expense"></div>
           <button type="submit" class="btn-primary" id="btnCreateSubmit">Save Transaction</button>
@@ -15890,6 +15938,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         <div class="c-muted" style="margin-bottom:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${esc(tLocal.transactionId)} · ${esc(tLocal.date)}${confBadge}${ruleBadge}</span>${gemBadge}</div>
 
         <form id="editForm" class="form-grid">
+          <div><label class="field-label" for="eNotes">User Notes</label><textarea id="eNotes" class="finora-note-editor" rows="6" placeholder="Add the purpose or context of this transaction" aria-describedby="eNotesHelp"></textarea><small class="c-muted" id="eNotesHelp">Optional · stored with this transaction.</small></div>
+          <div class="finora-edit-section">Transaction details</div>
           <div class="form-row-2">
             <div><label class="field-label">Type</label><select id="eType">${['expense', 'income', 'refund', 'investment', 'card_payment', 'transfer'].map(tp => '<option value="' + tp + '"' + (tLocal.txnType === tp ? ' selected' : '') + '>' + tp + '</option>').join('')}</select></div>
             <div><label class="field-label">Category</label><select id="eCat">${cats.map(c => '<option value="' + esc(c) + '"' + (tLocal.category === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('')}</select></div>
@@ -15903,16 +15953,17 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             <div><label class="field-label">Income Month</label><input type="text" id="eIncomeMonth" value="${esc(tLocal.incomeMonth || tLocal.budgetMonth)}" pattern="\\d{4}-\\d{2}"></div>
           </div>
           <div><label class="field-label">Validation / Review</label><select id="eValFlag">${['VALID', 'PROVISIONAL', 'DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT'].map(f => '<option value="' + f + '"' + (tLocal.validationFlag === f ? ' selected' : '') + '>' + f + '</option>').join('')}</select></div>
-          <div><label class="field-label">User Notes</label><input type="text" id="eNotes" value="${esc(tLocal.userNotes)}"></div>
+          <div class="finora-edit-section">Review &amp; classification</div>
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input type="checkbox" id="eRecurring" ${tLocal.isRecurring ? 'checked' : ''}> Is Recurring Commitment</label>
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input type="checkbox" id="eInternalTransfer" ${tLocal.isInternalTransfer ? 'checked' : ''}> Is Internal Transfer (Self-Transfer / Card Settlement)</label>
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input type="checkbox" id="eSaveRule"> Save merchant → category rule</label>
-          <div><label class="field-label">Audit Reason (Required for changes/archive)</label><input type="text" id="eReason" placeholder="e.g., Fixed category, resolved duplicate" required></div>
-          <div id="editErr" class="c-expense"></div>
-          <div class="form-row-2">
+          <div><label class="field-label" for="eReason">Reason for change (required)</label><input type="text" id="eReason" placeholder="e.g., Added transaction context" required></div>
+          <div id="editErr" class="c-expense" role="alert"></div>
+          <div class="finora-edit-actions">
+            <button type="button" class="pill" onclick="closeSheet()">Cancel</button>
             <button type="submit" class="btn-primary" id="btnSaveEdit">Save Changes</button>
-            <button type="button" class="btn-danger" id="btnArchiveTxn">Archive / Reject</button>
           </div>
+          <details class="finora-edit-archive"><summary>Archive or reject transaction</summary><button type="button" class="btn-danger" id="btnArchiveTxn">Archive / Reject</button></details>
         </form>
 
         <details style="margin-top:14px;">
@@ -15946,6 +15997,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         })
         .PFIS_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: SESSION_TICKET, transactionId: txnId });
 
+      document.getElementById('eNotes').value=String(tLocal.userNotes||'');
       document.getElementById('editForm').addEventListener('submit', e => {
         e.preventDefault();
         const reason = document.getElementById('eReason').value.trim();
@@ -16117,7 +16169,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const openGroups=state.workspaceSettingsOpen||['appearance'];
       const group=(key,label)=>'<details class="workspace-settings-group" '+(openGroups.includes(key)?'open':'')+' ontoggle="rememberWorkspaceSettings(this,\''+key+'\')"><summary>'+label+'</summary>';
       openSheet('FINORA App Settings & Status', `
-        ${group('intelligence','Intelligence & Assistant')}
+        ${group('intelligence','Intelligence & Companion')}
         <div class="story-box" style="margin-bottom:10px;border-color:${aiOn ? 'var(--ai-border)' : 'var(--border-hi)'};">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div>
@@ -16130,6 +16182,11 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             }
           </div>
         </div>
+        <div class="kv finora-assistant-pref-row"><label for="finoraFloatingPreference"><strong>Floating companion</strong><span class="c-muted" style="display:block;font-size:10.5px;">Optional dashboard shortcut. Hidden by default.</span></label><input type="checkbox" id="finoraFloatingPreference" ${window.FINORA_COMPANION_CTRL?.getFloatingPreference()?'checked':''} onchange="window.FINORA_COMPANION_CTRL?.setFloatingPreference(this.checked);openSettingsSheet();"></div>
+        ${window.FINORA_COMPANION_CTRL?.getFloatingPreference() ? '<div class="kv"><span>Assistant position</span><button type="button" class="pill" onclick="window.FINORA_COMPANION_CTRL?.resetDockPos()">Reset dock</button></div>' : ''}
+        <div class="kv"><label for="finoraIdentitySelect">Assistant identity</label><select id="finoraIdentitySelect" onchange="setFinoraIdentityMode(this.value)"><option value="compass" ${finoraIdentityMode()==='compass'?'selected':''}>Living Compass</option><option value="classic" ${finoraIdentityMode()==='classic'?'selected':''}>Classic companion</option><option value="minimal" ${finoraIdentityMode()==='minimal'?'selected':''}>Minimal</option></select></div>
+        <div class="kv finora-assistant-pref-row"><label for="finoraAssistantMotion"><strong>Assistant animations</strong><span class="c-muted" style="display:block;font-size:10.5px;">Inside Ask FINORA only; respects global and system reduced motion.</span></label><input type="checkbox" id="finoraAssistantMotion" ${getAssistantMotionPreference()?'checked':''} onchange="setAssistantMotionPreference(this.checked)"></div>
+        <div class="kv"><span>Personality &amp; preferences</span><button type="button" class="pill" onclick="openCompanionStudioSheet()">Customize →</button></div>
         </details>
         ${group('diagnostics','About & diagnostics')}
         <button type="button" class="pill" onclick="openFinoraKeyboardGuide()">Keyboard &amp; accessibility</button>
@@ -16191,12 +16248,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           <small class="c-muted">Dark themes only; respects Live Motion and system reduced-motion preferences.</small>
         </div>
         </details>
-        ${group('companion','Companion & life priorities')}
-        <div class="kv"><div><strong>Floating companion</strong><div class="c-muted" style="font-size:10.5px;">Optional dashboard shortcut on this browser. Find / Ask and contextual intelligence remain available when hidden.</div></div><button type="button" class="pill ${window.FINORA_COMPANION_CTRL?.getFloatingPreference() ? 'active' : ''}" aria-pressed="${Boolean(window.FINORA_COMPANION_CTRL?.getFloatingPreference())}" onclick="window.FINORA_COMPANION_CTRL?.setFloatingPreference(!window.FINORA_COMPANION_CTRL.getFloatingPreference());openSettingsSheet();">${window.FINORA_COMPANION_CTRL?.getFloatingPreference() ? 'Shown' : 'Hidden'}</button></div>
-        ${window.FINORA_COMPANION_CTRL?.getFloatingPreference() ? '<div class="kv"><span>Assistant position · returns after 1 min idle</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>' : ''}
-        <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
-        <div class="kv"><label for="finoraIdentitySelect">Assistant identity</label><select id="finoraIdentitySelect" onchange="setFinoraIdentityMode(this.value)"><option value="compass" ${finoraIdentityMode()==='compass'?'selected':''}>Living Compass</option><option value="classic" ${finoraIdentityMode()==='classic'?'selected':''}>Classic companion</option></select></div>
-        <div class="kv"><span>Assistant appearance</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
+        ${group('companion','Life priorities')}
+        <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button type="button" class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
         </details>
         ${group('workspace','Workspace & reporting')}
         <div class="kv"><span>Overview widgets</span><button class="pill" onclick="openWorkspaceCustomize()">Customize</button></div>
@@ -17958,6 +18011,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const wrap=document.getElementById('askPromptsWrap'), thread=document.getElementById('askChatThread');
       if(wrap) wrap.classList.remove('is-hidden');
       if(thread) thread.hidden=true;
+      syncAssistantHomeVisual();
       const scroller=document.getElementById('askScrollArea');
       if(scroller) scroller.scrollTop=0;
     }
@@ -17967,6 +18021,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const wrap=document.getElementById('askPromptsWrap'), thread=document.getElementById('askChatThread');
       if(wrap) wrap.classList.add('is-hidden');
       if(thread) thread.hidden=false;
+      syncAssistantHomeVisual();
       const scroller=document.getElementById('askScrollArea');
       if(scroller) scroller.scrollTop=scroller.scrollHeight;
     }
@@ -18003,6 +18058,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       state.askRequestSeq=(state.askRequestSeq||0)+1;
       state.askBusy=false;
       setFinoraOrbState('idle','Ready');
+      setAssistantVisualState('idle');
       state.assistantReturn=false;
       cancelAskAutoType();
       state.askThread = [];
@@ -18070,15 +18126,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         `
           <div class="ai-modern-header">
             <div class="ai-modern-brand">
-              ${companionOn ? (finoraIdentityMode()==='compass' ? '<span class="finora-chat-compass" data-orb-mirror="true" data-orb-state="'+escAttr(state.orbState||'idle')+'" aria-hidden="true">'+finoraCompassSvg()+'</span>' : renderAuroraOrbHtml('lg',state.orbState,'finoraChatOrbGrad')) : '<span class="finora-assistant-mark finora-signature">'+finoraSemanticIcon('ask')+'</span>'}
+              <span id="askHeaderIdentity">${renderAssistantIdentity('compact',assistantVisualMode(),assistantVisualState())}</span>
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong style="font-family:var(--font-display);font-size:14.5px;letter-spacing:0.03em;">Ask FINORA</strong>
                   <span class="badge teal" style="font-size:9.5px;"><span class="live-pulse-dot"></span> ${esc(tabLabel)} · ${esc(state.period)}</span>
                 </div>
-                <div class="c-muted" id="finoraAiLiveStatus" style="font-size:10.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                  ${state.orbState === 'processing' ? 'Checking verified ledger &amp; active priorities...' : (companionOn ? esc(window.FINORA_COMPANION_CTRL.getBrainContextLine()) : 'Your calm financial companion · Verified ledger')}
-                </div>
+                <div class="c-muted" id="finoraAiLiveStatus" role="status" style="font-size:10.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(assistantVisualStatus(assistantVisualState()))}</div>
               </div>
             </div>
             <div class="ai-modern-actions">
@@ -18094,13 +18148,14 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             <div class="prompts-wrap ${state.askPromptsHidden ? 'is-hidden' : ''}" id="askPromptsWrap">
               <div class="ai-welcome-stage">
                 ${state.askThread.length === 0 ? `
+                  <div id="askWelcomeIdentity">${renderAssistantIdentity('hero',assistantVisualMode(),assistantVisualState())}</div>
                   <div>
-                    <div class="ai-welcome-title">Understand your money. Decide what comes next.</div>
+                    <div class="ai-welcome-title">See Beyond Your Money.</div>
                     <div class="c-muted" style="font-size:11.5px;margin-top:3px;">Choose a question, discover a pattern, or learn how your numbers work.</div>
                   </div>
                 ` : '<div class="c-muted" style="font-size:10px;text-transform:uppercase;letter-spacing:0.07em;align-self:flex-start;">Suggested for ' + esc(tabLabel) + '</div>'}
                 <div class="ai-start-summary"><strong>What matters in ${esc(tabLabel)}</strong><span class="c-muted">${esc(assistantStartSummary())}</span></div>
-                ${companionOn ? `
+                ${companionOn && window.FINORA_COMPANION_CTRL.getConfig().surpriseMeEnabled ? `
                   <details class="finora-assistant-explore"><summary>Explore more experiences</summary><div style="display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:100%;margin-top:6px;">
                     <button type="button" class="surprise-pill-btn" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat('discover')">🔍 Discover</button>
                     <button type="button" class="surprise-pill-btn" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat('explore')">🧭 Explore</button>
@@ -18271,6 +18326,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (btn) { btn.disabled = true; btn.textContent = '…'; }
 
       setFinoraOrbState('processing', 'Reading scoped ledger evidence...');
+      setAssistantVisualState('processing');
 
       const priorQuestions=state.askThread.filter(m=>m.role==='user'&&m.scope===scope).slice(-3).map(m=>String(m.text||'').slice(0,180));
       state.askThread.push({ role: 'user', scope:scope, text: question });
@@ -18282,11 +18338,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       loaderDiv.id = 'askPendingBubble';
       loaderDiv.className = 'finora-processing-card';
       loaderDiv.setAttribute('role', 'status');
-      const usePandaWait = Boolean(window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.isActive());
       loaderDiv.innerHTML =
-        (usePandaWait
-          ? renderAssistantGuardian()
-          : renderAuroraOrbHtml('', 'processing', 'orbGradProc')) +
+        renderAssistantIdentity('compact',assistantVisualMode(),'processing') +
         '<div style="min-width:0;flex:1;">' +
           '<div style="font-size:11.5px;font-weight:700;color:var(--text);">Checking the ledger</div>' +
           '<div class="c-muted" id="askProcStageText" style="font-size:10.5px;">Reading server-owned ledger evidence for your selected scope...</div>' +
@@ -18305,13 +18358,14 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           clearTimeout(stageTimer);
           if(askSeq!==state.askRequestSeq) return;
           state.askBusy=false;
-          if(scope!==assistantScopeKey() || !isAiEnabled()) { const stalePending=document.getElementById('askPendingBubble');if(stalePending)stalePending.remove();setFinoraOrbState('idle','Context changed'); const current=document.getElementById('btnAskSubmit');if(current){current.disabled=false;current.textContent='↑';} return; }
+          if(scope!==assistantScopeKey() || !isAiEnabled()) { const stalePending=document.getElementById('askPendingBubble');if(stalePending)stalePending.remove();setFinoraOrbState('idle','Context changed');setAssistantVisualState('idle'); const current=document.getElementById('btnAskSubmit');if(current){current.disabled=false;current.textContent='↑';} return; }
           const currentBtn=document.getElementById('btnAskSubmit');
           if (currentBtn) { currentBtn.disabled = false; currentBtn.textContent = '↑'; }
           const pending = document.getElementById('askPendingBubble');
           if (pending) pending.remove();
           if (!res || !res.success || !res.data) {
             setFinoraOrbState('idle', 'Local financial snapshot');
+            setAssistantVisualState('ready');
             const fallbackAns = Object.assign({}, buildDeterministicCopilotFallback(question), {
               dataBasis:'Local financial snapshot',confidence:'Estimate',
               errorDetail: (res && res.error) ? res.error : 'Gemini did not return a structured reply',
@@ -18323,6 +18377,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             return;
           }
           setFinoraOrbState('responding', 'Ledger interpretation ready');
+          setAssistantVisualState('ready');
           state.lastAskResult = res.data;
           state.askThread.push({ role: 'assistant', data: res.data });
           renderAskThread(false);
@@ -18331,12 +18386,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           clearTimeout(stageTimer);
           if(askSeq!==state.askRequestSeq) return;
           state.askBusy=false;
-          if(scope!==assistantScopeKey() || !isAiEnabled()) { const stalePending=document.getElementById('askPendingBubble');if(stalePending)stalePending.remove();setFinoraOrbState('idle','Context changed');const current=document.getElementById('btnAskSubmit');if(current){current.disabled=false;current.textContent='↑';}return; }
+          if(scope!==assistantScopeKey() || !isAiEnabled()) { const stalePending=document.getElementById('askPendingBubble');if(stalePending)stalePending.remove();setFinoraOrbState('idle','Context changed');setAssistantVisualState('idle');const current=document.getElementById('btnAskSubmit');if(current){current.disabled=false;current.textContent='↑';}return; }
           const currentBtn=document.getElementById('btnAskSubmit');
           if (currentBtn) { currentBtn.disabled = false; currentBtn.textContent = '↑'; }
           const pending = document.getElementById('askPendingBubble');
           if (pending) pending.remove();
           setFinoraOrbState('idle', 'Offline Ledger Mode');
+          setAssistantVisualState('ready');
           const fallbackAns = Object.assign({}, buildDeterministicCopilotFallback(question), {
             dataBasis:'Local financial snapshot',confidence:'Estimate',
             errorDetail: (err && err.message) ? err.message : 'Unable to reach Gemini right now',
@@ -22572,7 +22628,6 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
       function isReducedMotionActive() {
         if (config.reducedMotion === 'always') return true;
-        if (config.reducedMotion === 'never') return false;
         return Boolean(prefersReducedMotion() || !state.liveMotion);
       }
 
@@ -23262,6 +23317,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           }
         });
         setMood(chosen.mood || 'celebrate', { transientMs: 2400 });
+        if(typeof syncAssistantHomeVisual==='function')syncAssistantHomeVisual();
+        if(typeof setAssistantVisualState==='function')setAssistantVisualState('ready');
         renderAskThread(false);
       }
 
@@ -23494,6 +23551,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       // ------------------------------------------------------------------
       function saveLocalConfig(nextCfg) {
         config = loadMergedConfig(nextCfg);
+        if(nextCfg){config=Object.assign({},config,nextCfg);if((COMPANION_BOOT_INJECTED||{}).serverLockedOff||nextCfg.serverLockedOff){config.enabled=false;config.serverLockedOff=true;}}
         writeJsonStorage(LOCAL_CFG_KEY, {
           enabled: config.enabled,
           loadingSequence: config.loadingSequence,
@@ -23510,7 +23568,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       }
 
       function saveLocalPrefs(nextPrefs) {
-        prefs = loadMergedPrefs(nextPrefs);
+        prefs = Object.assign({},loadMergedPrefs(nextPrefs),nextPrefs||{});
         writeJsonStorage(LOCAL_PREF_KEY, prefs);
       }
 
@@ -23596,7 +23654,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           `
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div class="story-box" style="display:flex;align-items:center;gap:14px;">
-                <div id="studioPandaMount" class="panda-hero-mini" style="width:66px;height:66px;flex-shrink:0;" data-panda-mood="${escAttr(getPersonalityMood(activeTone))}"></div>
+                <div id="studioIdentityPreview" style="width:84px;flex-shrink:0;">${renderAssistantIdentity('hero',assistantVisualMode(),'idle')}</div>
                 <div>
                   <strong style="font-size:13.5px;font-family:var(--font-display);">Ask FINORA</strong>
                   <div class="c-muted" style="font-size:11px;margin-top:2px;">Lives calmly inside your chat drawer so your dashboard stays focused on verified numbers.</div>
@@ -23621,14 +23679,14 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 <strong style="font-size:12.5px;">Display &amp; Motion</strong>
                 <div class="c-muted" style="font-size:10.5px;margin-bottom:8px;">Deterministic &amp; private — never accesses camera, mic, or ledger writes.</div>
                 <div class="form-grid">
-                  <div class="kv"><span>Enable FINORA Assistant</span><input type="checkbox" id="cmpEnabled" ${config.enabled ? 'checked' : ''} ${config.serverLockedOff ? 'disabled' : ''}></div>
+                  <div class="kv"><label for="cmpEnabled">Enable companion experiences</label><input type="checkbox" id="cmpEnabled" ${config.enabled ? 'checked' : ''} ${config.serverLockedOff ? 'disabled' : ''}></div>
                   <div class="kv"><span>Show Surprise Me Chips in Chat</span><input type="checkbox" id="cmpSurprise" ${config.surpriseMeEnabled ? 'checked' : ''}></div>
                   <div>
-                    <label class="field-label">Motion Mode</label>
+                    <label class="field-label" for="cmpReduced">Companion motion mode</label>
                     <select id="cmpReduced">
                       <option value="respect_system_preference" ${config.reducedMotion === 'respect_system_preference' ? 'selected' : ''}>Respect System Preference</option>
                       <option value="always" ${config.reducedMotion === 'always' ? 'selected' : ''}>Calm Static (No Motion)</option>
-                      <option value="never" ${config.reducedMotion === 'never' ? 'selected' : ''}>Full Motion</option>
+                      <option value="never" ${config.reducedMotion === 'never' ? 'selected' : ''}>Full motion (within global limits)</option>
                     </select>
                   </div>
                 </div>
@@ -23641,8 +23699,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 </div>
                 <div class="form-grid">
                   <div>
-                    <label class="field-label">Add Durable Personal Note (asks confirmation before saving)</label>
-                    <input type="text" id="cmpNewNote" maxlength="200" placeholder="e.g., Prefer plain-English summaries before formulas">
+                    <label class="field-label" for="cmpNewNote">Add a personal note (optional)</label>
+                    <textarea class="finora-note-editor" id="cmpNewNote" rows="5" maxlength="200" placeholder="e.g., Prefer plain-English summaries before formulas"></textarea><small class="c-muted">Up to 200 characters. Saving to the workbook requires approval.</small>
                   </div>
                   <div>
                     <label class="field-label">Saved Notes</label>
@@ -23664,8 +23722,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           `,
           '<span class="badge teal">Executive Minimal Mode</span><button type="button" class="close-pill" onclick="closeSheet()">Close ×</button>'
         );
-        const mountEl = document.getElementById('studioPandaMount');
-        if (mountEl) mountCharacter(mountEl, 'studio', 'panda-hero-mini');
+
       }
 
       function readStudioForm() {
@@ -23682,17 +23739,17 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           nextNotes.unshift({ id: 'cn_' + Date.now(), text: newNote, savedAt: new Date().toISOString() });
         }
         const proEl = document.getElementById('cmpProactive');
-        const proactiveChecked = proEl ? proEl.checked : false;
+        const proactiveChecked = proEl ? proEl.checked : config.proactivePromptsEnabled;
         idleMem.proactiveMuted = !proactiveChecked;
         saveIdleMem();
 
         const nextCfg = Object.assign({}, config, {
           enabled: document.getElementById('cmpEnabled') ? document.getElementById('cmpEnabled').checked : config.enabled,
-          loadingSequence: document.getElementById('cmpLoadingSeq') ? document.getElementById('cmpLoadingSeq').checked : false,
+          loadingSequence: document.getElementById('cmpLoadingSeq') ? document.getElementById('cmpLoadingSeq').checked : config.loadingSequence,
           surpriseMeEnabled: document.getElementById('cmpSurprise') ? document.getElementById('cmpSurprise').checked : config.surpriseMeEnabled,
-          idleCompanionEnabled: document.getElementById('cmpIdleEnabled') ? document.getElementById('cmpIdleEnabled').checked : false,
+          idleCompanionEnabled: document.getElementById('cmpIdleEnabled') ? document.getElementById('cmpIdleEnabled').checked : config.idleCompanionEnabled,
           proactivePromptsEnabled: proactiveChecked,
-          animationIntensity: document.getElementById('cmpIntensity') ? document.getElementById('cmpIntensity').value : 'subtle',
+          animationIntensity: document.getElementById('cmpIntensity') ? document.getElementById('cmpIntensity').value : config.animationIntensity,
           reducedMotion: document.getElementById('cmpReduced') ? document.getElementById('cmpReduced').value : config.reducedMotion,
           idleDelaySeconds: document.getElementById('cmpIdleDelay') ? Math.max(15, Math.min(300, Number(document.getElementById('cmpIdleDelay').value) || 45)) : config.idleDelaySeconds,
           promptCooldownMinutes: document.getElementById('cmpCooldown') ? Math.max(1, Math.min(120, Number(document.getElementById('cmpCooldown').value) || 15)) : config.promptCooldownMinutes,

@@ -901,6 +901,15 @@ function testFrontendCompanion() {
   assert.equal(sandbox.finoraCompassAllocations(dims,true).security,.18);
   assert.equal(sandbox.finoraCompassAllocations({totalAllocated:100,dimensions:[]},false).security,.18);
   sandbox.setFinoraIdentityMode('classic');assert.strictEqual(docAttrs['data-finora-identity'],'classic');
+  sandbox.setFinoraIdentityMode('minimal');assert.strictEqual(docAttrs['data-finora-identity'],'minimal');
+  assert.ok(sandbox.renderAssistantIdentity('hero','minimal','processing').includes('data-assistant-visual="minimal"'));
+  assert.ok(sandbox.renderAssistantIdentity('compact','classic','ready').includes('finora-classic-mark'));
+  assert.ok(sandbox.renderAssistantIdentity('hero','compass','idle').includes('finora-compass-svg'));
+  assert.ok(sandbox.renderAssistantIdentity('hero','invalid','invalid').includes('data-assistant-state="idle"'));
+  sandbox.state.askBusy=true;assert.strictEqual(sandbox.assistantVisualState(),'processing');
+  sandbox.state.askBusy=false;sandbox.state.askVisualState='ready';assert.strictEqual(sandbox.assistantVisualState(),'ready');
+  sandbox.setAssistantMotionPreference(false);assert.strictEqual(docAttrs['data-assistant-motion'],'false');
+  sandbox.setAssistantMotionPreference(true);assert.strictEqual(docAttrs['data-assistant-motion'],'true');
   sandbox.setFinoraIdentityMode('compass');assert.strictEqual(docAttrs['data-finora-identity'],'compass');
 
   // Phase 0: 10-Animation Soft-3D SVG rig + sleeping garden + sidebar safe-bounds clamping
@@ -1668,6 +1677,10 @@ function testIntelligentSimplicity() {
   assert.ok(html.includes('finora-chat-compass') && html.includes('data-orb-mirror="true"'));
   assert.ok(html.includes('id="btnFab" aria-label="Add manual transaction"'));
   assert.ok(html.includes('Floating companion') && html.includes('setFloatingPreference'));
+  assert.ok(html.includes('Intelligence & Companion') && html.includes('id="finoraAssistantMotion"'));
+  assert.ok(html.includes('id="askWelcomeIdentity"') && html.includes('id="askHeaderIdentity"'));
+  assert.ok(html.includes('textarea id="eNotes"') && html.includes("document.getElementById('eNotes').value=String(tLocal.userNotes||'')"));
+  assert.ok(html.includes("userNotes: document.getElementById('eNotes').value") && html.includes('id="eReason"') && html.includes('id="btnArchiveTxn"'));
   assert.ok(html.includes('items[finoraDiscoveryActive]?.click()'),'Enter should open the highlighted result');
   assert.ok(html.includes('handleFinoraDiscoveryKey')&&html.includes('aria-activedescendant')&&html.includes('visualViewport'),'Search must support keyboard navigation and mobile viewport');
   assert.ok(html.includes('plan_weather')&&html.includes('home_flow_journey')&&html.includes('flow_heatmap'));
