@@ -6110,7 +6110,7 @@
         if (window.google && google.script && google.script.history && google.script.history.setChangeHandler) {
           google.script.history.setChangeHandler(function (e) {
             if(document.getElementById('cmdPaletteBackdrop')?.classList.contains('open'))closeCommandPalette();
-        if (!e || !e.state || !state.bootstrap) return;
+            if (!e || !e.state || !state.bootstrap) return;
             const idx = typeof e.state.navIndex === 'number' ? e.state.navIndex : -1;
             const frame = (idx >= 0 && state.navStack[idx]) ? state.navStack[idx] : e.state;
             restoreNavFrame(frame, idx >= 0 ? idx : state.navIndex);
@@ -6118,6 +6118,7 @@
         }
       } catch (err) {}
       window.addEventListener('popstate', function (e) {
+        if(document.getElementById('cmdPaletteBackdrop')?.classList.contains('open'))closeCommandPalette();
         if (!e || !e.state || !state.bootstrap) return;
         const idx = typeof e.state.navIndex === 'number' ? e.state.navIndex : -1;
         const frame = (idx >= 0 && state.navStack[idx]) ? state.navStack[idx] : e.state;
@@ -6474,7 +6475,7 @@
 
     // One shared identity for boot, discovery and the dock.
     function finoraCompassSvg(loading=false) {
-      const petals=['#35D6B0','#A78BFA','#60A5FA','#F5B544'].map((c,i)=>'<path class="'+(loading?'workspace-assembly-petal':'finora-compass-petal')+'" transform="rotate('+(i*90)+' 60 60)" d="M60 60 Q36 36 60 13 Q84 36 60 60Z" fill="'+c+'" fill-opacity=".18" stroke="'+c+'" stroke-width="2.4"/>').join('');
+      const petals=['#35D6B0','#A78BFA','#60A5FA','#F5B544'].map((c,i)=>'<path data-dimension="'+['security','growth','living','giving'][i]+'" class="'+(loading?'workspace-assembly-petal':'finora-compass-petal')+'" transform="rotate('+(i*90)+' 60 60)" d="M60 60 Q36 36 60 13 Q84 36 60 60Z" fill="'+c+'" fill-opacity=".18" stroke="'+c+'" stroke-width="2.4"/>').join('');
       const particles=loading?Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return '<circle cx="'+(60+Math.cos(a)*49).toFixed(2)+'" cy="'+(60+Math.sin(a)*49).toFixed(2)+'" r="'+(i%3===0?1.8:0.8)+'" fill="currentColor" opacity=".65"/>';}).join(''):'';
       return '<svg class="finora-compass-svg" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="49" stroke="currentColor" stroke-opacity=".35" fill="none"/><g class="'+(loading?'workspace-assembly-orbit':'')+'">'+particles+'</g>'+petals+'<g class="'+(loading?'workspace-assembly-core':'')+'"><circle cx="60" cy="60" r="11" fill="currentColor" opacity=".20"/><circle cx="60" cy="60" r="5" fill="currentColor"/></g></svg>';
     }
@@ -6484,6 +6485,23 @@
       ['finoraCompassDock','finoraDiscoverBrand'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.firstElementChild)el.innerHTML=finoraCompassSvg();});
     }
     function setFinoraIdentityMode(mode){try{localStorage.setItem('finora_identity_v1',mode==='classic'?'classic':'compass');}catch(e){}syncFinoraIdentity();}
+    // Relative allocation intensity, never a health grade. Neutral if evidence or scope is unsuitable.
+    function finoraCompassAllocations(mindful,privateOrIncomplete){
+      const keys=['security','growth','living','giving'];
+      const neutral=Object.fromEntries(keys.map(k=>[k,.18]));
+      if(privateOrIncomplete||!mindful||!(mindful.totalAllocated>0)||!Array.isArray(mindful.dimensions))return neutral;
+      const values=keys.map(k=>mindful.dimensions.find(d=>d.key===k)?.sharePct);
+      if(values.some(v=>!Number.isFinite(v)||v<0||v>100)||Math.abs(values.reduce((a,b)=>a+b,0)-100)>.1)return neutral;
+      return Object.fromEntries(keys.map((k,i)=>[k,.12+.58*values[i]/100]));
+    }
+    function syncFinoraCompassAllocation(){
+      const dock=document.getElementById('finoraCompassDock'),b=state.bootstrap;
+      if(!dock||typeof dock.querySelectorAll!=='function')return;
+      const blocked=!b||state.masked||state.filterAccount||b.isPartialHistory||b.privacy?.hideIncome;
+      const mindful=blocked?null:b.periodAnalytics?.[state.viewMode]?.[state.period]?.mindful;
+      const values=finoraCompassAllocations(mindful,blocked);
+      dock.querySelectorAll('[data-dimension]').forEach(p=>p.setAttribute('fill-opacity',String(values[p.getAttribute('data-dimension')]??.18)));
+    }
     function workspaceAssemblyHtml() {
       return '<div class="workspace-assembly" id="workspaceAssembly" data-ready="false" role="status">'+finoraCompassSvg(true)+'<div class="workspace-assembly-copy"><strong>Bringing your financial world into focus</strong><p>Security · Growth · Living · Giving</p><p id="finoraAssemblyStatus">Connecting to your ledger. Financial values appear after the data response.</p></div></div>';
     }
@@ -6910,7 +6928,7 @@
           }
           if (prevViewMode) state.viewMode = prevViewMode;
           syncBootstrapChromeMetadata(full, res.meta);
-          renderWorkspaceAccountShortcuts();refreshWorkspaceOverviewExtras();
+          renderWorkspaceAccountShortcuts();refreshWorkspaceOverviewExtras();syncFinoraCompassAllocation();
           // Re-render other views only when not interacting; Overview extras update in place.
           const interacting=state.tab==='ledger'&&document.activeElement&&document.activeElement.id==='ledgerSearchInput';
           const overlayOpen=['sheetBackdrop','cmdPaletteBackdrop','fsChartModal'].some(id=>document.getElementById(id)?.classList.contains('open'));
@@ -7107,7 +7125,7 @@
       if (!btn._presenceCleanupBound) {
         btn._presenceCleanupBound=true;
         btn.addEventListener('animationend', e=>{
-          if (e.animationName==='presenceRelease' || e.animationName==='presenceArrival') btn.classList.remove('presence-saved','presence-changed');
+          if (e.animationName==='presenceRelease' || e.animationName==='presenceArrival' || e.animationName==='finoraCompassFocus') btn.classList.remove('presence-saved','presence-changed');
         });
       }
       const next=getPandaPresence(data), prev=btn.getAttribute('data-presence');
@@ -7252,6 +7270,7 @@
         renderWorkspaceAccountShortcuts();
         syncWorkspaceNotificationBadge();
         if (!state.bootstrap) return;
+        syncFinoraCompassAllocation();
         if (state.tab === 'home' || state.tab === 'flow') renderHomeTab();
         else if (state.tab === 'analytics') renderAnalyticsTab();
         else if (state.tab === 'ledger') renderLedgerTab();
@@ -7442,15 +7461,15 @@
       else if (action==='plan') switchTab('planning',true);
       else if (action==='refresh') document.getElementById('btnRefresh').click();
     }
-    function setWorkspaceNoticeFilter(filter){state.workspaceNoticeFilter=['All','Action','Upcoming','System'].includes(filter)?filter:'All';openWorkspaceNotifications();}
+    function setWorkspaceNoticeFilter(filter){state.workspaceNoticeFilter=['Attention','All','Action','Upcoming','System'].includes(filter)?filter:'Attention';openWorkspaceNotifications();}
     function openWorkspaceNotifications() {
       const notices = getWorkspaceNotices(), read = workspaceReadSet();
-      const filter=state.workspaceNoticeFilter||'All';
+      const filter=state.workspaceNoticeFilter||'Attention';
       const count=workspaceAttentionCount(notices,read);
-      const selected=notices.filter(n=>filter==='All'||n.kind===filter).sort((a,b)=>({action:0,reminder:1,info:2}[a.priority]-({action:0,reminder:1,info:2}[b.priority])));
+      const selected=notices.filter(n=>filter==='Attention'?(n.priority==='action'||(n.priority==='reminder'&&!read.has(n.key))):filter==='All'||n.kind===filter).sort((a,b)=>({action:0,reminder:1,info:2}[a.priority]-({action:0,reminder:1,info:2}[b.priority])));
       const rows=selected.map(n=>'<div class="workspace-attention-row" data-priority="'+n.priority+'"><div><small class="c-muted">'+(n.priority==='action'?'Action required':n.priority==='reminder'&&!read.has(n.key)?'Reminder':'For your awareness')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">'+esc(n.cta)+' →</button></div>').join('');
       const status=count?count+' item'+(count===1?' needs':'s need')+' your attention':!state.bootstrap?'Waiting for financial data':state.bootstrap.isPartialHistory?'Current view ready · history still incomplete':'Nothing urgent right now';
-      openSheet('Your attention','<strong>'+esc(status)+'</strong><p class="c-muted">Only unresolved actions and nearby reminders activate the bell. Acknowledging a reminder does not approve a correction or mark a bill paid.</p><div class="quick-chip-bar">'+['All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">No matching items in the loaded scope.</p>')+'<div class="workspace-config-row"><label for="workspaceReminderDays">Bill reminders</label><select id="workspaceReminderDays" onchange="setWorkspaceReminderDays(this.value)">'+[0,1,3,7].map(n=>'<option value="'+n+'" '+(n===workspaceReminderDays()?'selected':'')+'>'+(n===0?'Off':n+' day'+(n===1?'':'s')+' before')+'</option>').join('')+'</select></div><p class="c-muted">Reminder preference is browser-local; acknowledgements last for this session.</p><button class="pill" onclick="markWorkspaceNoticesRead()">Acknowledge reminders</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
+      openSheet('Your attention','<strong>'+esc(status)+'</strong><p class="c-muted">Only unresolved actions and nearby reminders activate the bell. Acknowledging a reminder does not approve a correction or mark a bill paid.</p><div class="quick-chip-bar">'+['Attention','All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">No items in this view. Select All or System to see informational notices.</p>')+'<div class="workspace-config-row"><label for="workspaceReminderDays">Bill reminders</label><select id="workspaceReminderDays" onchange="setWorkspaceReminderDays(this.value)">'+[0,1,3,7].map(n=>'<option value="'+n+'" '+(n===workspaceReminderDays()?'selected':'')+'>'+(n===0?'Off':n+' day'+(n===1?'':'s')+' before')+'</option>').join('')+'</select></div><p class="c-muted">Reminder preference is browser-local; acknowledgements last for this session.</p><button class="pill" onclick="markWorkspaceNoticesRead()">Acknowledge reminders</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
     }
     function openWorkspaceFeedback() {
       openSheet('Send feedback','<p>Report a reproducible issue or suggest a feature in the FINORA repository.</p><p class="c-muted">GitHub issues are public. Remove account names, balances, transaction IDs, source messages, workbook URLs and credentials. FINORA does not attach or transmit any ledger information.</p><a class="pill active" target="_blank" rel="noopener noreferrer" href="https://github.com/asish312/FINORA-Living-World/issues/new">Open feedback form ↗</a>');
@@ -10299,9 +10318,9 @@
         journeyCats.push({ label: 'Others', filterTarget: '', amount: restSum });
       }
       const nodeColors = ['#35D6B0', '#FB7185', '#38BDF8', '#F5B544', '#A855F7'];
-      const denomPool = Math.max(1, hideInc ? totalExpensesAll : Math.max(k.eligibleIncome || 0, totalExpensesAll + totalSavingsAndSip));
-      const expSharePct = Math.round((totalExpensesAll / denomPool) * 100);
-      const savSharePct = hideInc ? 0 : Math.max(0, Math.round((totalSavingsAndSip / denomPool) * 100));
+      const denomPool = hideInc?totalExpensesAll:totalExpensesAll+totalSavingsAndSip;
+      const expSharePct = denomPool>0?Math.round(totalExpensesAll/denomPool*100):null;
+      const savSharePct = hideInc||!(denomPool>0)?null:Math.max(0,Math.round(totalSavingsAndSip/denomPool*100));
 
       const fMode = state.journeyFilter || 'all';
       const flowJourneyHtml = `
@@ -10330,14 +10349,14 @@
               <canvas class="mfj-canvas-layer" id="mfjParticleCanvas" aria-hidden="true"></canvas>
 
               <div class="mfj-col left">
-                <div class="mfj-node tall" id="mfjNodeIncome" data-node-role="income" data-signal-topic="income" data-signal-color="#38BDF8" data-node-val="${hideInc ? totalExpensesAll : Math.max(1, k.eligibleIncome || denomPool)}" style="--node-color:#38BDF8;" onclick="state.ledgerType='income'; navigateFromChart('ledger', 'Overview · Money Flow Journey', 'home_flow_journey');">
+                <div class="mfj-node tall" id="mfjNodeIncome" data-node-role="income" data-signal-topic="income" data-signal-color="#38BDF8" data-node-val="${state.masked?1:hideInc?totalExpensesAll:Math.max(1,k.eligibleIncome||0)}" style="--node-color:#38BDF8;" onclick="state.ledgerType='income'; navigateFromChart('ledger', 'Overview · Money Flow Journey', 'home_flow_journey');">
                   <span class="mfj-node-ico" style="--node-color:#38BDF8;width:32px;height:32px;">
                     <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="16" cy="12" r="1.5"/></svg>
                   </span>
                   <div>
                     <div class="mfj-node-title" style="font-size:12px;">${hideInc ? 'Cash Pool' : 'Income'}</div>
-                    <div class="mfj-node-amt">${hideInc ? 'Private' : fmtAmt(k.eligibleIncome || denomPool)}</div>
-                    <div class="mfj-node-pct">${!hideInc && k.reimbursements > 0 ? ('+' + fmtAmt(k.reimbursements) + ' reimb') : '100% source'}</div>
+                    <div class="mfj-node-amt">${hideInc?'Private':Number.isFinite(k.eligibleIncome)?fmtAmt(k.eligibleIncome):'Unavailable'}</div>
+                    <div class="mfj-node-pct">${state.masked||hideInc?'Private':k.reimbursements>0?'+'+fmtAmt(k.reimbursements)+' reimb':'Eligible income'}</div>
                   </div>
                 </div>
               </div>
@@ -10350,7 +10369,7 @@
                     ? ("filterLedgerByCat('" + escJsAttr(c.filterTarget) + "', 'Overview · Money Flow Journey', 'home_flow_journey')")
                     : "navigateFromChart('analytics', 'Overview · Money Flow Journey', 'home_flow_journey')";
                   return `
-                    <div class="mfj-node ${fMode === 'savings' ? 'is-dimmed' : ''}" id="mfjCatNode_${idx}" data-node-role="category" data-node-idx="${idx}" data-node-color="${col}" data-signal-topic="expenses" data-signal-name="${escAttr(c.label)}" data-signal-color="${col}" data-node-val="${c.amount}" style="--node-color:${col};" onclick="${clickAction}">
+                    <div class="mfj-node ${fMode === 'savings' ? 'is-dimmed' : ''}" id="mfjCatNode_${idx}" data-node-role="category" data-node-idx="${idx}" data-node-color="${col}" data-signal-topic="expenses" data-signal-name="${escAttr(c.label)}" data-signal-color="${col}" data-node-val="${state.masked?1:c.amount}" style="--node-color:${col};" onclick="${clickAction}">
                       <span class="mfj-node-ico" style="--node-color:${col};">${getCategoryIconSvg(c.label)}</span>
                       <div style="min-width:0;flex:1;">
                         <div class="mfj-node-title">${esc(c.label)}</div>
@@ -10365,25 +10384,25 @@
               </div>
               <div class="mfj-mobile-arrow" aria-hidden="true">↓ Retained savings vs total outflow ↓</div>
               <div class="mfj-col right">
-                <div class="mfj-node dest ${fMode === 'expenses' ? 'is-dimmed' : ''}" id="mfjNodeSavings" data-node-role="savings_dest" data-node-color="#35D6B0" data-signal-topic="savings" data-signal-color="#35D6B0" data-node-val="${Math.max(1, totalSavingsAndSip)}" style="--node-color:#35D6B0;" onclick="navigateFromChart('accounts', 'Overview · Money Flow Journey', 'home_flow_journey');">
+                <div class="mfj-node dest ${fMode === 'expenses' ? 'is-dimmed' : ''}" id="mfjNodeSavings" data-node-role="savings_dest" data-node-color="#35D6B0" data-signal-topic="savings" data-signal-color="#35D6B0" data-node-val="${state.masked?1:Math.max(1,totalSavingsAndSip)}" style="--node-color:#35D6B0;" onclick="navigateFromChart('accounts', 'Overview · Money Flow Journey', 'home_flow_journey');">
                   <span class="mfj-node-ico" style="--node-color:#35D6B0;width:32px;height:32px;">
                     <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
                   </span>
                   <div style="min-width:0;">
                     <div class="mfj-node-title">Savings &amp; SIPs</div>
                     <div class="mfj-node-amt">${hideInc ? fmtAmt(k.eligibleInvestments) : fmtAmt(totalSavingsAndSip)}</div>
-                    <div class="mfj-node-pct">${state.masked?'Private':hideInc?'Wealth SIPs':'(' + savSharePct + '% of displayed allocation)'}</div>
+                    <div class="mfj-node-pct">${state.masked?'Private':hideInc?'Wealth SIPs':savSharePct===null?'Unavailable':'(' + savSharePct + '% of displayed allocation)'}</div>
                   </div>
                 </div>
 
-                <div class="mfj-node dest ${(fMode === 'savings' || fMode === 'income') ? 'is-dimmed' : ''}" id="mfjNodeExpenses" data-node-role="expenses_dest" data-node-color="#38BDF8" data-signal-topic="expenses" data-signal-color="#38BDF8" data-node-val="${Math.max(1, totalExpensesAll)}" style="--node-color:#38BDF8;" onclick="state.ledgerQuickChip='expense'; navigateFromChart('ledger', 'Overview · Money Flow Journey', 'home_flow_journey');">
+                <div class="mfj-node dest ${(fMode === 'savings' || fMode === 'income') ? 'is-dimmed' : ''}" id="mfjNodeExpenses" data-node-role="expenses_dest" data-node-color="#38BDF8" data-signal-topic="expenses" data-signal-color="#38BDF8" data-node-val="${state.masked?1:Math.max(1,totalExpensesAll)}" style="--node-color:#38BDF8;" onclick="state.ledgerQuickChip='expense'; navigateFromChart('ledger', 'Overview · Money Flow Journey', 'home_flow_journey');">
                   <span class="mfj-node-ico" style="--node-color:#38BDF8;width:32px;height:32px;">
                     <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
                   </span>
                   <div style="min-width:0;">
                     <div class="mfj-node-title">Total Expenses</div>
                     <div class="mfj-node-amt">${fmtAmt(totalExpensesAll)}</div>
-                    <div class="mfj-node-pct">${state.masked?'Private':'('+expSharePct+'% of displayed allocation)'}</div>
+                    <div class="mfj-node-pct">${state.masked?'Private':expSharePct===null?'Unavailable':'('+expSharePct+'% of displayed allocation)'}</div>
                   </div>
                 </div>
               </div>
@@ -10393,7 +10412,8 @@
       `;
 
       // 3. Right Rail Card A: Financial Health Circular Gauge + 3 Live Checkmarks
-      const scoreNum = Math.max(0, Math.min(100, Number(hs.score) || 0));
+      const scoreKnown=Boolean(a.healthScore&&Number.isFinite(hs.score));
+      const scoreNum = scoreKnown?Math.max(0,Math.min(100,hs.score)):0;
       const radius = 44;
       const circ = 2 * Math.PI * radius;
       const dashOffset = circ * (1 - scoreNum / 100);
@@ -10440,7 +10460,7 @@
                   </g>
                 </svg>
                 <div class="health-ring-center">
-                  <div class="num" style="font-size:21px;font-weight:700;line-height:1;">${scoreNum}<span class="c-muted" style="font-size:10px;font-weight:600;">/100</span></div>
+                  <div class="num" style="font-size:21px;font-weight:700;line-height:1;">${scoreKnown?scoreNum:'—'}<span class="c-muted" style="font-size:10px;font-weight:600;">${scoreKnown?'/100':''}</span></div>
                   <div class="c-teal" style="font-size:10.5px;font-weight:700;margin-top:2px;">${esc(hs.grade)}</div>
                 </div>
               </div>
@@ -10469,14 +10489,14 @@
         {
           cls: 'mint',
           ico: '<svg viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
-          title: (w.investRatePct !== null && !hideInc) ? ('SIPs at ' + (state.masked ? '••%' : w.investRatePct + '%') + ' of income') : ('Invested ' + fmtAmt(k.eligibleInvestments) + ' this period'),
+          title: (Number.isFinite(w.investRatePct) && !hideInc) ? ('SIPs at ' + (state.masked ? '••%' : w.investRatePct + '%') + ' of income') : ('Invested ' + fmtAmt(k.eligibleInvestments) + ' this period'),
           sub: state.masked?'Emergency buffer · Private':Number.isFinite(w.emergencyReserveMonthsCommitted)?('Emergency buffer holds '+w.emergencyReserveMonthsCommitted+' months'):'Emergency buffer unavailable',
           action: "navigateFromChart('accounts', 'Overview · Key Insights', 'home_key_insights')"
         },
         {
           cls: 'violet',
           ico: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-          title: topCat ? (topCat.category + ' · ' + (state.masked?'Private':topCat.sharePct+'% of operating consumption (excl. EMIs)')) : 'No positive consumption category available',
+          title: topCat ? (topCat.category + ' · ' + (state.masked?'Private':topCat.sharePct+'% of category consumption (excl. EMIs)')) : 'No positive consumption category available',
           sub: topCat ? (fmtAmt(topCat.netConsumption) + ' · Tap to inspect transactions') : 'Tap to explore Insights',
           action: topCat ? ("filterLedgerByCat('" + escJsAttr(topCat.category) + "', 'Overview · Key Insights', 'home_key_insights')") : "navigateFromChart('analytics', 'Overview · Key Insights', 'home_key_insights')"
         },
