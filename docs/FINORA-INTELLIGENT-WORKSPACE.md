@@ -4,14 +4,6 @@
 ## Purpose
 Reduce taps and cognitive load while preserving financial intelligence and the Living World identity. One verified ledger, multiple contextual views. Calm workspace; living, evidence-driven analytics.
 
-## Reference decisions
-- [MoneyMatter](https://moneymatter.app/transactions): expandable navigation, account quick access, global toolbar, notifications, modular dashboard and desktop ledger.
-- [Notion Finance Tracker](https://www.notion.com/templates/finance-tracker-by-ritesh): saved views and progressive disclosure, not parallel databases or manual-first entry.
-- [Moneycontrol AA](https://www.moneycontrolpay.com/account-aggregator/): connection visibility and provenance; regulated AA connectivity is research only.
-- [Spendee](https://www.spendee.com/in/): accessible spending capacity, optional category watchlists, automated capture.
-- [Dribbble](https://dribbble.com/tags/finance-tracker): typography, spacing, purposeful visual motion; no copying of assets or branding.
-- [Realbyte Money Manager](https://apps.apple.com/us/app/money-manager-expense-budget/id560481810): calendar drill-down, quick entry and account-specific activity.
-
 ## Information architecture
 Keep Overview, Accounts, Transactions, Insights, Plan, Data Health, FINORA Guide. Desktop: contextual expandable navigation, configured account shortcuts, page-level scope, consistent toolbar. Mobile: retain five primary bottom destinations, secondary tools on demand, no desktop sidebar squeezed onto phone. Search, privacy, notifications, settings, feedback and Guardian are global services. Reports belong with Insights; diagnostic detail belongs with Data Health.
 
@@ -41,9 +33,13 @@ Keep Overview, Accounts, Transactions, Insights, Plan, Data Health, FINORA Guide
 - [x] Direction approved; specification recorded.
 - [x] Phase 1A: desktop navigation groups, toolbar, account shortcuts and privacy-aware regression tests; web app and public demo checks passed on commit `451b8af`.
 - [x] Phase 1B: active-page expandable subnavigation for six workspaces (24 existing destinations), ledger quick views, card history, empty-state handling and regression coverage. Mobile bottom navigation remains unchanged.
-- [ ] Phase 1B CI, mobile/desktop visual acceptance and further shell refinements as needed.
-- [ ] Desktop/mobile visual acceptance and owner review.
-- [ ] Phase 2 and subsequent phases (not started).
+- [x] Phase 1B automated verification.
+- [x] Phases 2–5 core workspace implementation and automated verification.
+- [x] Phase 6 local CSV validation preview and connection-status view; live integrations deferred.
+- [x] Final workspace regression and public demo build checks passed on commit `ef83499`.
+- [ ] Desktop/mobile browser acceptance using synthetic data.
+- [ ] Merge the validated changes and verify the public demo deployment.
+- [ ] Validate and deploy the private Apps Script mobile application with rollback available.
 
 Reference: [Product reference](product-reference.md), [Mobile experience](mobile-experience.md), [Intelligent simplicity](intelligent-simplicity.md), [Release acceptance](operations/release-acceptance.md).
 
@@ -55,7 +51,14 @@ Reference: [Product reference](product-reference.md), [Mobile experience](mobile
 - Phase 5: session category watchlist (gross consumption, currencies separated), last successful manual entry setup reuse (session only; explicit apply and submit), data-dependent attention border; existing optional Gemini, Guardian and motion retained. No autonomous writes or invented life scores.
 - Phase 6: Data Connections read-only view; normalized CSV validation and duplicate-within-file preview entirely in browser; no ledger comparison, bank-format parsing or write. Receipt OCR, statement ingestion, persistent cross-device notifications/watchlists and direct AA connectivity remain deferred.
 - Workspace source: `src/mobile-app/workspace/Workspace.js`. Run `node scripts/sync-workspace.cjs` to update its embedded copy in Index.html; `--check` and regression tests detect drift. Deploy assembled Index only, not the source module as a separate Apps Script runtime file.
-- Phase 1B and subsequent web/demo checks passed at 3b5ab20, dcd3c7b and 95e5ca6. Expanded suite and device acceptance pending. No production deployment or merge yet.
+- Phase 1B and subsequent web/demo checks passed at 3b5ab20, dcd3c7b and 95e5ca6. Expanded regression suite and public demo build passed on `ef83499`. Device acceptance remains pending. No production deployment or merge yet.
 
 ### Connectivity boundaries
-India AA requires consent and eligible regulated FIU participation; no API access or licensing assumed. See [RBI 2025 AA Directions](https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=12936) and [DFS AA framework](https://www.financialservices.gov.in/account-aggregator-framework). A future adapter must validate format, preserve immutable source evidence, assign deterministic source IDs, reconcile duplicates against the canonical ledger, support dry-run review and invoke existing authenticated ingestion only after explicit approval. Receipt OCR must be opt-in, redact sensitive content, label extracted values as candidates and never silently post transactions. Do not upload private financial data to the public demo or GitHub.
+India AA requires consent and eligible regulated FIU participation; no API access or licensing assumed. A future adapter must validate format, preserve immutable source evidence, assign deterministic source IDs, reconcile duplicates against the canonical ledger, support dry-run review and invoke existing authenticated ingestion only after explicit approval. Receipt OCR must be opt-in, redact sensitive content, label extracted values as candidates and never silently post transactions. Do not upload private financial data to the public demo or GitHub.
+
+## Release sequence
+1. Run the existing regression suites and source synchronization check on the release candidate.
+2. Validate the synthetic-data demo at 360, 390, 430, 1024, 1280 and 1440 px; verify routing, privacy, read-only demo behavior, notifications, settings, tables, protected charts, AI-off and motion-off operation. Fix blockers before merge.
+3. Merge the approved candidate into main and verify the public demo build and deployment. Do not publish private financial data.
+4. Use the existing private Apps Script deployment process with matched source files and a synthetic workbook; verify authorisation and ingestion compatibility without changing the transaction engine. Retain the previous deployment for rollback.
+5. Review actual usage and only then prioritize deferred capabilities. No further feature expansion is required for this release.
