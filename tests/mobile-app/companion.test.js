@@ -741,6 +741,9 @@ function makeMockElement(id) {
     addEventListener: (ev, fn) => { listeners[ev] = listeners[ev] || []; listeners[ev].push(fn); },
     removeEventListener: () => {},
     querySelector: sel => (sel === '.panda-svg' && el.innerHTML.includes('panda-svg') ? makeMockElement('svg') : null),
+    querySelectorAll: () => [],
+    focus: () => {},
+    getClientRects: () => [{}],
     contains: () => false,
     appendChild: () => {},
     remove: () => {},
@@ -756,7 +759,9 @@ function testFrontendCompanion() {
   const startMarker = '// FINORA LIVING COMPANION ENGINE (Phases 0 - 5)';
   const idx = script.indexOf(startMarker);
   assert.ok(idx !== -1, 'Companion module marker missing in Index.html');
-  const companionSlice = script.slice(idx);
+  const identityStart=script.indexOf('    function finoraCompassSvg('),identityEnd=script.indexOf('    function workspaceAssemblyHtml(',identityStart);
+  assert.ok(identityStart>=0&&identityEnd>identityStart,'Shared compass identity missing');
+  const companionSlice = script.slice(identityStart,identityEnd)+'\n'+script.slice(idx);
 
   const elements = {
     finoraCompanionBootJson: makeMockElement('finoraCompanionBootJson'),
@@ -877,6 +882,15 @@ function testFrontendCompanion() {
   ctrl.init();
   assert.strictEqual(ctrl.isActive(), true);
   assert.strictEqual(docAttrs['data-companion-active'], 'true');
+  assert.strictEqual(docAttrs['data-finora-identity'],'compass','Compass should be default');
+  assert.strictEqual((sandbox.finoraCompassSvg().match(/class="finora-compass-petal"/g)||[]).length,4);
+  const dims={totalAllocated:100,dimensions:[{key:'security',sharePct:50},{key:'growth',sharePct:25},{key:'living',sharePct:25},{key:'giving',sharePct:0}]};
+  const intensity=sandbox.finoraCompassAllocations(dims,false);
+  assert.ok(intensity.security>intensity.growth&&intensity.growth>intensity.giving);
+  assert.equal(sandbox.finoraCompassAllocations(dims,true).security,.18);
+  assert.equal(sandbox.finoraCompassAllocations({totalAllocated:100,dimensions:[]},false).security,.18);
+  sandbox.setFinoraIdentityMode('classic');assert.strictEqual(docAttrs['data-finora-identity'],'classic');
+  sandbox.setFinoraIdentityMode('compass');assert.strictEqual(docAttrs['data-finora-identity'],'compass');
 
   // Phase 0: 10-Animation Soft-3D SVG rig + sleeping garden + sidebar safe-bounds clamping
   const svg = ctrl._test.buildPandaSvg('test');
@@ -1412,6 +1426,8 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(vm.runInContext('getPandaPresence({forecast:{shortfallRisk:true}}).kind',sandbox),'risk');
   assert.strictEqual(vm.runInContext('getPandaPresence({dataIntegrity:{urgentActionableCount:1}}).kind',sandbox),'review');
   assert.strictEqual(vm.runInContext('getPandaPresence({}).kind',sandbox),'quiet');
+  assert.strictEqual(vm.runInContext('getPandaPresence({isPartialHistory:true,forecast:{shortfallRisk:true}}).kind',sandbox),'quiet');
+  assert.strictEqual(vm.runInContext('getPandaPresence({aiQueue:{items:[{isPending:true}]}}).kind',sandbox),'review');
   function rawHtmlForLivingChecks() { return read('src/mobile-app/Index.html'); }
 
   assert.ok(uiChecks.trustHtml.includes('Gemini Daily Verifier') && uiChecks.trustHtml.includes('aqPurpose_AQ-1') && uiChecks.trustHtml.includes('revPurpose_TXN-99'), 'Trust Centre must render Gemini Verifier, AI Action Queue Purpose field & pending review Purpose input');
@@ -1614,6 +1630,7 @@ function testIntelligentSimplicity() {
   const b={transactions:rows,privacy:{hideIncome:true}};
   assert.deepStrictEqual(Array.from(sandbox.discoveryRows(b,'2026-12','budget_month','A'),x=>x.transactionId),['1','2']);
   assert.deepStrictEqual(Array.from(sandbox.discoveryRows(b,'2026-12','income_month','A'),x=>x.transactionId),['1']);
+  assert.deepStrictEqual(Array.from(sandbox.discoveryRows(b,'2026-12','income_month','A','history'),x=>x.transactionId),['1','2'],'All history must retain privacy and account filtering');
   const items=[{title:'Cafe Juniper',kind:'Transactions',amount:-500,sub:'Food',keywords:'TXN-1'},{title:'Cafe Juniper',kind:'Merchants',keywords:'merchant'},{title:'Financial Weather',kind:'Tools',keywords:'forecast',suggest:true}];
   assert.equal(sandbox.discoveryRank(items,'junipre',false).length,2);
   assert.equal(sandbox.discoveryRank(items,'Cafe Juniper',false)[0].kind,'Merchants');
@@ -1635,7 +1652,8 @@ function testIntelligentSimplicity() {
   assert.ok(Math.abs(sandbox.finoraXirr([{time:0,amount:-10000},{time:31536000000,amount:11200}])-.12)<1e-8);
   assert.equal(sandbox.finoraXirr([{time:0,amount:-100},{time:1,amount:10},{time:2,amount:100}]),null);
   assert.ok(html.includes("btnSearch').addEventListener('click', () => openCommandPalette())"));
-  assert.ok(html.includes('if (discoveryFirst) executeCommandPaletteItem(discoveryFirst)'));
+  assert.ok(html.includes('items[finoraDiscoveryActive]?.click()'),'Enter should open the highlighted result');
+  assert.ok(html.includes('handleFinoraDiscoveryKey')&&html.includes('aria-activedescendant')&&html.includes('visualViewport'),'Search must support keyboard navigation and mobile viewport');
   assert.ok(html.includes('plan_weather')&&html.includes('home_flow_journey')&&html.includes('flow_heatmap'));
   console.log('[PASS] Intelligent Simplicity search scope, privacy, deterministic financial calculations and preserved chart destinations');
 }
