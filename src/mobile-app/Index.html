@@ -4835,7 +4835,45 @@
       #btnFab{visibility:hidden;pointer-events:none}
     }
     @media(max-width:600px){.workspace-assembly{gap:12px;padding:10px}.workspace-assembly svg{width:78px;height:78px;flex-basis:78px}}
-  </style>
+  
+/* Connected Experience */
+.finora-compass-dock{display:none;width:36px;height:36px;flex:0 0 36px;pointer-events:none}
+.finora-compass-svg{display:block;width:100%;height:100%;color:inherit}
+[data-finora-identity="compass"] #btnCopilot .finora-compass-dock{display:block;color:var(--accent)}
+[data-finora-identity="compass"] #btnCopilot #auroraOrbFallback,[data-finora-identity="compass"] #btnCopilot #companionOrbNest{display:none!important}
+[data-finora-identity="compass"] #btnCopilot[data-presence="risk"] .finora-compass-dock{color:#fb7185}
+[data-finora-identity="compass"] #btnCopilot[data-presence="review"] .finora-compass-dock{color:#f5b544}
+[data-finora-identity="compass"] #btnCopilot[data-orb-state="processing"] .finora-compass-dock{color:#a78bfa;animation:finoraCompassFocus 2s ease-in-out infinite}
+[data-finora-identity="compass"] #btnCopilot.presence-changed:not([data-orb-state="processing"]) .finora-compass-dock{animation:finoraCompassFocus .65s ease-out 1}
+@keyframes finoraCompassFocus{50%{transform:scale(1.10)}}
+.finora-compass-flight{position:fixed;pointer-events:none;z-index:120;transform-origin:center;color:var(--accent)}
+#finoraLoaderStage .boot-sync-pill,#finoraLoaderStage #loadStep1,#finoraLoaderStage #loadStep2,#finoraLoaderStage #loadStep3{display:none!important}
+#finoraLoaderStage .workspace-assembly{padding:9px 14px;gap:12px}
+#finoraLoaderStage .workspace-assembly svg{width:66px;height:66px;flex:0 0 66px}
+#finoraLoaderStage .workspace-assembly-copy strong{font-size:14px}
+#finoraLoaderStage .workspace-assembly-copy p{margin:2px 0}
+#finoraLoaderStage .workspace-assembly-petal{opacity:.72}
+.cmd-backdrop{padding:clamp(12px,9vh,88px) 16px 16px}
+.cmd-dialog{max-width:720px;max-height:82vh;max-height:min(82dvh,780px)}
+.cmd-input-row{flex-shrink:0;gap:10px}
+.cmd-input-row input{min-width:0;font-size:16px;min-height:44px}
+.cmd-brand{width:28px;height:28px;flex:0 0 28px;color:var(--accent)}
+.cmd-titlebar{display:flex;align-items:center;gap:8px;padding:12px 16px 0;font-size:13px;font-weight:650}
+.cmd-titlebar small{margin-left:auto;color:var(--muted);font-weight:400}
+.cmd-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 14px;border-bottom:1px solid var(--border);flex-shrink:0}
+.cmd-toolbar select{max-width:100%;min-height:36px;background:var(--surface-solid);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px}
+.cmd-list{min-height:0;overscroll-behavior:contain;flex:1}
+.cmd-item{min-height:44px;gap:10px}
+.cmd-item.is-primary{border-color:var(--accent);background:var(--surface-elev)}
+.cmd-item strong,.cmd-item .c-muted{overflow-wrap:anywhere}
+.cmd-result-icon{flex:0 0 25px;color:var(--accent);text-align:center;font-size:16px}
+.cmd-quick-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:4px 5px}
+.cmd-quick-grid .cmd-item{border-color:var(--border);min-height:55px;align-items:flex-start}
+.cmd-footer{flex-shrink:0;border-top:1px solid var(--border);padding:8px 14px;font-size:11px;color:var(--muted)}
+@media(max-width:600px){.cmd-backdrop{padding:0;align-items:stretch}.cmd-dialog{width:100%;max-width:none;height:100%;max-height:none;border-radius:0;border:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}.cmd-footer{display:none}.cmd-input-row .close-pill{min-height:44px;min-width:44px}.cmd-toolbar select{min-height:44px}.cmd-titlebar small{display:none}}
+[data-live-motion="false"] .finora-compass-dock,[data-companion-reduced-motion="true"] .finora-compass-dock,body.finora-page-hidden .finora-compass-dock{animation:none!important}
+@media(prefers-reduced-motion:reduce){.finora-compass-dock,.cmd-dialog{animation:none!important}}
+</style>
 </head>
 <body>
   <canvas id="cosmicAmbientBg" aria-hidden="true"></canvas>
@@ -4983,6 +5021,7 @@
       <div class="companion-popover" id="companionPopover" role="dialog" aria-label="FINORA Assistant" hidden></div>
       <span class="panda-dock-firefly" id="pandaDockFirefly" aria-hidden="true"></span>
       <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open FINORA Assistant" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
+        <span class="finora-compass-dock" id="finoraCompassDock" aria-hidden="true"></span>
         <span class="companion-orb-nest" id="companionOrbNest" aria-hidden="true"></span>
         <span class="aurora-orb" id="auroraOrbFallback" aria-hidden="true">
           <span class="panda-presence-field" aria-hidden="true"><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span></span>
@@ -5053,12 +5092,15 @@
 
   <div class="cmd-backdrop" id="cmdPaletteBackdrop" role="dialog" aria-modal="true" aria-label="Search FINORA">
     <div class="cmd-dialog">
+      <div class="cmd-titlebar">FINORA Discover <small>Ctrl / ⌘ K</small></div>
       <div class="cmd-input-row">
-        <span style="color:var(--ai);font-size:15px;">🐼</span>
-        <input type="text" id="cmdPaletteInput" placeholder="Find merchants, records, accounts, tools…" aria-label="Search financial world" autocomplete="off">
+        <span class="cmd-brand" id="finoraDiscoverBrand" aria-hidden="true"></span>
+        <input type="search" id="cmdPaletteInput" placeholder="Find anything in your financial world…" aria-label="Search financial world" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="cmdPaletteList" aria-expanded="false">
         <button type="button" class="close-pill" onclick="closeCommandPalette()" style="padding:3px 9px;font-size:10.5px;">Esc</button>
       </div>
-      <div class="cmd-list" id="cmdPaletteList"></div>
+      <div class="cmd-toolbar"><label for="finoraDiscoverScope" class="c-muted">Search scope</label><select id="finoraDiscoverScope" onchange="setDiscoveryScope(this.value)"><option value="month">Selected month</option><option value="history">All loaded history</option></select><span id="finoraDiscoverScopeLabel" class="c-muted"></span></div>
+      <div class="cmd-list" id="cmdPaletteList" role="listbox" aria-label="Search results"></div>
+      <div class="cmd-footer">↑ ↓ Navigate · Enter Open · Esc Close · Search is local unless you ask the assistant.</div>
     </div>
   </div>
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>
@@ -5670,17 +5712,9 @@
       }
       const cmdInp = document.getElementById('cmdPaletteInput');
       if (cmdInp) {
-        cmdInp.addEventListener('input', () => renderCommandPaletteItems(cmdInp.value));
-        cmdInp.addEventListener('keydown', e => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            const q = cmdInp.value.trim();
-            if (q) {
-              if (discoveryFirst) executeCommandPaletteItem(discoveryFirst);
-            }
-          }
-        });
+        cmdInp.addEventListener('input', () => {finoraDiscoveryKind='All';renderCommandPaletteItems(cmdInp.value);});
       }
+      if(cmdBackdrop)cmdBackdrop.addEventListener('keydown',handleFinoraDiscoveryKey);
       document.addEventListener('keydown', e => {
         if ((e.metaKey || e.ctrlKey) && String(e.key || '').toLowerCase() === 'k') {
           e.preventDefault();
@@ -6437,10 +6471,39 @@
       'Security, Growth, Living & Giving stay anchored to your verified cash buffer.'
     ];
 
+    // One shared identity for boot, discovery and the dock.
+    function finoraCompassSvg(loading=false) {
+      const petals=['#35D6B0','#A78BFA','#60A5FA','#F5B544'].map((c,i)=>'<path class="'+(loading?'workspace-assembly-petal':'finora-compass-petal')+'" transform="rotate('+(i*90)+' 60 60)" d="M60 60 Q36 36 60 13 Q84 36 60 60Z" fill="'+c+'" fill-opacity=".18" stroke="'+c+'" stroke-width="2.4"/>').join('');
+      const particles=loading?Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return '<circle cx="'+(60+Math.cos(a)*49).toFixed(2)+'" cy="'+(60+Math.sin(a)*49).toFixed(2)+'" r="'+(i%3===0?1.8:0.8)+'" fill="currentColor" opacity=".65"/>';}).join(''):'';
+      return '<svg class="finora-compass-svg" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="49" stroke="currentColor" stroke-opacity=".35" fill="none"/><g class="'+(loading?'workspace-assembly-orbit':'')+'">'+particles+'</g>'+petals+'<g class="'+(loading?'workspace-assembly-core':'')+'"><circle cx="60" cy="60" r="11" fill="currentColor" opacity=".20"/><circle cx="60" cy="60" r="5" fill="currentColor"/></g></svg>';
+    }
+    function finoraIdentityMode(){try{return localStorage.getItem('finora_identity_v1')==='classic'?'classic':'compass';}catch(e){return 'compass';}}
+    function syncFinoraIdentity(){
+      document.documentElement.setAttribute('data-finora-identity',finoraIdentityMode());
+      ['finoraCompassDock','finoraDiscoverBrand'].forEach(id=>{const el=document.getElementById(id);if(el&&!el.firstElementChild)el.innerHTML=finoraCompassSvg();});
+    }
+    function setFinoraIdentityMode(mode){try{localStorage.setItem('finora_identity_v1',mode==='classic'?'classic':'compass');}catch(e){}syncFinoraIdentity();}
     function workspaceAssemblyHtml() {
-      const petals=['#35D6B0','#A78BFA','#60A5FA','#F5B544'].map((c,i)=>'<path class="workspace-assembly-petal" transform="rotate('+(i*90)+' 60 60)" d="M60 60 Q36 36 60 13 Q84 36 60 60Z" fill="'+c+'" fill-opacity=".15" stroke="'+c+'" stroke-width="1.25"/>').join('');
-      const particles=Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return '<circle cx="'+(60+Math.cos(a)*49).toFixed(2)+'" cy="'+(60+Math.sin(a)*49).toFixed(2)+'" r="'+(i%3===0?1.8:0.8)+'" fill="currentColor" opacity=".65"/>';}).join('');
-      return '<div class="workspace-assembly" id="workspaceAssembly" data-ready="false" role="status"><svg viewBox="0 0 120 120" style="color:var(--accent)" aria-hidden="true"><circle cx="60" cy="60" r="49" stroke="currentColor" stroke-opacity=".16" fill="none"/><g class="workspace-assembly-orbit">'+particles+'</g>'+petals+'<g class="workspace-assembly-core"><circle cx="60" cy="60" r="11" fill="currentColor" opacity=".18"/><circle cx="60" cy="60" r="4" fill="currentColor"/></g></svg><div class="workspace-assembly-copy"><strong>Bringing your financial world into focus</strong><p>Security · Growth · Living · Giving</p><p>Connecting to your ledger. Financial values appear after the data response.</p></div></div>';
+      return '<div class="workspace-assembly" id="workspaceAssembly" data-ready="false" role="status">'+finoraCompassSvg(true)+'<div class="workspace-assembly-copy"><strong>Bringing your financial world into focus</strong><p>Security · Growth · Living · Giving</p><p id="finoraAssemblyStatus">Connecting to your ledger. Financial values appear after the data response.</p></div></div>';
+    }
+    function captureFinoraCompassFlight(){
+      const el=document.querySelector('#workspaceAssembly svg');
+      if(!el||finoraIdentityMode()!=='compass'||!isLiveMotionEnabled()||document.visibilityState==='hidden'||document.documentElement.getAttribute('data-companion-reduced-motion')==='true')return null;
+      const r=el.getBoundingClientRect();return r.width&&r.height?{left:r.left,top:r.top,width:r.width,height:r.height}:null;
+    }
+    function animateFinoraCompassArrival(start){
+      if(!start)return;
+      requestAnimationFrame(()=>{
+        const dock=document.getElementById('finoraCompassDock');
+        if(!dock||!dock.animate||!isLiveMotionEnabled()||document.visibilityState==='hidden')return;
+        const end=dock.getBoundingClientRect();if(!end.width||!end.height||end.bottom<0||end.top>window.innerHeight)return;
+        const ghost=document.createElement('div');ghost.className='finora-compass-flight';ghost.setAttribute('aria-hidden','true');
+        Object.assign(ghost.style,{left:start.left+'px',top:start.top+'px',width:start.width+'px',height:start.height+'px'});
+        ghost.innerHTML=finoraCompassSvg();document.body.appendChild(ghost);
+        const dx=end.left+end.width/2-start.left-start.width/2,dy=end.top+end.height/2-start.top-start.height/2;
+        const a=ghost.animate([{transform:'translate(0,0) scale(1)',opacity:1},{transform:'translate('+dx+'px,'+dy+'px) scale('+end.width/start.width+')',opacity:.15}],{duration:440,easing:'cubic-bezier(.2,.75,.25,1)'});
+        a.onfinish=a.oncancel=()=>ghost.remove();
+      });
     }
     function startAnimatedLoader() {
       stopAnimatedLoader();
@@ -6768,7 +6831,7 @@
       const compact=document.getElementById('compactDataStatus');
       if(!pill||!health||!fresh||!compact) return;
       const status=getCompactDataStatus(health.textContent,state.workspaceSyncFailed?'History incomplete':fresh.textContent);
-      if(status.tone==='ok'&&workspacePendingVerifierCount(state.bootstrap)>0){status.text='Review';status.tone='warn';}
+      if(status.tone==='ok'&&workspacePendingVerifierCount(state.bootstrap)>0){status.text='Verify';status.tone='warn';}
       else if(status.tone==='ok'&&state.bootstrap&&!state.bootstrap.isPartialHistory&&state.bootstrap.dataIntegrity?.isReconciled===false){status.text='Balance check';status.tone='warn';}
       compact.textContent=status.text;
       pill.setAttribute('data-status-tone',status.tone);
@@ -6895,7 +6958,9 @@
           const stageWrap = document.getElementById('finoraLoaderStage');
           const statusEl = document.getElementById('loaderStatusMsg');
           if (statusEl) statusEl.textContent = res.meta && res.meta.cacheHit ? 'Snapshot received from cache' : 'Snapshot received';
+          const compassFlight=captureFinoraCompassFlight();
           const assembly=document.getElementById('workspaceAssembly');if(assembly)assembly.setAttribute('data-ready','true');
+          const assemblyStatus=document.getElementById('finoraAssemblyStatus');if(assemblyStatus)assemblyStatus.textContent='Ledger received · calculating your overview';
           const bar = document.getElementById('loaderBarFill');
           if (bar) bar.style.width = '100%';
           const pctEl = document.getElementById('loaderPctBadge');
@@ -6905,6 +6970,7 @@
             stopAnimatedLoader();
             state.historyHydrated = !Boolean(res.data && res.data.isPartialHistory);
             applyBootstrapData(res.data, res.meta);
+            animateFinoraCompassArrival(compassFlight);
             if (res.data && res.data.isPartialHistory) {
               hydrateFullHistoryInBackground(seq, period || res.data.period, viewMode || res.data.viewMode);
             }
@@ -7030,7 +7096,7 @@
       const dq=data.dataIntegrity || {}, fc=data.forecast || {};
       const urgent=Number(dq.urgentActionableCount || 0);
       const pending=Number((data.aiQueue || {}).pendingCount || 0);
-      if (fc.shortfallRisk) return {kind:'risk',label:'FINORA Assistant · Forecast needs attention'};
+      if (!data.isPartialHistory&&!data.privacy?.hideIncome&&fc.shortfallRisk) return {kind:'risk',label:'FINORA Assistant · Forecast needs attention'};
       if (urgent>0 || pending>0) return {kind:'review',label:'FINORA Assistant · Review available'};
       return {kind:'quiet',label:'FINORA Assistant · Ready when you need me'};
     }
@@ -7428,7 +7494,7 @@
       const eligible=!state.filterAccount&&a.isPartialMonth&&!b.isPartialHistory&&!b.privacy?.hideIncome&&Number.isFinite(sb.remainingSafePool);
       const notices=getWorkspaceNotices().filter(n=>n.priority==='action'||(n.priority==='reminder'&&!workspaceReadSet().has(n.key)));
       const cards=[];
-      if(prefs.capacity) cards.push('<div class="card"><h3>Available to live</h3><div class="hero-val num">'+esc(eligible?fmtAmt(sb.remainingSafePool):'Unavailable')+'</div><p class="c-muted">Estimated remaining safe pool · not a spending guarantee.</p><button class="pill" onclick="openWhyNumberSheet(\'safeToSpend\')">Calculation</button></div>');
+      if(prefs.capacity) cards.push('<div class="card"><h3>Available to live</h3><div class="hero-val num">'+esc(eligible?fmtAmt(sb.remainingSafePool):'Unavailable')+'</div><p class="c-muted">'+esc(eligible?'Estimated remaining safe pool · not a spending guarantee.':b.isPartialHistory?'Waiting for complete history.':state.filterAccount?'Select all accounts for a household estimate.':b.privacy?.hideIncome?'Income is hidden in this configuration.':!a.isPartialMonth?'Available only for the current partial month.':'Required balance or forecast evidence is missing.')+'</p><button class="pill" onclick="openWhyNumberSheet(\'safeToSpend\')">Calculation</button></div>');
       if(prefs.attention&&notices.length) cards.push('<div class="card" data-workspace-tone="'+(notices.length?'attention':'quiet')+'"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
       return cards.length?'<div class="workspace-extra-grid">'+cards.join('')+'</div>':'';
     }
@@ -10278,7 +10344,7 @@
               <div class="mfj-col mid">
                 ${journeyCats.map((c, idx) => {
                   const col = nodeColors[idx % nodeColors.length];
-                  const pct = Math.max(1, Math.round((c.amount / Math.max(1, totalExpensesAll)) * 100));
+                  const pct = totalExpensesAll>0?Math.round(c.amount / totalExpensesAll * 100):null;
                   const clickAction = c.filterTarget
                     ? ("filterLedgerByCat('" + escJsAttr(c.filterTarget) + "', 'Overview · Money Flow Journey', 'home_flow_journey')")
                     : "navigateFromChart('analytics', 'Overview · Money Flow Journey', 'home_flow_journey')";
@@ -10289,7 +10355,7 @@
                         <div class="mfj-node-title">${esc(c.label)}</div>
                         <div style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;">
                           <span class="mfj-node-amt">${fmtAmt(c.amount)}</span>
-                          <span class="mfj-node-pct">(${pct}%)</span>
+                          <span class="mfj-node-pct">${state.masked?'Private':pct===null?'Unavailable':'('+pct+'% of expenses + EMIs)'}</span>
                         </div>
                       </div>
                     </div>
@@ -10305,7 +10371,7 @@
                   <div style="min-width:0;">
                     <div class="mfj-node-title">Savings &amp; SIPs</div>
                     <div class="mfj-node-amt">${hideInc ? fmtAmt(k.eligibleInvestments) : fmtAmt(totalSavingsAndSip)}</div>
-                    <div class="mfj-node-pct">${hideInc ? 'Wealth SIPs' : '(' + savSharePct + '% of income)'}</div>
+                    <div class="mfj-node-pct">${state.masked?'Private':hideInc?'Wealth SIPs':'(' + savSharePct + '% of displayed allocation)'}</div>
                   </div>
                 </div>
 
@@ -10316,7 +10382,7 @@
                   <div style="min-width:0;">
                     <div class="mfj-node-title">Total Expenses</div>
                     <div class="mfj-node-amt">${fmtAmt(totalExpensesAll)}</div>
-                    <div class="mfj-node-pct">(${expSharePct}% of inflow)</div>
+                    <div class="mfj-node-pct">${state.masked?'Private':'('+expSharePct+'% of displayed allocation)'}</div>
                   </div>
                 </div>
               </div>
@@ -10331,9 +10397,10 @@
       const circ = 2 * Math.PI * radius;
       const dashOffset = circ * (1 - scoreNum / 100);
       const hChecks = [
-        { ok: savRate === null || savRate >= 25, label: savRate !== null && savRate >= 25 ? 'Good savings rate' : 'Build savings rate' },
-        { ok: totalExpensesAll <= (hideInc ? totalExpensesAll : (k.eligibleIncome || totalExpensesAll) * 0.72), label: 'Expenses in control' },
-        { ok: !(fc && fc.shortfallRisk), label: (fc && fc.shortfallRisk) ? 'Watch upcoming buffer dip' : 'Healthy cash flow' }
+        {ok:!hideInc&&Number.isFinite(savRate)?savRate>=25:null,label:hideInc||!Number.isFinite(savRate)?'Savings rate unavailable':savRate>=25?'Good savings rate':'Build savings rate'},
+        {ok:!hideInc&&k.eligibleIncome>0?totalExpensesAll<=k.eligibleIncome*.72:null,label:hideInc||!(k.eligibleIncome>0)?'Expense ratio unavailable':totalExpensesAll<=k.eligibleIncome*.72?'Expenses in control':'Review expense ratio'},
+        {ok:!state.bootstrap?.isPartialHistory&&typeof fc?.shortfallRisk==='boolean'?!fc.shortfallRisk:null,label:state.bootstrap?.isPartialHistory||typeof fc?.shortfallRisk!=='boolean'?'Forecast not verified':fc.shortfallRisk?'Watch upcoming buffer dip':'No forecast shortfall flagged'},
+        {ok:null,label:state.masked?'Emergency buffer · Private':Number.isFinite(w.emergencyReserveMonthsCommitted)?'Emergency buffer · '+w.emergencyReserveMonthsCommitted+' months':'Emergency buffer unavailable'}
       ];
       const endAngleRad = (scoreNum / 100) * Math.PI * 2;
       const bx = 52 + radius * Math.cos(endAngleRad);
@@ -10379,7 +10446,7 @@
               <div class="health-checks-list">
                 ${hChecks.map(c => `
                   <div class="health-check-row">
-                    <span class="health-chk-dot ${c.ok ? '' : 'warn'}">${c.ok ? '✓' : '!'}</span>
+                    <span class="health-chk-dot ${c.ok===false?'warn':''}">${c.ok===null?'·':c.ok?'✓':'!'}</span>
                     <span>${esc(c.label)}</span>
                   </div>
                 `).join('')}
@@ -10402,13 +10469,13 @@
           cls: 'mint',
           ico: '<svg viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>',
           title: (w.investRatePct !== null && !hideInc) ? ('SIPs at ' + (state.masked ? '••%' : w.investRatePct + '%') + ' of income') : ('Invested ' + fmtAmt(k.eligibleInvestments) + ' this period'),
-          sub: (w.emergencyReserveMonthsCommitted !== null) ? ('Emergency buffer holds ' + w.emergencyReserveMonthsCommitted + ' months') : 'Consistent wealth building',
+          sub: state.masked?'Emergency buffer · Private':Number.isFinite(w.emergencyReserveMonthsCommitted)?('Emergency buffer holds '+w.emergencyReserveMonthsCommitted+' months'):'Emergency buffer unavailable',
           action: "navigateFromChart('accounts', 'Overview · Key Insights', 'home_key_insights')"
         },
         {
           cls: 'violet',
           ico: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-          title: topCat ? (topCat.category + ' is ' + topCat.sharePct + '% of expenses') : 'Spending evenly distributed',
+          title: topCat ? (topCat.category + ' · ' + (state.masked?'Private':topCat.sharePct+'% of operating consumption (excl. EMIs)')) : 'No positive consumption category available',
           sub: topCat ? (fmtAmt(topCat.netConsumption) + ' · Tap to inspect transactions') : 'Tap to explore Insights',
           action: topCat ? ("filterLedgerByCat('" + escJsAttr(topCat.category) + "', 'Overview · Key Insights', 'home_key_insights')") : "navigateFromChart('analytics', 'Overview · Key Insights', 'home_key_insights')"
         },
@@ -15890,6 +15957,7 @@
         ${group('companion','Companion & life priorities')}
         <div class="kv"><span>Assistant position · returns after 1 min idle</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>
         <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
+        <div class="kv"><label for="finoraIdentitySelect">Assistant identity</label><select id="finoraIdentitySelect" onchange="setFinoraIdentityMode(this.value)"><option value="compass" ${finoraIdentityMode()==='compass'?'selected':''}>Living Compass</option><option value="classic" ${finoraIdentityMode()==='classic'?'selected':''}>Classic companion</option></select></div>
         <div class="kv"><span>Assistant appearance</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
         </details>
         ${group('workspace','Workspace & reporting')}
@@ -17080,26 +17148,53 @@
       return byTab[tab] || byTab.home;
     }
 
+    let finoraDiscoveryScope='month',finoraDiscoveryKind='All',finoraDiscoveryActive=-1;
+    function setDiscoveryScope(value){finoraDiscoveryScope=value==='history'?'history':'month';finoraDiscoveryKind='All';renderCommandPaletteItems(document.getElementById('cmdPaletteInput').value);}
+    function setDiscoveryKind(value){finoraDiscoveryKind=value;renderCommandPaletteItems(document.getElementById('cmdPaletteInput').value);}
+    function finoraDiscoveryViewport(){
+      const backdrop=document.getElementById('cmdPaletteBackdrop'),vv=window.visualViewport;
+      if(!backdrop?.classList.contains('open'))return;
+      if(window.innerWidth<=600&&vv){backdrop.style.height=vv.height+'px';backdrop.style.top=vv.offsetTop+'px';}else{backdrop.style.height='';backdrop.style.top='';}
+    }
     function openCommandPalette() {
-      const backdrop = document.getElementById('cmdPaletteBackdrop');
-      const inp = document.getElementById('cmdPaletteInput');
-      if (!backdrop || !inp) return;
-      discoveryFocus=document.activeElement;
-      backdrop.classList.add('open');
-      syncOverlayBodyClass();
-      inp.value = '';
-      renderCommandPaletteItems('');
-      setTimeout(() => inp.focus(), 30);
+      const backdrop=document.getElementById('cmdPaletteBackdrop'),inp=document.getElementById('cmdPaletteInput');
+      if(!backdrop||!inp||backdrop.classList.contains('open'))return;
+      discoveryFocus=document.activeElement;finoraDiscoveryScope='month';finoraDiscoveryKind='All';
+      document.getElementById('finoraDiscoverScope').value='month';syncFinoraIdentity();
+      backdrop.classList.add('open');inp.setAttribute('aria-expanded','true');syncOverlayBodyClass();
+      inp.value='';renderCommandPaletteItems('');finoraDiscoveryViewport();
+      window.visualViewport?.addEventListener('resize',finoraDiscoveryViewport);
+      window.visualViewport?.addEventListener('scroll',finoraDiscoveryViewport);
+      inp.focus();
     }
-
     function closeCommandPalette() {
-      const backdrop=document.getElementById('cmdPaletteBackdrop');const wasOpen=backdrop&&backdrop.classList.contains('open');
-      if(backdrop)backdrop.classList.remove('open');syncOverlayBodyClass();
-      if(wasOpen&&discoveryFocus&&typeof discoveryFocus.focus==='function')discoveryFocus.focus();discoveryFocus=null;
-      if(wasOpen)flushFinoraHydration();
+      const backdrop=document.getElementById('cmdPaletteBackdrop');if(!backdrop?.classList.contains('open'))return;
+      backdrop.classList.remove('open');backdrop.style.height='';backdrop.style.top='';
+      const inp=document.getElementById('cmdPaletteInput');inp?.setAttribute('aria-expanded','false');inp?.removeAttribute('aria-activedescendant');
+      window.visualViewport?.removeEventListener('resize',finoraDiscoveryViewport);window.visualViewport?.removeEventListener('scroll',finoraDiscoveryViewport);
+      syncOverlayBodyClass();if(discoveryFocus&&typeof discoveryFocus.focus==='function')discoveryFocus.focus();discoveryFocus=null;flushFinoraHydration();
     }
-
-
+    function syncFinoraDiscoveryActive(items,scroll=false){
+      const inp=document.getElementById('cmdPaletteInput');
+      items.forEach((item,i)=>{item.classList.toggle('is-primary',i===finoraDiscoveryActive);item.setAttribute('aria-selected',i===finoraDiscoveryActive?'true':'false');});
+      const active=items[finoraDiscoveryActive];if(active){inp.setAttribute('aria-activedescendant',active.id);if(scroll)active.scrollIntoView({block:'nearest'});}else inp.removeAttribute('aria-activedescendant');
+    }
+    function handleFinoraDiscoveryKey(e){
+      const backdrop=document.getElementById('cmdPaletteBackdrop'),inp=document.getElementById('cmdPaletteInput');
+      if(!backdrop?.classList.contains('open'))return;
+      const items=Array.from(document.querySelectorAll('#cmdPaletteList [data-discovery-id]'));
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        if(e.target!==inp&&!items.includes(e.target))return;e.preventDefault();if(!items.length)return;
+        finoraDiscoveryActive=(finoraDiscoveryActive+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;
+        if(e.target!==inp)inp.focus();syncFinoraDiscoveryActive(items,true);
+      }else if(e.key==='Enter'&&e.target===inp){e.preventDefault();items[finoraDiscoveryActive]?.click();}
+      else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();closeCommandPalette();}
+      else if(e.key==='Tab'){
+        const f=Array.from(backdrop.querySelectorAll('button:not([disabled]),input,select')).filter(el=>el.getClientRects().length);
+        if(!f.length)return;if(e.shiftKey&&document.activeElement===f[0]){e.preventDefault();f[f.length-1].focus();}
+        else if(!e.shiftKey&&document.activeElement===f[f.length-1]){e.preventDefault();f[0].focus();}
+      }
+    }
     // Intelligent Simplicity — scoped, deterministic discovery.
     function discoveryNorm(v){return String(v??'').normalize('NFKC').toLowerCase().trim().replace(/\s+/g,' ');}
     function discoveryDistance(a,b){
@@ -17107,10 +17202,10 @@
       let row=Array.from({length:b.length+1},(_,i)=>i);
       for(let i=1;i<=a.length;i++){const next=[i];for(let j=1;j<=b.length;j++)next[j]=Math.min(next[j-1]+1,row[j]+1,row[j-1]+(a[i-1]===b[j-1]?0:1));row=next;}return row[b.length];
     }
-    function discoveryRows(b,period,mode,account){
+    function discoveryRows(b,period,mode,account,scope='month'){
       return (b?.transactions||[]).filter(t=>t&&!t.isExcluded&&!/^(rejected|archived)/i.test(t.reviewStatus||'')&&
         !(b?.privacy?.hideIncome&&(t.txnType==='income'||['eligible_income','reimbursement','other_inflow'].includes(t.accountingClass)))&&
-        (mode==='budget_month'?(t.budgetMonth||t.period):mode==='income_month'?(t.incomeMonth||t.period):t.period)===period&&(!account||discoveryNorm(t.accountCode)===discoveryNorm(account)));
+        (scope==='history'||(mode==='budget_month'?(t.budgetMonth||t.period):mode==='income_month'?(t.incomeMonth||t.period):t.period)===period)&&(!account||discoveryNorm(t.accountCode)===discoveryNorm(account)));
     }
     function discoveryRank(items,raw,masked,limit=40){
       const q=discoveryNorm(raw).slice(0,120);if(!q)return items.filter(x=>x.suggest).slice(0,limit);
@@ -17120,7 +17215,7 @@
     }
     function resetDiscoveryLedger(){Object.assign(state,{filterDate:'',filterCategory:'',filterMerchant:'',ledgerType:'',ledgerQuery:'',ledgerQuickChip:'all',ledgerSubView:'transactions',ledgerScope:'month',ledgerPage:1});}
     function discoveryIndex(){
-      const b=state.bootstrap||{},rows=discoveryRows(b,state.period,state.viewMode,state.filterAccount),out=[];
+      const b=state.bootstrap||{},rows=discoveryRows(b,state.period,state.viewMode,state.filterAccount,finoraDiscoveryScope),out=[];
       const add=(kind,title,sub,keywords,fn,suggest=false,amount=null,currency='INR')=>out.push({id:'find-'+out.length,kind,title:String(title||''),sub:String(sub||''),keywords,fn,suggest,amount,currency});
       const page=(title,key,sub,kw)=>add('Pages',title,sub,kw,()=>switchTab(key,true),true);
       page('Overview','home','Your financial position','home today readiness');page('Insights','analytics','Spending and money flow','charts patterns');page('Transactions','ledger','Ledger and review','records search');page('Accounts','accounts','Balances and wealth','bank credit card');page('Plan','planning','Upcoming commitments and scenarios','future forecast');page('Data Health','integrity','Reconciliation and exceptions','trust pending duplicates conflicts');page('FINORA Guide','guide','Principles and priorities','security growth living giving');
@@ -17148,24 +17243,35 @@
       return out;
     }
     function openDiscoveryTxn(id){
-      const t=discoveryRows(state.bootstrap,state.period,state.viewMode,state.filterAccount).find(t=>t.transactionId===id);if(!t)return;
+      const t=discoveryRows(state.bootstrap,state.period,state.viewMode,state.filterAccount,finoraDiscoveryScope).find(t=>t.transactionId===id);if(!t)return;
       openSheet('Transaction','<div class="hero-val num">'+esc(fmtAmt(t.signedAmount,t.currency))+'</div><p>'+esc(t.merchant)+'</p><div class="kv"><span>Date</span><span>'+esc(t.date)+'</span></div><div class="kv"><span>Category</span><span>'+esc(t.category)+'</span></div><div class="kv"><span>Account</span><span>'+esc(t.accountLabel)+'</span></div><div class="kv"><span>Review</span><span>'+esc(t.reviewStatus||'Unknown')+'</span></div><p class="c-muted">Ledger record · '+esc(t.transactionId)+'</p>','<button class="pill" onclick="closeSheet();openTxnDetailSheet(\''+escJsAttr(id)+'\')">Inspect / edit</button>');
     }
     let discoveryFirst=null,discoveryFocus=null,discoveryCache=null,discoveryCacheKey='',discoveryBoot=null;
-    function getDiscoveryIndex(){const key=[state.period,state.viewMode,state.filterAccount,state.masked,isAiEnabled()].join('|');if(!discoveryCache||discoveryBoot!==state.bootstrap||discoveryCacheKey!==key){discoveryCache=discoveryIndex();discoveryBoot=state.bootstrap;discoveryCacheKey=key;}return discoveryCache;}
+    function getDiscoveryIndex(){const key=[state.period,state.viewMode,state.filterAccount,state.masked,isAiEnabled(),finoraDiscoveryScope].join('|');if(!discoveryCache||discoveryBoot!==state.bootstrap||discoveryCacheKey!==key){discoveryCache=discoveryIndex();discoveryBoot=state.bootstrap;discoveryCacheKey=key;}return discoveryCache;}
     function renderCommandPaletteItems(rawQuery){
       const list=document.getElementById('cmdPaletteList');if(!list)return;
-      const q=String(rawQuery||'').trim().slice(0,120),hits=discoveryRank(getDiscoveryIndex(),q,state.masked),groups=new Map();
-      discoveryFirst=hits[0]?.id||null;window._cmdPaletteRegistry=Object.create(null);
-      hits.forEach(x=>{window._cmdPaletteRegistry[x.id]=x.fn;if(!groups.has(x.kind))groups.set(x.kind,[]);groups.get(x.kind).push(x);});
-      let output='<div class="c-muted" style="padding:8px 10px;font-size:11px">'+esc([state.period,state.viewMode,state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].filter(Boolean).join(' · '))+(state.bootstrap?.isPartialHistory?' · History loading; results may be incomplete':'')+'</div>';
-      groups.forEach((rows,kind)=>{output+='<div class="cmd-section-lbl">'+esc(kind)+'</div>'+rows.map(x=>'<button type="button" class="cmd-item" onclick="executeCommandPaletteItem(\''+x.id+'\')"><div style="min-width:0"><strong>'+esc(x.title)+'</strong><div class="c-muted" style="font-size:11px">'+esc(x.sub)+'</div></div>'+(x.amount!==null?'<span class="num">'+esc(fmtAmt(x.amount,x.currency))+'</span>':'')+'</button>').join('');});
-      if(!hits.length)output+='<p class="c-muted" style="padding:12px">'+(state.masked&&/^[₹\s+-]*\d/.test(q)?'Amount search is disabled while masked.':'No matches in the selected scope.')+'</p>';
-      if(q&&isAiEnabled())output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask Assistant about this query</button>';
-      list.innerHTML=output;
+      const q=String(rawQuery||'').trim().slice(0,120),index=getDiscoveryIndex();
+      const ranked=discoveryRank(index,q,state.masked,80);
+      const kinds=['All','Merchants','Transactions','Categories','Accounts','Pages','Tools','Commitments'];
+      const hits=(finoraDiscoveryKind==='All'?ranked:discoveryRank(index.filter(x=>x.kind===finoraDiscoveryKind),q,state.masked,40)).slice(0,40);
+      const icons={Pages:'↗',Tools:'◇',Merchants:'◉',Transactions:'↔',Categories:'▤',Accounts:'▣',Commitments:'◷'};
+      const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');
+      if(scopeLabel)scopeLabel.textContent=[finoraDiscoveryScope==='history'?'All loaded history':state.period,state.viewMode==='income_month'?'Income month':state.viewMode==='budget_month'?'Budget month':'Calendar month',state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].filter(Boolean).join(' · ');
+      window._cmdPaletteRegistry=Object.create(null);
+      const row=(x,label)=>{window._cmdPaletteRegistry[x.id]=x.fn;return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+x.id+'" data-discovery-id="'+x.id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+x.id+'\')"><span class="cmd-result-icon" aria-hidden="true">'+icons[x.kind]+'</span><div style="min-width:0;flex:1"><strong>'+esc(label||x.title)+'</strong><div class="c-muted" style="font-size:11px">'+esc(x.sub)+'</div></div>'+(x.amount!==null?'<span class="num">'+esc(fmtAmt(x.amount,x.currency))+'</span>':'')+'<span class="c-muted" aria-hidden="true">↗</span></button>';};
+      let output=state.bootstrap?.isPartialHistory?'<p class="c-muted" style="padding:6px 10px">History is still loading; results may be incomplete. Reopen search after sync.</p>':'';
+      if(!q){
+        const quick=[['Money Flow Journey','Where did my money go?'],['Safe Daily','What can I spend today?'],['Daily Spending Calendar','Explore my spending'],['Financial Weather','What is coming next?']];
+        output+='<div class="cmd-section-lbl">Explore</div><div class="cmd-quick-grid">'+quick.map(([title,label])=>{const x=index.find(y=>y.title===title);return x?row(x,label):'';}).join('')+'</div><div class="cmd-section-lbl">Pages</div>'+index.filter(x=>x.kind==='Pages').map(x=>row(x)).join('')+'<div class="cmd-section-lbl">Tools</div>'+index.filter(x=>x.kind==='Tools'&&!quick.some(y=>y[0]===x.title)).map(x=>row(x)).join('');
+      }else{
+        output+='<div class="quick-chip-bar" role="presentation">'+kinds.map(k=>'<button type="button" class="pill '+(finoraDiscoveryKind===k?'active':'')+'" onclick="setDiscoveryKind(\''+k+'\')">'+k+'</button>').join('')+'</div>';
+        output+='<div class="cmd-section-lbl">'+hits.length+' matching results'+(hits.length===40?' · first 40':'')+'</div>'+hits.map(x=>row(x)).join('');
+        if(!hits.length)output+='<p class="c-muted" style="padding:12px">'+(state.masked&&/^[₹\s+-]*\d/.test(q)?'Amount search is disabled while masked.':'No matches in this scope. Try another term or all loaded history.')+'</p>';
+      }
+      if(q&&isAiEnabled()&&!state.masked&&!state.bootstrap?.privacy?.hideIncome)output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask FINORA Assistant about this query ↗</button>';
+      list.innerHTML=output;const items=Array.from(list.querySelectorAll('[data-discovery-id]'));
+      finoraDiscoveryActive=items.length?0:-1;discoveryFirst=hits[0]?.id||null;syncFinoraDiscoveryActive(items);
     }
-
-
     function finoraWealthDelta(history){
       const rows=(history||[]).filter(x=>x&&!x.isProjected&&[x.liquidAssets,x.trackedInvestments,x.liabilities,x.netWorth].every(Number.isFinite)).slice().sort((a,b)=>String(a.period).localeCompare(String(b.period)));
       if(rows.length<2)return null;const a=rows[rows.length-2],b=rows[rows.length-1];
@@ -22454,6 +22560,7 @@
       }
 
       function syncFloatingState() {
+        syncFinoraIdentity();
         const active = isActive();
         const aiOn = isAiEnabled();
         document.documentElement.setAttribute('data-companion-enabled', config.enabled && !config.serverLockedOff ? 'true' : 'false');
