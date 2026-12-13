@@ -464,3 +464,23 @@ test('strong reference lookup falls back from placeholder source ref to canonica
   w.tables['Source Log'].getRange(2,15).setValue('OTHER-REF');w.ctx.pfisInvalidateSourceCache();
   assert.equal(w.ctx.pfisFindStrongReferenceMatch_(incoming,'EMAIL').status,'NO_MATCH');
 });
+
+test('known category with blank expense purpose remains eligible for enrichment',()=>{
+  const w=workbook(), a=w.ingest('SMS',exactCard,cardSMS);
+  assert.equal(a.transaction.category,'Transportation');
+  assert.equal(a.requiresCategoryClassification,false);
+  assert.equal(a.requiresPurpose,true);
+  assert.equal(a.needsEnrichment,true);
+  assert.equal(a.nextAction,'ASK_PURPOSE');
+  const b=w.update(a.transactionId,{purpose:'Scooter annual service'});
+  assert.equal(b.success,true);
+  assert.equal(b.requiresPurpose,false);
+  assert.equal(b.needsEnrichment,false);
+});
+test('reconciled expense advertises missing purpose without opening a second prompt',()=>{
+  const w=workbook(),a=w.ingest('SMS',exactCard,cardSMS),b=w.ingest('EMAIL',dateCard,cardEmail);
+  assert.equal(b.transactionId,a.transactionId);
+  assert.equal(b.requiresPurpose,true);
+  assert.equal(b.needsEnrichment,true);
+  assert.equal(b.nextAction,'SHOW_RECEIPT');
+});

@@ -6117,7 +6117,7 @@ function pfisBuildTransactionResponse(transaction, requestId, status, changedFie
     sourceCount: verification.sourceCount,
     sourceTypes: verification.sourceTypes,
     needsReview: transaction ? pfisTruthy(transaction.needsReview) : false,
-    needsEnrichment: enrichment.requiresCategoryClassification,
+    needsEnrichment: enrichment.requiresCategoryClassification || !!enrichment.requiresPurpose,
     requiresPurpose: !!enrichment.requiresPurpose,
     purposePromptReason: enrichment.purposePromptReason || '',
     purposeQuestion: enrichment.requiresPurpose
