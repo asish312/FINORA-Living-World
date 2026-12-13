@@ -4179,7 +4179,7 @@
     .myth-verdict-box.is-grow { border-left-color: #9B83FF; }
 
     /* ================================================================
-       FINORA LIVING COMPANION — Panda Rig, Loading Story,
+       FINORA LIVING COMPANION — FINORA Assistant Rig, Loading Story,
        Surprise Me, Idle Companion & Consent-Based Personalisation
        ================================================================ */
     :root { --panda-speed: 1; }
@@ -4440,7 +4440,7 @@
     #finoraCompanionWrap.has-custom-pos { right:auto; bottom:auto; }
     #finoraCompanionWrap.is-dragging #btnCopilot { cursor:grabbing; transform:none; }
 
-    /* Final Panda Living Guardian: dimensional glass shell and nine depth-layered motes.
+    /* Final FINORA Assistant Living Guardian: dimensional glass shell and nine depth-layered motes.
        All movement is local CSS; no new rendering loop, polling or financial data access. */
     #btnCopilot { --presence-light:#8cebd7;--presence-halo:rgba(80,220,197,.25); }
     #btnCopilot[data-presence="review"] { --presence-light:#fbd38d;--presence-halo:rgba(251,191,36,.42); }
@@ -4680,6 +4680,120 @@
       .story-header-chips{flex-wrap:wrap}
     }
 
+    /* Intelligent Workspace / Phase 1A: shell only, no financial logic. */
+    .workspace-nav-label,.workspace-account-shortcuts{display:none}
+    @media(min-width:1024px){
+      .workspace-nav-label{display:block;padding:10px 11px 3px;color:var(--muted);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+      .workspace-account-shortcuts{display:block;margin:12px 0 0;padding:9px 5px 0;border-top:1px solid var(--border)}
+      .workspace-account-shortcuts summary{cursor:pointer;padding:7px 6px;color:var(--muted);font-size:11px;font-weight:600}
+      .workspace-account-list{display:flex;flex-direction:column;gap:3px;padding:2px 0 4px 12px}
+      .workspace-account-group{font-size:10px;color:var(--muted);margin-top:7px;padding:3px 5px}
+      .workspace-account-btn{font:inherit;font-size:12px;text-align:left;color:var(--text);border:1px solid transparent;background:transparent;border-radius:7px;padding:7px 5px;cursor:pointer;overflow-wrap:anywhere}
+      .workspace-account-btn:hover{background:var(--surface-elev);border-color:var(--border)}
+      .workspace-account-btn:focus-visible,.workspace-account-shortcuts summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      .app-frame.sidebar-collapsed .workspace-nav-label,.app-frame.sidebar-collapsed .workspace-account-shortcuts{display:none}
+      .workspace-toolbar-title{display:block;color:var(--text);font-family:var(--font-display);font-weight:650;font-size:15px;min-width:0}
+      .topbar-row{justify-content:space-between;gap:12px}
+      #btnSettingsMobile{display:inline-flex}
+      .sidebar-foot .workspace-settings-link{display:none}
+      #btnGuideTop{display:none}
+      #btnAlertsPill #freshnessLabel{display:none}
+      #btnAlertsPill{white-space:nowrap;flex-wrap:nowrap}
+      /* Keep scope in its own row; avoid toolbar/filter competition at wide widths. */
+      .topbar{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+      .topbar .filter-strip{margin-top:0}
+    }
+    @media(max-width:1023px){.workspace-toolbar-title{display:none}}
+    /* Active workspace context: native disclosure, no second routing system. */
+    .workspace-subnav{display:none}
+    @media(min-width:1024px){
+      .side-nav-btn.active + .workspace-subnav{display:block;position:relative;z-index:1;margin:0 0 3px 19px;border-left:1px solid var(--border);padding-left:8px}
+      .workspace-subnav summary{cursor:pointer;color:var(--muted);font-size:10px;font-weight:600;padding:6px 5px}
+      .workspace-subnav button{display:block;width:100%;border:0;border-radius:7px;padding:7px 6px;background:transparent;color:var(--muted);text-align:left;font:inherit;font-size:11.5px;cursor:pointer}
+      .workspace-subnav button:hover{background:var(--surface-elev);color:var(--text)}
+      .workspace-subnav button:focus-visible,.workspace-subnav summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      .app-frame.sidebar-collapsed .side-nav-btn.active + .workspace-subnav{display:none}
+    }
+    [hidden].workspace-account-shortcuts{display:none!important}
+    /* Workspace features: native controls, same theme tokens, no extra dependencies. */
+    .workspace-settings-group{border:1px solid var(--border);border-radius:12px;padding:10px;margin:8px 0;background:var(--surface)}
+    .workspace-settings-group>summary{font-weight:650;cursor:pointer;padding:5px 0;color:var(--text)}
+    .workspace-settings-group>summary:focus-visible,.workspace-action:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .workspace-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
+    .workspace-notice:last-child{border-bottom:0}
+    .workspace-notice .workspace-action{flex-shrink:0}
+    #btnWorkspaceNotice{position:relative}
+    #workspaceNoticeCount{position:absolute;right:0;top:0;font-size:9px;line-height:15px;min-width:15px;padding:0 3px;border-radius:9px;background:var(--amber);color:#151515;font-weight:700}
+    #workspaceNoticeCount[hidden]{display:none}
+    .workspace-table-wrap{overflow:auto;max-width:100%}
+    .workspace-table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:12px}
+    .workspace-table th,.workspace-table td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--border)}
+    .workspace-table th{color:var(--muted);font-weight:600;background:var(--surface-elev)}
+    .workspace-table .workspace-amount{text-align:right;font-variant-numeric:tabular-nums}
+    .workspace-table button{font:inherit;color:var(--text);background:none;border:0;cursor:pointer;text-align:left}
+    .workspace-table button:hover{text-decoration:underline}
+    .workspace-table button:focus-visible{outline:2px solid var(--accent)}
+    .workspace-list-choice,.workspace-table-desktop{display:none}
+    @media(min-width:1024px){.workspace-table-desktop{display:block}.workspace-table-desktop + .workspace-mobile-list{display:none}}
+    .workspace-table td:nth-child(2){white-space:normal;min-width:100px}
+    .workspace-table td:nth-child(3){white-space:normal}
+    .workspace-account-section summary{cursor:pointer;font-weight:600;padding:4px 0}
+    .workspace-extra-grid .card[data-workspace-tone="attention"]{border-color:var(--amber)}
+    @media(min-width:1024px){.workspace-list-choice{display:inline-flex}}
+    @media(max-width:767px){.topbar:not(.finora-more-open) #btnWorkspaceFeedback{display:none}}
+    .story-layout[hidden]{display:none!important}
+    .workspace-extra-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:9px}
+    .workspace-extra-grid .card{min-width:0}
+    .workspace-extra-grid h3{margin:0 0 7px;font-size:13px}
+    .workspace-config-row{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:7px 0;border-bottom:1px solid var(--border)}
+    .workspace-config-row:last-child{border-bottom:0}
+    /* FINORA focused workspace: calm application chrome, living analytics. */
+    .workspace-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+    .workspace-heading h2{margin:0;font-size:clamp(18px,2vw,24px);font-weight:650;letter-spacing:-.025em}
+    .workspace-heading p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+    .workspace-analytics-nav{display:flex;gap:6px;flex-wrap:wrap;padding:9px;border:1px solid var(--border);border-radius:12px;background:var(--surface-solid)}
+    .workspace-analytics-nav button{font:inherit;font-size:12px;padding:9px 11px;min-height:38px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);text-align:left;cursor:pointer}
+    .workspace-analytics-nav button[aria-pressed="true"]{color:var(--accent);border-color:var(--accent-border);background:var(--accent-soft)}
+    .workspace-analytics-nav button:focus-visible{outline:2px solid var(--accent)}
+    .workspace-analytics-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+    .workspace-analytics-content{min-width:0;display:flex;flex-direction:column;gap:12px}
+    .workspace-analytics-grid>[hidden]{display:none!important}
+    .workspace-analytics-grid{grid-template-columns:minmax(0,1fr)}
+    .workspace-analytics-grid>.span-2{grid-column:1/-1}
+    .workspace-pivot-table th:first-child,.workspace-pivot-table td:first-child{position:sticky;left:0;background:var(--surface-solid);z-index:1;white-space:normal;min-width:125px}
+    .workspace-pivot-table th,.workspace-pivot-table td{font-variant-numeric:tabular-nums}
+    .workspace-analytics-description{color:var(--muted);font-size:12px;margin:0}
+    .workspace-overview-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .workspace-overview-story{border:1px solid var(--border);border-radius:12px;padding:12px;background:var(--surface-solid)}
+    .workspace-overview-story>summary{cursor:pointer;font-size:14px;font-weight:650;padding:5px 0}
+    .workspace-overview-story>div{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+    .workspace-account-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+    .workspace-account-overview>div{min-width:0;display:flex;flex-direction:column;gap:12px}
+    .workspace-account-overview .story-box{margin:0!important}
+    .workspace-account-overview .row-item{cursor:pointer}
+    .workspace-account-overview .row-item:focus-visible{outline:2px solid var(--accent)}
+    .sheet.is-account-workspace .sheet-body-scroll{scrollbar-color:var(--border-hi) var(--surface-solid);scrollbar-width:thin}
+    .sheet.is-account-workspace .recon-strip{margin:12px 0;gap:10px}
+    .sheet.is-account-workspace .recon-val{font-size:clamp(15px,1.7vw,21px);overflow-wrap:anywhere}
+    .sheet.is-account-workspace #chartAccDrawerTrend{height:250px!important}
+    .workspace-account-meta{font-size:11px;color:var(--muted);margin:8px 0}
+    .workspace-desktop-add{display:none}
+    @media(min-width:1024px){
+      .workspace-desktop-add{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+      .topbar-actions{flex-wrap:wrap}
+      .workspace-analytics-layout{grid-template-columns:minmax(170px,205px) minmax(0,1fr)}
+      .workspace-analytics-nav{position:sticky;top:130px;display:flex;flex-direction:column;align-items:stretch}
+      .workspace-analytics-nav button{width:100%}
+      .sheet.is-account-workspace{width:min(94vw,1120px);max-width:1120px;max-height:90dvh}
+      .workspace-account-overview{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+      .sheet.is-account-workspace .sheet-body-scroll{padding:20px}
+      .side-nav-btn{min-height:42px;font-size:13px}
+      .workspace-subnav button{min-height:32px;font-size:12px}
+      .workspace-account-shortcuts summary{font-size:12px}
+      .workspace-account-btn{min-height:34px}
+    }
+    @media(max-width:1023px){.workspace-analytics-nav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.workspace-analytics-nav button{flex:none;white-space:nowrap}.sheet.is-account-workspace{max-height:94dvh}.sheet.is-account-workspace #chartAccDrawerTrend{height:205px!important}}
+    @media(prefers-reduced-motion:reduce){.workspace-analytics-nav button{transition:none}}
   </style>
 </head>
 <body>
@@ -4698,34 +4812,76 @@
         </div>
         <nav class="sidebar-nav" id="desktopSidebarNav">
           <span class="sidebar-glide-pill" id="sidebarGlidePill" aria-hidden="true"></span>
+          <span class="workspace-nav-label">Workspace</span>
           <button type="button" class="side-nav-btn active" data-tab="home" title="Overview" onclick="switchTab('home', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg><span class="side-nav-lbl">Overview</span></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('home_flow_journey')">Money Flow Journey</button>
+            <button type="button" onclick="openWorkspaceSection('home_daily_preview')">Daily spending calendar</button>
+            <button type="button" onclick="openWorkspaceSection('home_health_card')">Financial readiness</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="analytics" title="Insights" onclick="switchTab('analytics', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-6"/></svg><span class="side-nav-lbl">Insights</span></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('flow_canvas_v8')">Money River &amp; map</button>
+            <button type="button" onclick="openWorkspaceSection('flow_heatmap')">Spending calendar</button>
+            <button type="button" onclick="openWorkspaceSection('flow_spending_dna')">Spending patterns</button>
+            <button type="button" onclick="openWorkspaceSection('flow_cat_breakdown')">Categories &amp; merchants</button>
+            <button type="button" onclick="openWorkspaceSection('flow_trajectory')">Financial trends</button>
+            <button type="button" onclick="openWorkspaceSection('report')">Executive report</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="ledger" title="Transactions" onclick="switchTab('ledger', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg><span class="side-nav-lbl">Transactions</span></span>
             <span class="side-nav-dot warn" id="sideReviewBadge" aria-hidden="true"></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('ledger:all')">All transactions</button>
+            <button type="button" onclick="openWorkspaceSection('ledger:review')">Needs review</button>
+            <button type="button" onclick="openWorkspaceSection('ledger:transfer')">Transfers &amp; settlements</button>
+            <button type="button" onclick="openWorkspaceSection('ledger_invisible_money')">Recurring spending</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="accounts" title="Accounts" onclick="switchTab('accounts', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg><span class="side-nav-lbl">Accounts</span></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('acc_networth')">Net worth</button>
+            <button type="button" onclick="openWorkspaceSection('acc_banks_v7')">Bank accounts</button>
+            <button type="button" onclick="openWorkspaceSection('acc_cards_v7')">Credit cards</button>
+            <button type="button" onclick="openWorkspaceSection('acc_holdings')">Investments</button>
+            <button type="button" onclick="openWorkspaceSection('acc_recon')">Reconciliation</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="planning" title="Plan" onclick="switchTab('planning', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg><span class="side-nav-lbl">Plan</span></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('plan_weather')">Financial Weather</button>
+            <button type="button" onclick="openWorkspaceSection('plan_gravity')">Commitments</button>
+            <button type="button" onclick="openWorkspaceSection('plan_forecast')">Cash projection</button>
+            <button type="button" onclick="openWorkspaceSection('plan_simulator')">Scenario simulator</button>
+            <button type="button" onclick="openWorkspaceSection('plan_stress')">Stress test</button>
+          </details>
+          <span class="workspace-nav-label">Trust &amp; guidance</span>
           <button type="button" class="side-nav-btn" data-tab="integrity" title="Data Health" onclick="toggleTrustView()">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="side-nav-lbl">Data Health</span></span>
             <span class="side-nav-dot" id="sideTrustBadge" aria-hidden="true"></span>
           </button>
+          <details class="workspace-subnav" open><summary>On this page</summary>
+            <button type="button" onclick="openWorkspaceSection('dq_v1_info')">Background checks &amp; audit</button>
+          </details>
           <button type="button" class="side-nav-btn" data-tab="guide" title="FINORA Guide" onclick="switchTab('guide', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg><span class="side-nav-lbl">FINORA Guide</span></span>
           </button>
         </nav>
+        <details id="workspaceAccountShortcuts" class="workspace-account-shortcuts" hidden>
+          <summary>My accounts</summary>
+          <div id="workspaceAccountList" class="workspace-account-list"></div>
+        </details>
       </div>
       <div class="sidebar-foot">
         <button type="button" class="pill" style="width:100%;text-align:center;" title="Philosophy & Priorities" onclick="openPhilosophyPrioritiesSheet()">✦ <span class="sidebar-foot-lbl">Philosophy &amp; Priorities</span></button>
-        <button type="button" class="pill" style="width:100%;text-align:center;" title="App Settings" onclick="openSettingsSheet()">⚙ <span class="sidebar-foot-lbl">App Settings</span></button>
+        <button type="button" class="pill workspace-settings-link" style="width:100%;text-align:center;" title="App Settings" onclick="openSettingsSheet()">⚙ <span class="sidebar-foot-lbl">App Settings</span></button>
       </div>
     </aside>
 
@@ -4736,7 +4892,9 @@
           <div class="brand-title">FINORA</div>
           <div class="brand-tagline">See Beyond Your Money.</div>
         </div>
+        <div class="workspace-toolbar-title" id="workspaceToolbarTitle" aria-hidden="true">Overview</div>
         <div class="topbar-actions">
+          <button type="button" class="pill active workspace-desktop-add" onclick="document.getElementById('btnFab').click()">＋ Add transaction</button>
           <button class="icon-btn finora-more-toggle" type="button" aria-label="More actions" aria-expanded="false" onclick="toggleFinoraMore(this)">⋯</button>
           <button class="alert-pill-btn clean mobile-guide-btn" id="btnGuideTop" aria-label="Open FINORA Guide" onclick="toggleGuideView()" style="border-color:var(--ai-border);background:var(--ai-soft);color:#C4B5FD;">
             <span>Guide</span>
@@ -4747,6 +4905,8 @@
           <button class="alert-pill-btn clean" id="btnAlertsPill" aria-label="Open Data Integrity Centre">
             <span id="reconBadgeText">Checking data</span><span class="brand-sub" id="freshnessLabel">Initializing…</span><span id="compactDataStatus" aria-hidden="true">Checking</span>
           </button>
+          <button type="button" class="icon-btn" id="btnWorkspaceNotice" aria-label="Notifications" title="Notifications" onclick="openWorkspaceNotifications()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="workspaceNoticeCount" hidden></span></button>
+          <button type="button" class="icon-btn" id="btnWorkspaceFeedback" aria-label="Send feedback" title="Send feedback" onclick="openWorkspaceFeedback()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12H9l-5 4zM8 8h8M8 12h5"/></svg></button>
           <button class="icon-btn" id="btnSearch" aria-label="Search FINORA">
             <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </button>
@@ -4779,9 +4939,9 @@
 
     <div class="finora-ai-floating-wrap" id="finoraCompanionWrap">
       <div class="companion-bubble" id="companionBubble" role="status" aria-live="polite" hidden></div>
-      <div class="companion-popover" id="companionPopover" role="dialog" aria-label="Panda Companion" hidden></div>
+      <div class="companion-popover" id="companionPopover" role="dialog" aria-label="FINORA Assistant" hidden></div>
       <span class="panda-dock-firefly" id="pandaDockFirefly" aria-hidden="true"></span>
-      <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open Panda Companion and Chat" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
+      <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open FINORA Assistant" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
         <span class="companion-orb-nest" id="companionOrbNest" aria-hidden="true"></span>
         <span class="aurora-orb" id="auroraOrbFallback" aria-hidden="true">
           <span class="panda-presence-field" aria-hidden="true"><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span><span class="presence-particle"></span></span>
@@ -4807,7 +4967,7 @@
             <rect class="orb-wave-bar b3" x="18.5" y="12" width="2" height="8" rx="1" fill="#9B83FF"/>
           </svg>
         </span>
-        <span class="finora-ai-label" id="finoraFloatingLabel">Panda</span>
+        <span class="finora-ai-label" id="finoraFloatingLabel">FINORA Assistant</span>
         <span class="kbd-hint ai-only-el">⌘K</span>
       </button>
     </div>
@@ -5066,8 +5226,8 @@
       try { localStorage.setItem('pfis_ai_enabled', state.aiEnabledUser ? 'true' : 'false'); } catch (e) {}
       applyAiVisibility();
       if (!state.aiEnabledUser && state.activeSheetKind === 'ask') closeSheet();
-      showToast('info', state.aiEnabledUser ? 'Panda Enabled' : 'Panda Disabled',
-        state.aiEnabledUser ? 'Panda chat, chart insights & briefs are active.' : 'AI chat hidden — showing verified ledger data & charts directly.',
+      showToast('info', state.aiEnabledUser ? 'FINORA Assistant Enabled' : 'FINORA Assistant Disabled',
+        state.aiEnabledUser ? 'FINORA Assistant chat, chart insights & briefs are active.' : 'AI chat hidden — showing verified ledger data & charts directly.',
         { duration: 3400 });
       renderActiveTab();
     }
@@ -5426,6 +5586,9 @@
     function toggleFinoraMore(btn){const top=btn.closest('.topbar');const open=top.classList.toggle('finora-more-open');btn.setAttribute('aria-expanded',String(open));}
     function bindEvents() {
       document.getElementById('btnSearch').addEventListener('click', () => openCommandPalette());
+      document.querySelectorAll('.workspace-subnav').forEach(section => {
+        section.addEventListener('toggle', () => updateSidebarGlideIndicator());
+      });
       document.getElementById('btnAlertsPill').addEventListener('click', () => toggleTrustView());
       document.getElementById('btnCopilot').addEventListener('click', ev => {
         ev.stopPropagation();
@@ -5591,8 +5754,12 @@
 
     function syncTopAndNavToggles() {
       const tab = state.tab;
+      const workspaceTitle = document.getElementById('workspaceToolbarTitle');
+      if (workspaceTitle) workspaceTitle.textContent = getTabDisplayName(tab);
       document.querySelectorAll('.nav-btn, .side-nav-btn').forEach(b => {
         b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+        if (b.getAttribute('data-tab') === tab) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
       });
       const trustBtn = document.getElementById('btnAlertsPill');
       if (trustBtn) trustBtn.classList.toggle('is-toggled', tab === 'integrity');
@@ -6591,6 +6758,7 @@
       pill.title=detail;
       const healthDetail=document.getElementById('dataHealthSyncDetail');
       if(healthDetail) healthDetail.textContent=fresh.textContent+(fresh.title?' · '+fresh.title:'');
+      syncWorkspaceNotificationBadge();
     }
 
     function syncBootstrapChromeMetadata(data, meta) {
@@ -6836,13 +7004,13 @@
     }
 
     function getPandaPresence(data) {
-      if (!data) return {kind:'quiet',label:'Panda · Waiting for ledger'};
+      if (!data) return {kind:'quiet',label:'FINORA Assistant · Waiting for ledger'};
       const dq=data.dataIntegrity || {}, fc=data.forecast || {};
       const urgent=Number(dq.urgentActionableCount || 0);
       const pending=Number((data.aiQueue || {}).pendingCount || 0);
-      if (fc.shortfallRisk) return {kind:'risk',label:'Panda · Forecast needs attention'};
-      if (urgent>0 || pending>0) return {kind:'review',label:'Panda · Review available'};
-      return {kind:'quiet',label:'Panda · Ready when you need me'};
+      if (fc.shortfallRisk) return {kind:'risk',label:'FINORA Assistant · Forecast needs attention'};
+      if (urgent>0 || pending>0) return {kind:'review',label:'FINORA Assistant · Review available'};
+      return {kind:'quiet',label:'FINORA Assistant · Ready when you need me'};
     }
     function syncPandaPresence(data) {
       const btn=document.getElementById('btnCopilot');
@@ -6864,6 +7032,7 @@
     }
 
     function applyBootstrapData(data, meta) {
+      state.workspaceSyncFailed=false;
       syncPandaPresence(data);
       state.bootstrap = data;
       state.merchantIntelCache = null;
@@ -6991,6 +7160,8 @@
     function renderActiveTab() {
       try {
         updateFilterChip();
+        renderWorkspaceAccountShortcuts();
+        syncWorkspaceNotificationBadge();
         if (!state.bootstrap) return;
         if (state.tab === 'home' || state.tab === 'flow') renderHomeTab();
         else if (state.tab === 'analytics') renderAnalyticsTab();
@@ -7018,6 +7189,308 @@
         console.error('renderActiveTab error:', err);
         renderRecoveryCard(state.tab || 'View', err);
       }
+    }
+
+    // Intelligent Workspace / Phase 1A: isolated account shortcuts.
+    function renderWorkspaceAccountShortcuts() {
+      const shell = document.getElementById('workspaceAccountShortcuts');
+      const list = document.getElementById('workspaceAccountList');
+      if (!shell || !list) return;
+      const b = state.bootstrap;
+      const hide = !b || state.masked || Boolean(b.privacy && b.privacy.hideIncome);
+      if (hide) {
+        shell.hidden = true;
+        list.textContent = '';
+        return;
+      }
+      const groups = getNormalizedAccountGroups();
+      const grouped = new Map();
+      const seen = new Set();
+      (groups.all || []).forEach(account => {
+        const code = String(account.accountCode || '').trim();
+        const label = String(account.label || '').trim();
+        const group = String(account.group || 'Other accounts');
+        if (!code || !label || seen.has(code)) return;
+        seen.add(code);
+        if (!grouped.has(group)) grouped.set(group, []);
+        grouped.get(group).push({code, label});
+      });
+      // Avoid resetting keyboard focus when the same data rerenders.
+      const signature = JSON.stringify(Array.from(grouped.entries()));
+      if (list.dataset.signature !== signature || !list.childElementCount) {
+        list.textContent = '';
+        grouped.forEach((accounts, group) => {
+          const title = document.createElement('div');
+          title.className = 'workspace-account-group';
+          title.textContent = group;
+          list.appendChild(title);
+          accounts.forEach(account => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'workspace-account-btn';
+            button.textContent = account.label;
+            button.addEventListener('click', () => openAccountDetailSheet(account.code));
+            list.appendChild(button);
+          });
+        });
+        list.dataset.signature = signature;
+      }
+      shell.hidden = grouped.size === 0;
+    }
+
+    // Workspace subnavigation only targets existing rendered cards or supported ledger views.
+    function openWorkspaceSection(key) {
+      if (!state.bootstrap) return;
+      if (key === 'report') { openExecutiveReportSheet(); return; }
+      if (key === 'ledger:all' || key === 'ledger:review' || key === 'ledger:transfer') {
+        if (state.tab !== 'ledger') return;
+        resetDiscoveryLedger();
+        state.ledgerQuickChip = key.split(':')[1];
+        if (state.ledgerQuickChip === 'review') state.ledgerScope = 'all';
+        switchTab('ledger', true);
+        return;
+      }
+      // Keys are authored destinations, not untrusted ledger or AI values.
+      if (!/^(home|flow|ledger|acc|plan|dq)_[a-z0-9_]+$/.test(key)) return;
+      if ((key === 'acc_banks_v7' || key === 'acc_cards_v7') && state.tab === 'accounts' && state.accountGroupFilter && state.accountGroupFilter !== 'all') {
+        setAccountGroupFilter('all');
+      }
+      const target = document.querySelector('[data-card-key="' + key + '"]');
+      if (!target) {
+        showToast('info', 'Not available in this view', 'Try a different reporting scope or wait for data synchronization.');
+        return;
+      }
+      state.activeCardFocus = key;
+      const label = CARD_DISPLAY_LABELS[key] || ({
+        home_health_card:'Financial readiness', acc_banks_v7:'Bank accounts',
+        acc_cards_v7:'Credit cards', acc_holdings:'Investments', acc_recon:'Reconciliation',
+        plan_weather:'Financial Weather', plan_gravity:'Commitments',
+        ledger_invisible_money:'Recurring spending', dq_v1_info:'Background checks & audit'
+      })[key] || getTabDisplayName(state.tab);
+      const trail = [{label:getTabDisplayName(state.tab),tab:state.tab,cardKey:''},{label:label,tab:state.tab,cardKey:key}];
+      pushNavHistory({trail:trail,cardKey:key,label:label,drawer:null});
+      scrollToAnalyticsCard(key);
+    }
+
+    // Workspace notification model: read-only, session-level acknowledgements.
+    // No private labels, amounts, account IDs or source messages in notice identifiers.
+    function workspaceNoticeModel(b, freshness, currentScope, today) {
+      const out = [];
+      if (/history incomplete|sync error|sync failed/i.test(freshness || '')) out.push({key:'sync-failed',kind:'Action',title:'Data synchronization needs attention',detail:'Loaded history may be incomplete',action:'refresh'});
+      if (!b) return out;
+      const dq = b.dataIntegrity || {}, f = b.forecast || {};
+      const urgent = Number(dq.urgentActionableCount);
+      const total = Number(dq.actionableLooseEndsCount);
+      if (Number.isFinite(urgent) && urgent > 0) out.push({key:'review:'+urgent,kind:'Action',title:'Financial records need attention',detail:urgent+' urgent checks · all accounts',action:'health'});
+      if (Number.isFinite(total) && Number.isFinite(urgent) && total > urgent) out.push({key:'mapping:'+(total-urgent),kind:'System',title:'Account mapping cleanup',detail:(total-urgent)+' additional records · all accounts',action:'health'});
+      if (currentScope && !b.isPartialHistory && !(b.privacy && b.privacy.hideIncome)) {
+        if (f.shortfallRisk) out.push({key:'forecast-risk',kind:'Action',title:'Forecast buffer risk',detail:'Conditional forecast · inspect assumptions in Plan',action:'plan'});
+        const next = (f.upcomingEvents || []).filter(e=>e.kind==='commitment' && /^\d{4}-\d{2}-\d{2}$/.test(e.date||'') && (!today||e.date>=today)).sort((a,z)=>String(a.date).localeCompare(String(z.date)))[0];
+        if (next) out.push({key:'commitment:'+next.date,kind:'Upcoming',title:'Upcoming configured commitment',detail:next.date+' · forecast schedule, not payment confirmation',action:'plan'});
+      }
+      return out;
+    }
+    function getWorkspaceNotices() {
+      const fresh = document.getElementById('freshnessLabel');
+      const b = state.bootstrap;
+      const scoped = b && b.periodAnalytics && b.periodAnalytics[state.viewMode] && b.periodAnalytics[state.viewMode][state.period];
+      const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+      return workspaceNoticeModel(b, state.workspaceSyncFailed?'Sync error':fresh ? fresh.textContent : '', Boolean(!state.filterAccount && !state.masked && scoped && scoped.isPartialMonth && state.period===today.slice(0,7)),today);
+    }
+    function workspaceReadSet() {
+      if (!state.workspaceReadNotices) state.workspaceReadNotices = new Set();
+      return state.workspaceReadNotices;
+    }
+    function syncWorkspaceNotificationBadge() {
+      const badge = document.getElementById('workspaceNoticeCount');
+      const btn = document.getElementById('btnWorkspaceNotice');
+      if (!badge || !btn) return;
+      const notices = getWorkspaceNotices(), read = workspaceReadSet();
+      const keys = new Set(notices.map(n=>n.key));
+      for (const key of read) if (!keys.has(key)) read.delete(key);
+      const n = notices.filter(x=>!read.has(x.key)).length;
+      badge.hidden = !n; badge.textContent = n > 9 ? '9+' : String(n);
+      btn.setAttribute('aria-label','Notifications'+(n?' · '+n+' unread':''));
+    }
+    function markWorkspaceNoticesRead() {
+      getWorkspaceNotices().forEach(n=>workspaceReadSet().add(n.key));
+      syncWorkspaceNotificationBadge(); openWorkspaceNotifications();
+    }
+    function openWorkspaceNoticeAction(action) {
+      closeSheet();
+      if (action==='health') switchTab('integrity',true);
+      else if (action==='plan') switchTab('planning',true);
+      else if (action==='refresh') document.getElementById('btnRefresh').click();
+    }
+    function setWorkspaceNoticeFilter(filter){state.workspaceNoticeFilter=['All','Action','Upcoming','System'].includes(filter)?filter:'All';openWorkspaceNotifications();}
+    function openWorkspaceNotifications() {
+      const notices = getWorkspaceNotices(), read = workspaceReadSet();
+      const filter=state.workspaceNoticeFilter||'All';
+      const rows = notices.filter(n=>filter==='All'||n.kind===filter).map(n=>'<div class="workspace-notice"><div><small class="c-muted">'+esc(n.kind)+(read.has(n.key)?' · Read':' · New')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">Open →</button></div>').join('');
+      openSheet('Notifications', '<p class="c-muted">Current loaded evidence · '+esc(state.period||'Not loaded')+' · Read state lasts for this session only. Reading does not resolve financial issues.</p><div class="quick-chip-bar">'+['All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">'+(state.bootstrap?'No matching notifications in this scope.':'Financial data has not loaded yet.')+'</p>')+'<button class="pill" onclick="markWorkspaceNoticesRead()">Mark all read</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
+    }
+    function openWorkspaceFeedback() {
+      openSheet('Send feedback','<p>Report a reproducible issue or suggest a feature in the FINORA repository.</p><p class="c-muted">GitHub issues are public. Remove account names, balances, transaction IDs, source messages, workbook URLs and credentials. FINORA does not attach or transmit any ledger information.</p><a class="pill active" target="_blank" rel="noopener noreferrer" href="https://github.com/asish312/FINORA-Living-World/issues/new">Open feedback form ↗</a>');
+    }
+    function openWorkspaceConnections() {
+      const fresh = document.getElementById('freshnessLabel');
+      const b = state.bootstrap;
+      const status = fresh ? fresh.textContent : 'Not loaded';
+      openSheet('Data connections','<p class="c-muted">Existing architecture and observed app snapshot; not a connection health test.</p><div class="kv"><span>Google Sheets ledger</span><strong>'+esc(b?status:'Not loaded')+'</strong></div><div class="kv"><span>SMS / Email via iOS Shortcuts</span><span>Configured workflow · verify in Data Health</span></div><div class="kv"><span>Gemini interpretation</span><span>'+esc(isAiEnabled()?'Enabled locally · connectivity not tested':'Disabled')+'</span></div><div class="kv"><span>Bank statements / receipts</span><span>Local CSV preview · receipt adapter not connected</span></div><div class="kv"><span>Account Aggregator</span><span>Research only · not connected</span></div><button class="pill" onclick="closeSheet();switchTab(\'integrity\',true)">Data Health</button> <button class="pill" onclick="closeSheet();document.getElementById(\'btnRefresh\').click()">Refresh</button> <button class="pill" onclick="openWorkspaceStatementPreview()">Preview CSV</button>');
+    }
+
+    // Presentation-only preferences: store only fixed boolean keys, never financial data.
+    function workspaceWidgetPrefs() {
+      const defaults={story:true,ai:true,radar:true,attention:true,capacity:true};
+      try { const raw=JSON.parse(localStorage.getItem('finora_workspace_widgets_v1')||'{}'); Object.keys(defaults).forEach(k=>{if(typeof raw[k]==='boolean')defaults[k]=raw[k];}); } catch(e){}
+      return Object.assign(defaults,state.workspaceWidgetPrefs||{});
+    }
+    function setWorkspaceWidget(key,value) {
+      const prefs=workspaceWidgetPrefs();
+      if (!Object.prototype.hasOwnProperty.call(prefs,key)) return;
+      prefs[key]=Boolean(value); state.workspaceWidgetPrefs=prefs;
+      try {localStorage.setItem('finora_workspace_widgets_v1',JSON.stringify(prefs));}catch(e){}
+      if(state.tab==='home')renderActiveTab();
+      openWorkspaceCustomize();
+    }
+    function openWorkspaceCustomize() {
+      const prefs=workspaceWidgetPrefs(), labels={story:'Expanded story chapters',ai:'Optional AI brief',radar:'Financial health radar',attention:'Needs attention',capacity:'Available spending estimate'};
+      openSheet('Customize Overview','<p class="c-muted">Browser-local preferences. Money Flow and Daily Spending Calendar remain available.</p>'+Object.keys(labels).map(k=>'<label class="workspace-config-row"><span>'+labels[k]+'</span><input type="checkbox" '+(prefs[k]?'checked':'')+' onchange="setWorkspaceWidget(\''+k+'\',this.checked)"></label>').join('')+'<button class="pill" onclick="resetWorkspaceWidgets()">Reset defaults</button>');
+    }
+    function resetWorkspaceWidgets() {
+      state.workspaceWidgetPrefs={story:true,ai:true,radar:true,attention:true,capacity:true};
+      try{localStorage.removeItem('finora_workspace_widgets_v1');}catch(e){}
+      if(state.tab==='home')renderActiveTab();openWorkspaceCustomize();
+    }
+    function renderWorkspaceOverviewExtras(a) {
+      const prefs=workspaceWidgetPrefs(), b=state.bootstrap||{}, sb=a.salaryBurn||{};
+      const eligible=!state.filterAccount&&a.isPartialMonth&&!b.isPartialHistory&&!b.privacy?.hideIncome;
+      const notices=getWorkspaceNotices().filter(n=>n.kind==='Action');
+      const cards=[];
+      if(prefs.capacity) cards.push('<div class="card"><h3>Available to live</h3><div class="hero-val num">'+esc(eligible?fmtAmt(sb.remainingSafePool):'Unavailable')+'</div><p class="c-muted">Estimated remaining safe pool · not a spending guarantee.</p><button class="pill" onclick="openWhyNumberSheet(\'safeToSpend\')">Calculation</button></div>');
+      if(prefs.attention) cards.push('<div class="card" data-workspace-tone="'+(notices.length?'attention':'quiet')+'"><h3>Needs attention</h3><div>'+esc(notices.length?notices[0].title:'No current urgent notifications')+'</div><p class="c-muted">Loaded evidence · '+notices.length+' notification groups</p><button class="pill" onclick="openWorkspaceNotifications()">Open notifications</button></div>');
+      return cards.length?'<div class="workspace-extra-grid">'+cards.join('')+'</div>':'';
+    }
+
+    // Workspace transaction presentation and safe, non-sensitive browser-local saved filters.
+    function workspaceSavedViews() {
+      let rows=state.workspaceSavedViews;
+      if(!rows){try{rows=JSON.parse(localStorage.getItem('finora_workspace_views_v1')||'[]');}catch(e){rows=[];}}
+      const chips=['all','expense','income','investment','transfer','review','unmapped','archived'];
+      const scopes=['month','all','latest10'];
+      return (Array.isArray(rows)?rows:[]).filter(x=>x&&chips.includes(x.chip)&&scopes.includes(x.scope)).slice(0,5).map(x=>({chip:x.chip,scope:x.scope}));
+    }
+    function writeWorkspaceSavedViews(rows) {
+      state.workspaceSavedViews=rows;
+      try{localStorage.setItem('finora_workspace_views_v1',JSON.stringify(rows));}catch(e){}
+    }
+    function openWorkspaceViews() {
+      const rows=workspaceSavedViews();
+      const labels={all:'All transactions',expense:'Expenses',income:'Income',investment:'Investments',transfer:'Transfers & bills',review:'Needs review',unmapped:'Unmapped',archived:'Archived'};
+      const scope={month:'Selected period',all:'All loaded records',latest10:'Latest 10'};
+      const list=rows.map((v,i)=>'<div class="workspace-config-row"><span>'+labels[v.chip]+' · '+scope[v.scope]+'</span><button class="pill" onclick="applyWorkspaceSavedView('+i+')">Open</button><button class="pill" onclick="removeWorkspaceSavedView('+i+')">Remove</button></div>').join('');
+      openSheet('Saved views','<p class="c-muted">Save only the current transaction type shortcut and history scope. Account, date, merchant, category, search terms and amounts are not stored. Views use the current global account and reporting period.</p>'+(list||'<p>No saved views yet.</p>')+'<button class="pill active" onclick="saveWorkspaceView()">Save current view</button>');
+    }
+    function saveWorkspaceView() {
+      const rows=workspaceSavedViews(), chip=state.ledgerQuickChip||'all', scope=state.ledgerScope||'month';
+      if(!['all','expense','income','investment','transfer','review','unmapped','archived'].includes(chip)){showToast('warn','Choose a supported view','Save All, Expenses, Income, Investments, Transfers, Review, Unmapped or Archived.');return;}
+      if(!['month','all','latest10'].includes(scope))return;
+      writeWorkspaceSavedViews([{chip,scope},...rows.filter(x=>x.chip!==chip||x.scope!==scope)].slice(0,5));openWorkspaceViews();
+    }
+    function removeWorkspaceSavedView(i) {writeWorkspaceSavedViews(workspaceSavedViews().filter((x,j)=>j!==i));openWorkspaceViews();}
+    function applyWorkspaceSavedView(i) {
+      const view=workspaceSavedViews()[i];if(!view)return;
+      closeSheet();resetDiscoveryLedger();state.ledgerQuickChip=view.chip;state.ledgerScope=view.scope;switchTab('ledger',true);
+    }
+    function setWorkspaceLedgerMode(mode) {state.workspaceLedgerMode=mode==='list'?'list':'table';updateLedgerListDom();}
+    function setWorkspaceLedgerSort(sort) {state.workspaceLedgerSort=['newest','merchant','amount'].includes(sort)?sort:'newest';state.ledgerPage=1;updateLedgerListDom();}
+    function workspaceEffectiveSort(rows,sort,masked){return sort==='merchant'?'merchant':sort==='amount'&&!masked&&new Set(rows.map(t=>t.currency||'INR')).size<=1?'amount':'newest';}
+    function workspaceSortLedger(rows,sort,masked) {
+      sort=workspaceEffectiveSort(rows,sort,masked);
+      if(sort==='merchant')return rows.slice().sort((a,b)=>String(a.merchant||'').localeCompare(String(b.merchant||'')));
+      if(sort==='amount'&&!masked)return rows.slice().sort((a,b)=>Math.abs(Number(b.signedAmount)||0)-Math.abs(Number(a.signedAmount)||0));
+      return rows;
+    }
+    function renderWorkspaceLedgerTable(rows) {
+      if(!rows.length)return '';
+      const html=rows.map(t=>{
+        const cls=t.txnType==='income'||t.txnType==='refund'?'c-income':t.txnType==='investment'?'c-invest':t.txnType==='transfer'||t.txnType==='card_payment'?'c-transfer':'c-expense';
+        const id=escJsAttr(t.transactionId);
+        const status=isDuplicateOrRejectedTxn(t)?'Archived':isPendingReviewTxn(t)?'Needs review':t.isUnmappedAccount?'Unmapped':(t.reviewStatus||'Recorded');
+        return '<tr><td>'+esc(t.date||'')+'</td><td><button type="button" onclick="openTxnDetailSheet(\''+id+'\')">'+esc(t.merchant||'Unknown')+'</button></td><td>'+esc(t.category||'')+'</td><td>'+esc(t.accountLabel||'')+'</td><td>'+esc(status)+'</td><td class="workspace-amount"><button type="button" class="'+cls+'" onclick="openTxnWhySheet(\''+id+'\',event)">'+esc(fmtAmt(t.signedAmount,t.currency))+'</button></td></tr>';
+      }).join('');
+      return '<div class="workspace-table-desktop workspace-table-wrap"><table class="workspace-table" aria-label="Transactions in current scope"><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th>Account</th><th>Status</th><th class="workspace-amount">Amount</th></tr></thead><tbody>'+html+'</tbody></table></div>';
+    }
+
+    function openWorkspaceWatchlist() {
+      const b=state.bootstrap||{},a=getActiveAnalytics();
+      const cats=(b.metadata?.categories||[]).filter(c=>typeof c==='string');
+      const chosen=(state.workspaceWatchlist||[]).filter(c=>cats.includes(c));
+      const rows=discoveryRows(b,state.period,state.viewMode,state.filterAccount);
+      const html=chosen.map(c=>{
+        const matches=rows.filter(t=>String(t.category||'')===c&&isClientOperatingConsumption(t)&&Number(t.signedAmount)<0);
+        const totals=new Map();matches.forEach(t=>{const cur=t.currency||'INR';totals.set(cur,(totals.get(cur)||0)+Math.abs(Number(t.signedAmount)||0));});
+        const totalLabel=Array.from(totals.entries()).map(([cur,total])=>{try{return fmtAmt(total,cur);}catch(e){return 'Unavailable';}}).join(' · ')||'No recorded charges';
+        return '<div class="workspace-config-row"><span>'+esc(c)+'<small class="c-muted" style="display:block">'+matches.length+' recorded charges</small></span><strong>'+esc(totalLabel)+'</strong><button class="pill" onclick="removeWorkspaceWatch(\''+escJsAttr(c)+'\')">Remove</button></div>';
+      }).join('');
+      openSheet('Category watchlist','<p class="c-muted">Selected period and account · gross recorded consumption, before refunds. Session-only watchlist; no budget limits or automated notifications.'+(b.isPartialHistory?' History incomplete.':'')+'</p>'+(a?html:'<p>Scope unavailable.</p>')+'<label class="field-label" for="workspaceWatchCategory">Choose category</label><select id="workspaceWatchCategory">'+cats.filter(c=>!chosen.includes(c)).map(c=>'<option value="'+escAttr(c)+'">'+esc(c)+'</option>').join('')+'</select><button class="pill" onclick="addWorkspaceWatch()">Watch category</button>');
+    }
+    function addWorkspaceWatch(){const el=document.getElementById('workspaceWatchCategory');if(!el||!el.value)return;state.workspaceWatchlist=[...new Set([...(state.workspaceWatchlist||[]),el.value])].slice(0,8);openWorkspaceWatchlist();}
+    function removeWorkspaceWatch(c){state.workspaceWatchlist=(state.workspaceWatchlist||[]).filter(x=>x!==c);openWorkspaceWatchlist();}
+    function reuseWorkspaceEntrySetup(){
+      const t=state.workspaceLastEntrySetup;if(!t||state.masked||state.bootstrap?.privacy?.hideIncome)return;
+      [['cType',t.txnType],['cCategory',t.category],['cAccount',t.accountCode]].forEach(([id,value])=>{const el=document.getElementById(id);if(el&&Array.from(el.options||[]).some(o=>o.value===value))el.value=value;});
+    }
+
+    function workspaceParseCsv(text) {
+      if(typeof text!=='string'||text.length>2000000)throw Error('File exceeds the preview limit.');
+      const rows=[];let row=[],field='',quoted=false,closed=false;
+      const finishField=()=>{row.push(field);field='';closed=false;};
+      const finishRow=()=>{finishField();if(row.some(v=>v.trim()!==''))rows.push(row);row=[];if(rows.length>10001)throw Error('Preview supports up to 10,000 rows.');};
+      for(let i=0;i<text.length;i++){
+        const c=text[i];
+        if(quoted){if(c==='"'){if(text[i+1]==='"'){field+='"';i++;}else{quoted=false;closed=true;}}else field+=c;continue;}
+        if(c===','){finishField();continue;}
+        if(c==='\r'||c==='\n'){if(c==='\r'&&text[i+1]==='\n')i++;finishRow();continue;}
+        if(closed)throw Error('Unexpected characters after a quoted field.');
+        if(c==='"'){if(field)throw Error('Unexpected quote.');quoted=true;}else field+=c;
+      }
+      if(quoted)throw Error('Unclosed quoted field.');
+      if(row.length||field||closed)finishRow();
+      return rows;
+    }
+    function workspaceStatementPreview(text) {
+      const rows=workspaceParseCsv(text.replace(/^\uFEFF/,''));
+      if(!rows.length)throw Error('Empty CSV.');
+      const header=rows.shift().map(x=>x.trim().toLowerCase());
+      const keys=['date','description','amount','currency'];
+      if(header.length!==keys.length||!keys.every(k=>header.includes(k)))throw Error('Use exactly date, description, amount, currency columns.');
+      const idx=Object.fromEntries(keys.map(k=>[k,header.indexOf(k)]));
+      let valid=0,invalid=0,duplicates=0;const seen=new Set(),currencies=new Set();
+      rows.forEach(row=>{
+        const date=(row[idx.date]||'').trim(),description=(row[idx.description]||'').trim(),amount=(row[idx.amount]||'').trim(),currency=(row[idx.currency]||'').trim().toUpperCase();
+        const timestamp=Date.parse(date+'T00:00:00Z');
+        const dateOk=/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(timestamp)&&new Date(timestamp).toISOString().slice(0,10)===date;
+        if(row.length!==header.length||!dateOk||!description||!/^[-+]?\d+(?:\.\d{1,2})?$/.test(amount)||!Number.isFinite(Number(amount))||Number(amount)===0||!/^[A-Z]{3}$/.test(currency)){invalid++;return;}
+        valid++;currencies.add(currency);
+        const fingerprint=JSON.stringify([date,description.toLowerCase(),Number(amount),currency]);
+        if(seen.has(fingerprint))duplicates++;else seen.add(fingerprint);
+      });
+      return {total:rows.length,valid,invalid,duplicates,currencies:Array.from(currencies).sort()};
+    }
+    function openWorkspaceStatementPreview() {
+      openSheet('Local statement preview','<p>Inspect a normalized CSV before any future ingestion. Nothing is uploaded, saved, sent to AI or written to the ledger. This is not bank-format detection, reconciliation or import.</p><p class="c-muted">Exact columns: date, description, amount, currency. ISO date YYYY-MM-DD, signed decimal amount (no separators), three-letter currency. Up to 2 MB / 10,000 records.</p><input type="file" id="workspaceStatementFile" accept=".csv,text/csv" aria-label="Choose normalized CSV"><button class="pill" type="button" onclick="previewWorkspaceStatement()">Validate locally</button><div id="workspaceStatementResult" role="status" aria-live="polite"></div>');
+    }
+    async function previewWorkspaceStatement() {
+      const input=document.getElementById('workspaceStatementFile'),result=document.getElementById('workspaceStatementResult');
+      const file=input&&input.files&&input.files[0];if(!file||!result)return;
+      if(file.size>2000000){result.textContent='File exceeds 2 MB.';return;}
+      try{
+        const summary=workspaceStatementPreview(await file.text());
+        if(document.getElementById('workspaceStatementResult')!==result)return;
+        result.textContent=summary.total+' records · '+summary.valid+' structurally valid · '+summary.invalid+' invalid · '+summary.duplicates+' repeated rows within this file. Currency codes: '+(summary.currencies.join(', ')||'None')+'. No comparison with ledger performed; no transactions imported.';
+      }catch(e){result.textContent='Preview rejected: '+e.message;}
+      finally{input.value='';}
     }
 
     function getAccountLabelForCode(code) {
@@ -7515,7 +7988,7 @@
             <div class="story-feed-top">
               <div style="display:flex;align-items:center;gap:6px;">
                 <span class="chapter-chip why">Financial Brief</span>
-                <span class="badge inv" id="aiBriefStatusBadge">Panda ${ai.source === 'cache' ? '(Cached)' : '(Live)'}</span>
+                <span class="badge inv" id="aiBriefStatusBadge">FINORA Assistant ${ai.source === 'cache' ? '(Cached)' : '(Live)'}</span>
               </div>
               <button class="expand-btn" onclick="event.stopPropagation(); requestAiBriefIfNeeded(true)">↻ Refresh</button>
             </div>
@@ -7934,7 +8407,7 @@
             ${isBriefLoading ? `
               <div class="ai-brief-skel-banner" role="status" aria-live="polite">
                 <span class="live-pulse-dot" style="background:var(--aurora-violet);"></span>
-                <span id="aiBriefLoadingStage">Refreshing your Panda Brief asynchronously — charts &amp; page stay interactive...</span>
+                <span id="aiBriefLoadingStage">Refreshing your FINORA Assistant Brief asynchronously — charts &amp; page stay interactive...</span>
               </div>
             ` : ''}
             <div class="ai-brief-headline" id="homeAiHeadlineText" style="cursor:pointer;" onclick="toggleCardCollapse('home_ai_brief', false)">${headlineInitial}</div>
@@ -8060,7 +8533,7 @@
       }
       const badgeEl = document.getElementById('aiBriefStatusBadge');
       if (badgeEl) {
-        badgeEl.textContent = useAiBrief ? (aiBrief.source === 'cache' ? 'Panda (Cached)' : 'Panda (Live)') : 'Verified Ledger';
+        badgeEl.textContent = useAiBrief ? (aiBrief.source === 'cache' ? 'FINORA Assistant (Cached)' : 'FINORA Assistant (Live)') : 'Verified Ledger';
       }
       if (isFreshArrival && useAiBrief && state.charts && state.charts.salaryBurn && a.salaryBurn) {
         try {
@@ -8115,7 +8588,7 @@
             if (state.bootstrap) state.bootstrap.philosophyState = res.data.philosophyState;
           }
           state.aiBriefCache = {};
-          showToast('ok', successTitle || 'Saved to PFIS_Context', successDetail || 'Synced with Panda.', { duration: 3400 });
+          showToast('ok', successTitle || 'Saved to PFIS_Context', successDetail || 'Synced with FINORA Assistant.', { duration: 3400 });
           if (typeof onDone === 'function') onDone();
           renderActiveTab();
         })
@@ -8405,7 +8878,7 @@
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <div>
                     <div style="font-family:var(--font-display);font-size:13px;font-weight:700;">Your 2–3 Priorities This Quarter</div>
-                    <div class="c-muted" style="font-size:10.5px;">Plan, alerts &amp; Panda align around these exact goals</div>
+                    <div class="c-muted" style="font-size:10.5px;">Plan, alerts &amp; FINORA Assistant align around these exact goals</div>
                   </div>
                   <button type="button" class="pill ${state.philEditMode ? 'active' : ''}" style="padding:3px 10px;font-size:10.5px;" onclick="togglePhilEditMode(${!state.philEditMode})">
                     ${state.philEditMode ? 'View Cards' : '✎ Edit Priorities'}
@@ -8473,7 +8946,7 @@
           savePhilosophyPatch(
             [{ key: 'Active Quarterly Priorities', value: JSON.stringify(nextPris) }],
             'Quarterly Focus Saved',
-            'Plan and Panda now anchor to your ' + nextPris.length + ' active priorities.',
+            'Plan and FINORA Assistant now anchor to your ' + nextPris.length + ' active priorities.',
             () => openPhilosophyPrioritiesSheet()
           );
         });
@@ -9537,7 +10010,8 @@
 
     function buildMiniKpiSparkSvg(values, color, gradId) {
       const nums = (values || []).map(v => Number(v)).filter(v => !isNaN(v));
-      const pts = nums.length >= 2 ? nums : [1, 1.05, 1.02, 1.12, 1.18];
+      if(state.masked||nums.length<2)return '';
+      const pts = nums;
       const minV = Math.min.apply(null, pts);
       const maxV = Math.max.apply(null, pts);
       const span = Math.max(1e-6, maxV - minV);
@@ -9611,6 +10085,7 @@
         : null;
 
       function fmtCompactDelta(cur, prev, higherIsGood, isPctPoint) {
+        if(state.masked)return '<span class="c-muted" style="font-size:10px;">Private</span>';
         if (cur === null || cur === undefined || prev === null || prev === undefined) return '<span class="c-muted" style="font-size:10px;">Current period</span>';
         if (!isPctPoint && prev <= 0) return '<span class="c-muted" style="font-size:10px;">Verified ledger</span>';
         const diff = isPctPoint ? round2Val(cur - prev) : round2Val(((cur - prev) / prev) * 100);
@@ -10618,7 +11093,7 @@
             <div class="recovery-calm-card">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span class="chapter-chip why">Recover, Don't Regret · Calm Adjustment</span>
-                <button type="button" class="expand-btn ai-only-el" onclick="askPfisQuick('Help me review a calm recovery plan aligned with my active quarterly priorities.')">Discuss with Panda →</button>
+                <button type="button" class="expand-btn ai-only-el" onclick="askPfisQuick('Help me review a calm recovery plan aligned with my active quarterly priorities.')">Discuss with FINORA Assistant →</button>
               </div>
               <strong style="font-size:12.5px;">${esc(recPlan.title)}</strong>
               <div class="c-muted" style="font-size:11px;line-height:1.42;">${esc(maskText(recPlan.reason))}</div>
@@ -10721,8 +11196,8 @@
             </div>
             <div class="story-header-main-row">
               <div class="story-header-left">
-                <div class="story-header-title"><span>${esc(periodLong)}</span></div>
-                <div class="story-header-comp">${esc(cm.label || 'Current Period')}</div>
+                <div class="story-header-title"><span>Your money at a glance</span></div>
+                <div class="story-header-comp">${esc(periodLong)} · ${esc(cm.label || 'Current Period')}</div>
                 ${showArrival ? `<div class="finora-arrival-layer" id="finoraArrivalLayer" role="status" aria-label="${escAttr(welcomeGreeting)}"><span class="finora-welcome-line finora-welcome-text" id="finoraWelcomeText" aria-hidden="true">${esc(welcomeGreeting)}</span></div>` : ''}
               </div>
               <div class="story-header-chips">
@@ -10745,7 +11220,7 @@
               <div class="prov-legend-item"><span class="prov-badge calc">Calculated Metric</span><span>Deterministic total, savings rate, or cash balance</span></div>
               <div class="prov-legend-item"><span class="prov-badge forecast">Forecast Estimate</span><span>Forward projection from committed bills &amp; averages</span></div>
               <div class="prov-legend-item"><span class="prov-badge assump">User Priority / Assumption</span><span>Your configured savings buffer or stated financial goal</span></div>
-              <div class="prov-legend-item ai-only-el"><span class="prov-badge ai">AI Interpretation</span><span>Contextual Panda narrative grounded in verified numbers</span></div>
+              <div class="prov-legend-item ai-only-el"><span class="prov-badge ai">AI Interpretation</span><span>Contextual FINORA Assistant narrative grounded in verified numbers</span></div>
             </div>
           </details>
           </div>
@@ -10753,11 +11228,13 @@
           ${buildVisualOverviewHeroHtml(a, fc, dq, hideInc)}
 
           ${buildOverviewDailyPulsePreviewHtml(a)}
-          <div class="finora-brief-actions"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button></div>
+          ${renderWorkspaceOverviewExtras(a)}
+          <div class="workspace-overview-tools"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button><button class="pill" type="button" onclick="openWorkspaceWatchlist()">Watchlist</button><button class="pill" type="button" onclick="openWorkspaceCustomize()">Customize overview</button></div>
+          <details class="workspace-overview-story" id="workspaceOverviewStory"><summary>Explore the full financial story</summary><div>
           ${ch1AnchorHtml}
-          ${aiBriefCardHtml}
+          ${workspaceWidgetPrefs().ai ? aiBriefCardHtml : ''}
 
-          <div class="story-layout">
+          <div class="story-layout" ${workspaceWidgetPrefs().story ? '' : 'hidden'}>
             <div class="story-hero-col">
               ${ch02Html}
             </div>
@@ -10766,17 +11243,20 @@
             </div>
           </div>
 
-          ${ch04Html}
+          ${workspaceWidgetPrefs().story ? ch04Html : ''}
 
-          ${radarHtml}
+          ${workspaceWidgetPrefs().radar ? radarHtml : ''}
 
-          ${ch05Html}
+          ${workspaceWidgetPrefs().story ? ch05Html : ''}
+          </div></details>
         </div>
       `;
 
       document.getElementById('mainView').innerHTML = html;
       startLiveStoryClock();
       syncPandaMoodToFinancialStory(a, fc, dq);
+      const story=document.getElementById('workspaceOverviewStory');
+      if(story&&story.addEventListener)story.addEventListener('toggle',()=>{if(story.open&&state.echartsReady&&window.echarts)initChartsForActiveTab('home_radar');});
       runWelcomeGreetingOnce(welcomeGreeting);
       // AI is optional and requested explicitly; never competes with initial financial rendering.
       initMoneyFlowJourneyOverlay();
@@ -10906,12 +11386,72 @@
       };
     }
 
+    function workspaceAnalyticsGroups() {
+      return [
+        {id:'cash',label:'Cash flow',description:'Follow income, consumption, investments and retained cash.',keys:['flow_canvas_v8','flow_waterfall']},
+        {id:'calendar',label:'Spending calendar',description:'Understand the daily rhythm of genuine consumption.',keys:['flow_heatmap']},
+        {id:'categories',label:'Categories & merchants',description:'See what drives spending and which accounts are used.',keys:['flow_cat_breakdown','flow_constellation','flow_account_spend']},
+        {id:'trends',label:'Financial trends',description:'Compare loaded reporting periods and category movements.',keys:['flow_trajectory']},
+        {id:'pivot',label:'Spending comparison',description:'Compare category net consumption across the latest available reporting periods.',keys:['flow_pivot']},
+        {id:'habits',label:'Habits & runway',description:'Understand spending patterns and the safe-spend estimate.',keys:['flow_spending_dna','flow_salary_burn']},
+        {id:'wealth',label:'Wealth & reserve',description:'Explore tracked wealth progression and configured reserves.',keys:['flow_wealth_prog']}
+      ];
+    }
+    function workspaceAnalyticsGroup(key) {const groups=workspaceAnalyticsGroups();return groups.find(g=>g.id===key||g.keys.includes(key))||groups[0];}
+    function workspaceCategoryComparison(periodMap,selectedPeriod) {
+      const periods=Object.keys(periodMap||{}).filter(p=>/^\d{4}-\d{2}$/.test(p)&&p<=selectedPeriod&&Array.isArray(periodMap[p]?.categories)).sort().slice(-6);
+      const categories=new Map();
+      periods.forEach((p,i)=>{periodMap[p].categories.forEach(c=>{
+        if(!c||typeof c.category!=='string'||!c.category||!Number.isFinite(c.netConsumption))return;
+        if(!categories.has(c.category))categories.set(c.category,Array(periods.length).fill(0));
+        categories.get(c.category)[i]+=c.netConsumption;
+      });});
+      const rows=Array.from(categories,([name,values])=>({name,values,total:values.reduce((a,b)=>a+b,0)})).sort((a,b)=>Math.abs(b.total)-Math.abs(a.total)||a.name.localeCompare(b.name));
+      return {periods,rows};
+    }
+    function renderWorkspaceCategoryComparison() {
+      const b=state.bootstrap||{};
+      if(state.filterAccount)return '<p class="c-muted">This comparison uses all-account period aggregates. Clear the global account filter to view it.</p>';
+      if(b.isPartialHistory)return '<p class="c-muted">Comparison unavailable until history synchronization completes.</p>';
+      const model=workspaceCategoryComparison(b.periodAnalytics?.[state.viewMode],state.period);
+      if(!model.periods.length||!model.rows.length)return '<p class="c-muted">No category comparison data for this scope.</p>';
+      const money=n=>esc(fmtAmt(n));
+      const rows=model.rows.map(r=>'<tr><td>'+esc(r.name)+'</td>'+r.values.map(v=>'<td class="workspace-amount">'+money(v)+'</td>').join('')+'<td class="workspace-amount">'+money(r.total)+'</td></tr>').join('');
+      return '<p class="c-muted">Net operating consumption after refunds, from loaded period analytics; excludes transfers and settlements. Latest period may be incomplete. Amounts use the existing reporting currency.</p><div class="workspace-table-wrap"><table class="workspace-table workspace-pivot-table" aria-label="Spending comparison by reporting period"><thead><tr><th>Category</th>'+model.periods.map(p=>'<th class="workspace-amount">'+esc(p)+'</th>').join('')+'<th class="workspace-amount">Total</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    }
+    function renderWorkspaceAnalyticsNav() {
+      const current=workspaceAnalyticsGroup(state.activeCardFocus).id;
+      return '<nav class="workspace-analytics-nav" aria-label="Analytics views">'+workspaceAnalyticsGroups().map(g=>'<button type="button" data-workspace-analytics="'+g.id+'" aria-pressed="'+(g.id===current)+'" onclick="openWorkspaceAnalytics(\''+g.id+'\')">'+esc(g.label)+'</button>').join('')+'</nav>';
+    }
+    function applyWorkspaceAnalyticsFocus(key) {
+      const grid=document.getElementById('workspaceAnalyticsGrid');
+      if(!grid)return;
+      const group=workspaceAnalyticsGroup(key);
+      Array.from(grid.children||[]).forEach(el=>{const k=el.getAttribute('data-card-key');if(k)el.hidden=!group.keys.includes(k);});
+      document.querySelectorAll('[data-workspace-analytics]').forEach(el=>el.setAttribute('aria-pressed',String(el.getAttribute('data-workspace-analytics')===group.id)));
+      const title=document.getElementById('workspaceAnalyticsTitle'),description=document.getElementById('workspaceAnalyticsDescription');
+      if(title)title.textContent=group.label;if(description)description.textContent=group.description;
+    }
+    function openWorkspaceAnalytics(id) {
+      if(state.tab!=='analytics'||!state.bootstrap)return;
+      const g=workspaceAnalyticsGroups().find(x=>x.id===id);if(!g)return;
+      const key=g.keys[0];
+      state.activeCardFocus=key;
+      applyWorkspaceAnalyticsFocus(key);
+      pushNavHistory({trail:[{label:'Insights',tab:'analytics',cardKey:''},{label:g.label,tab:'analytics',cardKey:key}],cardKey:key,label:g.label,drawer:null});
+      scrollToAnalyticsCard(key);
+    }
     function scrollToAnalyticsCard(cardKey) {
+      if(state.tab==='analytics'&&workspaceAnalyticsGroups().some(g=>g.keys.includes(cardKey))){
+        state.activeCardFocus=cardKey;applyWorkspaceAnalyticsFocus(cardKey);
+      }
       const el = document.querySelector('[data-card-key="' + cardKey + '"]') || document.getElementById(cardKey);
       if (!el) return;
+      const parentDetails=el.closest?el.closest('details.workspace-overview-story'):null;if(parentDetails)parentDetails.open=true;
       if (el.classList.contains('is-collapsed')) {
         toggleCardCollapse(cardKey, true);
       }
+      if(state.tab==='analytics'&&state.echartsReady&&window.echarts&&!el.classList.contains('is-collapsed'))initChartsForActiveTab(cardKey);
       el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
     }
 
@@ -11061,7 +11601,7 @@
         <div id="chartSalaryBurn" class="echart-box"></div>
         <div class="chart-story-strip">
           <div style="flex:1;min-width:200px;">${esc(maskText(runwayStory.twoSentenceStory))}</div>
-          <button class="explain-btn" onclick="explainChart('salaryBurn', 'Runway Gauge — Flight Path')">🐼 Ask Panda</button>
+          <button class="explain-btn" onclick="explainChart('salaryBurn', 'Runway Gauge — Flight Path')">Ask Assistant</button>
         </div>
         <div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Formula:</span><span>Safe/Day = (${hideInc ? 'Salary Pool' : fmtAmt(sb.salaryPool)} − Spent ${fmtAmt(sb.totalOutflowFromSalary)} − Unpaid Fixed ${fmtAmt(sb.remainingUnpaidCommitments || 0)}) ÷ ${sb.remainingDays || 1} remaining days.</span></div>
       `;
@@ -11080,7 +11620,7 @@
         <div id="chartConstellation" class="echart-box tall" style="height:290px;"></div>
         <div class="chart-story-strip">
           <div style="flex:1;min-width:200px;">${esc(maskText(constStory.twoSentenceStory))}</div>
-          <button class="explain-btn" onclick="explainChart('constellation', 'Merchant Constellation')">🐼 Ask Panda</button>
+          <button class="explain-btn" onclick="explainChart('constellation', 'Merchant Constellation')">Ask Assistant</button>
         </div>
       `;
 
@@ -11153,7 +11693,7 @@
       const treemapBadge = topCat ? '<span class="badge">' + (a.categories || []).length + ' cats</span>' : '<span class="badge">0 cats</span>';
       const heatmapBadge = '<span class="badge ok">Rhythm ' + streaks.calmStreakMax + 'd</span>';
 
-      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">🐼 Ask Panda</button>';
+      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">Ask Assistant</button>';
       const fsBtn = (key, title) => '<button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">⤢</button>';
 
       const anaSubText = formatPeriodLongLabel(state.period) + ' · Interactive Money River, Financial Universe Map, Spending DNA & Multi-Month Diagnostics.';
@@ -11227,35 +11767,30 @@
 
       document.getElementById('mainView').innerHTML = `
         <div class="view-animate" style="display:flex;flex-direction:column;gap:10px;">
-          <div class="analytics-hero-strip">
-            <div>
-              <div style="font-family:var(--font-display);font-size:17px;font-weight:700;">Interactive Money Insights</div>
-              <div class="c-muted" style="font-size:11px;">${esc(anaSubText)}</div>
+          <div class="workspace-heading"><div><h2>Understand your money</h2><p>${esc(anaSubText)}</p></div><button class="pill" onclick="openExecutiveReportSheet()">Report</button></div>
+          <div class="workspace-analytics-layout">
+            ${renderWorkspaceAnalyticsNav()}
+            <div class="workspace-analytics-content">
+              <div><h2 id="workspaceAnalyticsTitle" style="margin:0 0 5px;font-size:20px;">${esc(workspaceAnalyticsGroup(state.activeCardFocus).label)}</h2><p class="workspace-analytics-description" id="workspaceAnalyticsDescription">${esc(workspaceAnalyticsGroup(state.activeCardFocus).description)}</p></div>
+              <div class="grid-cards workspace-analytics-grid" id="workspaceAnalyticsGrid">
+            ${renderCollapsibleCard('flow_canvas_v8', 'Money River & Money Map', '<span class="badge teal">Interactive</span>' + chartGuideBtn('sankey') + exBtn('sankey', 'Money River Cash Flow') + fsBtn('sankey', 'Money River Cash Flow'), flowCanvasBody, 'span-2', false)}
+            ${renderCollapsibleCard('flow_heatmap', 'Daily Spending Calendar & Pace', '<span class="badge ' + (pulse.paceBadgeCls || 'teal') + '">' + esc(pulse.paceShortLabel || 'Daily Pulse') + '</span>' + chartGuideBtn('dailyPulse') + exBtn('heatmap', 'Month Spending Pulse'), dowBody, 'span-2', false)}
+            ${renderCollapsibleCard('flow_spending_dna', 'Spending habits', '<span class="badge inv">' + dnaModel.sampleSize + ' txns analyzed</span>' + chartGuideBtn('spendingDna'), dnaBody, 'span-2', true)}
+            ${renderCollapsibleCard('flow_salary_burn', 'Safe-spend runway', burnBadge + chartGuideBtn('salaryBurn') + exBtn('salaryBurn', 'Runway Gauge — Flight Path') + fsBtn('salaryBurn', 'Runway Gauge'), runwayGaugeBody, 'span-2', true)}
+            ${renderCollapsibleCard('flow_cat_breakdown', 'Category & merchant breakdown', treemapBadge + chartGuideBtn('treemap') + exBtn('treemap', 'Spending Breakdown') + fsBtn('treemap', 'Category & Merchant Treemap'), catBreakdownBody, 'span-2', true)}
+            ${renderCollapsibleCard('flow_constellation', 'Merchant constellation', '<span class="badge inv">' + merchCount + ' payees</span>' + chartGuideBtn('constellation') + exBtn('constellation', 'Merchant Constellation'), constellationBody, 'span-2', true)}
+            ${renderCollapsibleCard('flow_account_spend', 'Spending by account', '<span class="badge teal">' + ((a.periodAccountBreakdown || []).length) + ' accounts</span>' + chartGuideBtn('accountSpend'), '<div id="chartAccountSpend" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Fact:</span><span>Operating consumption grouped by bank account, wallet, and credit card for ' + esc(formatPeriodLongLabel(state.period)) + ' (excludes settlements &amp; transfers).</span></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_wealth_prog', 'Net worth & reserve progression', '<span class="prov-badge calc">Calculated</span>' + chartGuideBtn('savingsGoal') + '<button type="button" class="expand-btn" onclick="event.stopPropagation(); navigateFromChart(\'accounts\', \'Insights · Net Worth\', \'acc_networth\')">Full Net Worth Storyline →</button>', '<div id="chartSavingsGoal" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Progression:</span><span>Verified Liquid Cash + Cumulative Ledger SIPs projected toward your configured reserve target (' + esc((a.savingsGoal && a.savingsGoal.goalLabel) || 'Reserve Target') + ').</span></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_trajectory', 'Financial trend & breakdown', trajBadge + chartGuideBtn('trajectory') + exBtn('trajectory', 'Long-Run Trajectory') + fsBtn('trajectory', 'Long-Run Trajectory'), trajectoryBody + '<div style="margin-top:12px;"><div class="c-muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;margin-bottom:6px;">6-Month Income, Spend &amp; Savings %</div><div id="chartTrends" class="echart-box"></div></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_pivot', 'Category spending by period', '<span class="prov-badge calc">Calculated</span>', renderWorkspaceCategoryComparison(), 'span-2', false)}
+            ${renderCollapsibleCard('flow_waterfall', 'Monthly Cash Bridge & Key Ratios', reconStatusBadge + chartGuideBtn('waterfall') + exBtn('waterfall', 'Cash Flow Waterfall') + fsBtn('waterfall', 'Cash Flow Waterfall'), waterfallBenchBody, 'span-2', true)}
+              </div>
             </div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button class="pill" onclick="scrollToAnalyticsCard('flow_canvas_v8')">Money River &amp; Map</button>
-              <button class="pill active" onclick="scrollToAnalyticsCard('flow_heatmap')">Month Calendar</button>
-              <button class="pill" onclick="scrollToAnalyticsCard('flow_spending_dna')">Spending DNA</button>
-              <button class="pill" onclick="scrollToAnalyticsCard('flow_salary_burn')">Runway</button>
-              <button class="pill" onclick="scrollToAnalyticsCard('flow_cat_breakdown')">Categories</button>
-            </div>
-          </div>
-
-          <div class="grid-cards">
-            ${renderCollapsibleCard('flow_canvas_v8', '1. Cash Flow River ↔ Money Map (Where Your Money Lives)', '<span class="badge teal">Interactive</span>' + chartGuideBtn('sankey') + exBtn('sankey', 'Money River Cash Flow') + fsBtn('sankey', 'Money River Cash Flow'), flowCanvasBody, 'span-2', false)}
-            ${renderCollapsibleCard('flow_heatmap', '2. Month Spending Pulse — Daily Calendar & Cumulative Pace', '<span class="badge ' + (pulse.paceBadgeCls || 'teal') + '">' + esc(pulse.paceShortLabel || 'Daily Pulse') + '</span>' + chartGuideBtn('dailyPulse') + exBtn('heatmap', 'Month Spending Pulse'), dowBody, 'span-2', false)}
-            ${renderCollapsibleCard('flow_spending_dna', '3. Your Spending Habits (Spending DNA)', '<span class="badge inv">' + dnaModel.sampleSize + ' txns analyzed</span>' + chartGuideBtn('spendingDna'), dnaBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_salary_burn', '4. Daily Safe-Spend Flight Path', burnBadge + chartGuideBtn('salaryBurn') + exBtn('salaryBurn', 'Runway Gauge — Flight Path') + fsBtn('salaryBurn', 'Runway Gauge'), runwayGaugeBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_cat_breakdown', '5. Spending by Category & Merchant', treemapBadge + chartGuideBtn('treemap') + exBtn('treemap', 'Spending Breakdown') + fsBtn('treemap', 'Category & Merchant Treemap'), catBreakdownBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_constellation', '6. Merchant Constellation (Gravity-Weighted Payees)', '<span class="badge inv">' + merchCount + ' payees</span>' + chartGuideBtn('constellation') + exBtn('constellation', 'Merchant Constellation'), constellationBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_account_spend', '7. Account-Wise Spending Breakdown', '<span class="badge teal">' + ((a.periodAccountBreakdown || []).length) + ' accounts</span>' + chartGuideBtn('accountSpend'), '<div id="chartAccountSpend" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Fact:</span><span>Operating consumption grouped by bank account, wallet, and credit card for ' + esc(formatPeriodLongLabel(state.period)) + ' (excludes settlements &amp; transfers).</span></div>', 'span-2', true)}
-            ${renderCollapsibleCard('flow_wealth_prog', '8. Net Worth & Savings Goal Progression', '<span class="prov-badge calc">Calculated</span>' + chartGuideBtn('savingsGoal') + '<button type="button" class="expand-btn" onclick="event.stopPropagation(); navigateFromChart(\'accounts\', \'Insights · Net Worth\', \'acc_networth\')">Full Net Worth Storyline →</button>', '<div id="chartSavingsGoal" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Progression:</span><span>Verified Liquid Cash + Cumulative Ledger SIPs projected toward your configured reserve target (' + esc((a.savingsGoal && a.savingsGoal.goalLabel) || 'Reserve Target') + ').</span></div>', 'span-2', true)}
-            ${renderCollapsibleCard('flow_trajectory', '9. 6-Month Financial Trend & Breakdown', trajBadge + chartGuideBtn('trajectory') + exBtn('trajectory', 'Long-Run Trajectory') + fsBtn('trajectory', 'Long-Run Trajectory'), trajectoryBody + '<div style="margin-top:12px;"><div class="c-muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;margin-bottom:6px;">6-Month Income, Spend &amp; Savings %</div><div id="chartTrends" class="echart-box"></div></div>', 'span-2', true)}
-            ${renderCollapsibleCard('flow_waterfall', '10. Monthly Cash Bridge & Key Ratios', reconStatusBadge + chartGuideBtn('waterfall') + exBtn('waterfall', 'Cash Flow Waterfall') + fsBtn('waterfall', 'Cash Flow Waterfall'), waterfallBenchBody, 'span-2', true)}
           </div>
         </div>
       `;
 
+      applyWorkspaceAnalyticsFocus(state.activeCardFocus);
       updateRunwayLiveReadout();
       if (state.echartsReady && window.echarts) {
         initChartsForActiveTab('all');
@@ -11328,7 +11863,7 @@
       const hideInc = state.bootstrap.privacy && state.bootstrap.privacy.hideIncome;
 
       if (state.tab === 'home' || state.tab === 'flow') {
-        if ((targetKey === 'all' || targetKey === 'home_radar') && !isCardCollapsed('home_radar', true)) {
+        if ((targetKey === 'all' || targetKey === 'home_radar') && workspaceWidgetPrefs().radar && (!document.getElementById('workspaceOverviewStory')||document.getElementById('workspaceOverviewStory').open) && !isCardCollapsed('home_radar', true)) {
           const fcH = (state.bootstrap && state.bootstrap.forecast) || {};
           const dqH = (state.bootstrap && state.bootstrap.dataIntegrity) || {};
           initIntelligenceRadarChart(buildIntelligenceRadarModel(a, fcH, dqH));
@@ -11349,38 +11884,38 @@
       }
       if (state.tab !== 'analytics') return;
 
-      if ((targetKey === 'all' || targetKey === 'flow_canvas_v8') && !isCardCollapsed('flow_canvas_v8', false)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_canvas_v8')) || targetKey === 'flow_canvas_v8') && !isCardCollapsed('flow_canvas_v8', false)) {
         if (state.flowCanvasMode === 'universe') initMoneyUniverseChart();
         else initSankeyChart(a.sankey, 'chartAnaSankey');
       }
-      if ((targetKey === 'all' || targetKey === 'flow_spending_dna') && !isCardCollapsed('flow_spending_dna', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_spending_dna')) || targetKey === 'flow_spending_dna') && !isCardCollapsed('flow_spending_dna', true)) {
         initSpendingDnaCharts();
       }
-      if ((targetKey === 'all' || targetKey === 'flow_salary_burn') && !isCardCollapsed('flow_salary_burn', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_salary_burn')) || targetKey === 'flow_salary_burn') && !isCardCollapsed('flow_salary_burn', true)) {
         initSalaryBurnChart(a.salaryBurn, hideInc);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_cat_breakdown') && !isCardCollapsed('flow_cat_breakdown', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_cat_breakdown')) || targetKey === 'flow_cat_breakdown') && !isCardCollapsed('flow_cat_breakdown', true)) {
         initSpendingDonutChart(a.categories, a.kpis ? a.kpis.netConsumption : 0, 'chartAnaDonut');
         initTreemapChart(a.treemap);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_constellation') && !isCardCollapsed('flow_constellation', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_constellation')) || targetKey === 'flow_constellation') && !isCardCollapsed('flow_constellation', true)) {
         initMerchantConstellationChart(a);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_heatmap') && !isCardCollapsed('flow_heatmap', false)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_heatmap')) || targetKey === 'flow_heatmap') && !isCardCollapsed('flow_heatmap', false)) {
         initDailyPulseChart(buildDailyPulseModel(state.period, a));
         initDowMatrixChart(a.dowCategoryMatrix);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_account_spend') && !isCardCollapsed('flow_account_spend', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_account_spend')) || targetKey === 'flow_account_spend') && !isCardCollapsed('flow_account_spend', true)) {
         initAccountSpendChart(a.periodAccountBreakdown);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_wealth_prog') && !isCardCollapsed('flow_wealth_prog', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_wealth_prog')) || targetKey === 'flow_wealth_prog') && !isCardCollapsed('flow_wealth_prog', true)) {
         initSavingsGoalChart(a.savingsGoal);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_trajectory') && !isCardCollapsed('flow_trajectory', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_trajectory')) || targetKey === 'flow_trajectory') && !isCardCollapsed('flow_trajectory', true)) {
         initTrajectoryChart(getActiveTrajectory(), hideInc);
         initTrendsChart(a.trends, hideInc);
       }
-      if ((targetKey === 'all' || targetKey === 'flow_waterfall') && !isCardCollapsed('flow_waterfall', true)) {
+      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_waterfall')) || targetKey === 'flow_waterfall') && !isCardCollapsed('flow_waterfall', true)) {
         initWaterfallChart(a.waterfall, hideInc);
       }
       } catch (chartErr) {
@@ -13011,7 +13546,9 @@
     }
 
     function updateLedgerListDom() {
-      const filtered = getFilteredLedgerTxns();
+      const rawFiltered=getFilteredLedgerTxns();
+      const effectiveSort=workspaceEffectiveSort(rawFiltered,state.workspaceLedgerSort,state.masked||Boolean(state.bootstrap?.privacy?.hideIncome));
+      const filtered = workspaceSortLedger(rawFiltered,effectiveSort,false);
       state.ledgerVirtualItems = filtered;
       const countEl = document.getElementById('ledgerCountInfo');
       const listEl = document.getElementById('ledgerListContainer');
@@ -13061,7 +13598,7 @@
       const visibleSlice = pageSz >= 9999 ? filtered : filtered.slice(startIdx, startIdx + pageSz);
 
       if (countEl) {
-        countEl.innerHTML = '<div class="ledger-sums-bar"><span>Showing <strong>' + (filtered.length ? (startIdx + 1) : 0) + '–' + (startIdx + visibleSlice.length) + '</strong> of <strong>' + filtered.length + '</strong> (newest first)</span><span style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">' +
+        countEl.innerHTML = '<div class="ledger-sums-bar"><span>Showing <strong>' + (filtered.length ? (startIdx + 1) : 0) + '–' + (startIdx + visibleSlice.length) + '</strong> of <strong>' + filtered.length + '</strong> (' + (effectiveSort==='merchant'?'merchant order':effectiveSort==='amount'?'largest amount first':'newest first') + ')</span><span style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">' +
           (vInc > 0 ? '<span class="num c-income">Income: ' + fmtAmt(vInc) + '</span>' : '') +
           '<span class="num c-expense">Spend: ' + fmtAmt(vSpend) + '</span>' +
           (vDebt > 0 ? '<span class="num c-amber">EMIs: ' + fmtAmt(vDebt) + '</span>' : '') +
@@ -13076,7 +13613,9 @@
           '</select></label>' +
           '</span></div>';
       }
-      listEl.innerHTML = visibleSlice.map(t => renderTxnRow(t)).join('') || '<div class="c-muted" style="padding:10px 0;">No transactions match this filter.</div>';
+      const rowHtml = visibleSlice.map(t => renderTxnRow(t)).join('') || '<div class="c-muted" style="padding:10px 0;">No transactions match this filter.</div>';
+      const tableHtml = !state.bulkMode && state.workspaceLedgerMode!=='list' && visibleSlice.length<=100 ? renderWorkspaceLedgerTable(visibleSlice) : '';
+      listEl.innerHTML = tableHtml ? tableHtml+'<div class="workspace-mobile-list list">'+rowHtml+'</div>' : rowHtml;
       if (moreWrap) {
         if (filtered.length > visibleSlice.length || totalPages > 1) {
           moreWrap.innerHTML =
@@ -13195,6 +13734,11 @@
               <button class="pill ${state.ledgerFiltersOpen ? 'active' : ''}" onclick="toggleLedgerFilters()">Filters</button>
             </div>
             <div class="quick-chip-bar" style="margin-top:8px;">${chipHtml}</div>
+            <div class="quick-chip-bar" style="margin-top:6px;">
+              <button class="pill" onclick="openWorkspaceViews()">Saved views</button>
+              <button class="pill workspace-list-choice" onclick="setWorkspaceLedgerMode(state.workspaceLedgerMode==='list'?'table':'list');this.textContent=state.workspaceLedgerMode==='list'?'Table view':'List view'">${state.workspaceLedgerMode==='list'?'Table view':'List view'}</button>
+              <label class="workspace-list-choice" style="align-items:center;gap:4px">Sort <select aria-label="Sort transactions" onchange="setWorkspaceLedgerSort(this.value)"><option value="newest">Newest</option><option value="merchant" ${state.workspaceLedgerSort==='merchant'?'selected':''}>Merchant</option><option value="amount" ${state.workspaceLedgerSort==='amount'?'selected':''} ${state.masked||state.bootstrap?.privacy?.hideIncome?'disabled':''}>Amount</option></select></label>
+            </div>
             ${state.ledgerFiltersOpen ? `
               <div class="form-row-2" style="margin-top:8px;">
                 <select id="ledgerScopeSelect" aria-label="Transaction display scope">
@@ -14141,7 +14685,7 @@
         <div class="kv"><span>${esc(m.merchant)} <span class="c-muted">(${m.count}×)</span></span><strong class="num c-expense">${fmtAmt(m.amount)}</strong></div>
       `).join('') || '<div class="c-muted">No merchants recorded.</div>';
 
-      const txnRows = (acc.recentTxns || []).map(t => {
+      const txnRows = (acc.recentTxns || []).slice(0,8).map(t => {
         const cls = t.txnType === 'income' || t.txnType === 'refund' ? 'c-income' : (t.txnType === 'investment' ? 'c-invest' : (t.txnType === 'card_payment' || t.txnType === 'transfer' ? 'c-transfer' : 'c-expense'));
         return `
           <div class="row-item" onclick="openTxnDetailSheet('${escJsAttr(t.transactionId)}')">
@@ -14159,7 +14703,7 @@
               <span class="badge teal">${esc(acc.institution)} · ${esc(acc.accountType)}</span>
               <span class="badge ${acc.balanceVerification === 'Verified' ? 'ok' : 'warn'}">${esc(acc.reconciliationStatus)}</span>
             </div>
-            <button class="explain-btn" onclick="explainAccount('${escJsAttr(acc.accountCode)}')">✦ Ask Panda</button>
+            <button class="explain-btn" onclick="explainAccount('${escJsAttr(acc.accountCode)}')">Ask Assistant</button>
           </div>
 
           <div class="recon-strip">
@@ -14169,27 +14713,32 @@
             <div class="recon-cell"><span class="recon-lbl">${isCard ? 'Card Repayments' : 'Transfers & Bills'}</span><span class="recon-val num c-transfer">${fmtAmt(acc.transfersAndPayments)}</span></div>
           </div>
 
+          <p class="workspace-account-meta">Balance from the existing account source · Activity across loaded history, not the selected dashboard month.</p>
+          <div class="workspace-account-overview"><div>
           <div class="story-box" style="margin-bottom:10px;">
-            <div class="story-box-title">Monthly Actual Spending Trend</div>
+            <div class="story-box-title">Monthly actual spending</div>
             <div id="chartAccDrawerTrend" class="echart-box short" style="height:170px;"></div>
           </div>
 
-          <div class="story-box" style="margin-bottom:10px;">
-            <div class="story-box-title">Top Spending Categories</div>
+          <details class="story-box workspace-account-section" style="margin-bottom:10px;" open>
+            <summary>Top spending categories</summary>
             ${catRows}
-          </div>
+          </details>
 
-          <div class="story-box" style="margin-bottom:10px;">
-            <div class="story-box-title">Top Merchants</div>
+          <details class="story-box workspace-account-section" style="margin-bottom:10px;">
+            <summary>Top merchants</summary>
             ${merchRows}
-          </div>
+          </details>
 
+          </div><div>
           <div class="story-box">
-            <div class="story-box-title">Recent Account Transactions (${acc.txnCount} total)</div>
+            <div class="story-box-title">Recent activity · ${acc.txnCount} loaded records</div>
             <div class="list">${txnRows}</div>
+            <button class="pill" onclick="filterLedgerByAccount('${escJsAttr(acc.accountCode)}')">See all account transactions →</button>
           </div>
+          </div></div>
         `,
-        '<button class="pill active" onclick="filterLedgerByAccount(\'' + escJsAttr(acc.accountCode) + '\')">Open in Ledger →</button><button class="close-pill" onclick="closeSheet()">Close ×</button>'
+        '<button class="pill active" onclick="filterLedgerByAccount(\'' + escJsAttr(acc.accountCode) + '\')">Open in Ledger →</button><button class="close-pill" onclick="closeSheet()">Close ×</button>',{isWide:true,isAccountWorkspace:true}
       );
 
       setTimeout(() => {
@@ -14381,7 +14930,7 @@
       const netWorthHeroHtml = renderCollapsibleCard(
         'acc_networth',
         'Net Worth Storyline — Verified Trajectory & Plan Projection',
-        '<span class="badge teal num">' + fmtAmt(w.trackedNetWorth) + '</span>' + chartGuideBtn('netWorth') + '<button class="explain-btn ai-only-el" onclick="event.stopPropagation(); explainChart(\'netWorthStoryline\', \'Net Worth Storyline\')">🐼 Ask Panda</button><button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(\'netWorthStoryline\', \'Net Worth Storyline\')">⤢</button>',
+        '<span class="badge teal num">' + fmtAmt(w.trackedNetWorth) + '</span>' + chartGuideBtn('netWorth') + '<button class="explain-btn ai-only-el" onclick="event.stopPropagation(); explainChart(\'netWorthStoryline\', \'Net Worth Storyline\')">Ask Assistant</button><button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(\'netWorthStoryline\', \'Net Worth Storyline\')">⤢</button>',
         netWorthBody,
         'span-2',
         true
@@ -14445,7 +14994,7 @@
 
       const bankCardsHtml = (grp === 'all' || grp === 'banks') ? renderCollapsibleCard(
         'acc_banks_v7',
-        'A. Bank Accounts (Axis Savings, SBI & Salary)',
+        'A. Bank Accounts',
         '<span class="badge ok num">' + ai.bankAccounts.length + ' · ' + fmtAmt(ai.bankAccounts.reduce((s, x) => s + (x.currentBalance || 0), 0)) + '</span>',
         '<div class="acc-grid">' + (ai.bankAccounts.map(x => renderAccountIntelCard(x, false)).join('') || '<div class="c-muted">No bank accounts configured.</div>') + '</div>',
         'span-2',
@@ -14624,7 +15173,7 @@
         ` : ''}
       `;
 
-      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">🐼 Ask Panda</button>';
+      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">Ask Assistant</button>';
       const fsBtn = (key, title) => '<button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">⤢</button>';
 
       document.getElementById('mainView').innerHTML = `
@@ -14890,6 +15439,7 @@
 
       openSheet('New Manual Transaction', `
         <form id="createForm" class="form-grid">
+          ${state.workspaceLastEntrySetup&&!state.masked&&!state.bootstrap?.privacy?.hideIncome?'<button type="button" class="pill" onclick="reuseWorkspaceEntrySetup()">Reuse last entry setup</button>':''}
           <div class="form-row-2">
             <div><label class="field-label">Type</label><select id="cType" required><option value="expense">Expense</option><option value="income">Income</option><option value="refund">Refund</option><option value="investment">Investment / Sweep</option><option value="card_payment">Card Settlement</option><option value="transfer">Internal Transfer</option></select></div>
             <div><label class="field-label">Amount (₹)</label><input type="number" id="cAmount" step="0.01" min="0.01" placeholder="0.00" required></div>
@@ -14934,6 +15484,7 @@
               if (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.notifyEvent) window.FINORA_COMPANION_CTRL.notifyEvent('error');
               return;
             }
+            if(!state.masked&&!state.bootstrap?.privacy?.hideIncome)state.workspaceLastEntrySetup={txnType:payload.txnType,category:payload.category,accountCode:payload.accountCode};
             showToast('ok', 'Transaction Saved', 'Added ' + payload.merchant + ' (' + fmtAmt(payload.amount) + ') to Ledger.', { duration: 3600 });
             if (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.notifyEvent) {
               const isDupWarn = Boolean(res.meta && Array.isArray(res.meta.warnings) && res.meta.warnings.some(w => /duplicate/i.test(w)));
@@ -15201,12 +15752,15 @@
       const p = b.privacy || {};
       const serverDisabled = p.aiEnabled === false;
       const aiOn = isAiEnabled();
+      const openGroups=state.workspaceSettingsOpen||['appearance'];
+      const group=(key,label)=>'<details class="workspace-settings-group" '+(openGroups.includes(key)?'open':'')+' ontoggle="rememberWorkspaceSettings(this,\''+key+'\')"><summary>'+label+'</summary>';
       openSheet('FINORA App Settings & Status', `
+        ${group('intelligence','Intelligence & Assistant')}
         <div class="story-box" style="margin-bottom:10px;border-color:${aiOn ? 'var(--ai-border)' : 'var(--border-hi)'};">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div>
-              <strong style="font-size:12.5px;">Panda Analysis</strong>
-              <div class="c-muted" style="font-size:10.5px;">${serverDisabled ? 'Disabled globally via Script Property PFIS_AI_ENABLED=FALSE.' : (aiOn ? 'Active — Panda chat, chart stories & briefs shown.' : 'Disabled — pure verified ledger & charts without AI.')}</div>
+              <strong style="font-size:12.5px;">FINORA Assistant Analysis</strong>
+              <div class="c-muted" style="font-size:10.5px;">${serverDisabled ? 'Disabled globally via Script Property PFIS_AI_ENABLED=FALSE.' : (aiOn ? 'Active — FINORA Assistant chat, chart stories & briefs shown.' : 'Disabled — pure verified ledger & charts without AI.')}</div>
             </div>
             ${serverDisabled
               ? '<span class="badge warn">Locked Off (Server)</span>'
@@ -15214,6 +15768,8 @@
             }
           </div>
         </div>
+        </details>
+        ${group('diagnostics','About & diagnostics')}
         <div class="kv">
           <span>Release Version</span><span class="badge teal">FINORA v1.0.0</span></div>
         <details class="story-box" style="margin:8px 0;">
@@ -15223,6 +15779,8 @@
           <button id="finoraSystemCheckBtn" type="button" class="pill" style="margin:7px 0;" onclick="runFinoraSystemCheck()">Run read-only check</button>
           <div id="finoraSystemCheck" role="status" aria-live="polite" class="c-muted" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;">Checks fresh scoped ledger availability and Gemini configuration; does not call Gemini or change data.</div>
         </details>
+        </details>
+        ${group('appearance','Appearance & motion')}
         <div class="kv" style="flex-direction:column;align-items:stretch;gap:7px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span>Appearance Theme</span>
@@ -15269,20 +15827,37 @@
           </div>
           <small class="c-muted">Dark themes only; respects Live Motion and system reduced-motion preferences.</small>
         </div>
+        </details>
+        ${group('companion','Companion & life priorities')}
         <div class="kv"><span>Assistant position · returns after 1 min idle</span><button type="button" class="pill" onclick="if(window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.resetDockPos();">Reset dock</button></div>
         <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
-        <div class="kv"><span>Living Companion &amp; Panda</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
+        <div class="kv"><span>Assistant appearance</span><button class="pill active" onclick="openCompanionStudioSheet()">Customize →</button></div>
+        </details>
+        ${group('workspace','Workspace & reporting')}
+        <div class="kv"><span>Overview widgets</span><button class="pill" onclick="openWorkspaceCustomize()">Customize</button></div>
+        <div class="kv"><span>Category watchlist</span><button class="pill" onclick="openWorkspaceWatchlist()">Manage</button></div>
         <div class="kv"><span>Reporting Period</span><strong>${esc(state.period)}</strong></div>
         <div class="kv"><span>Accounting View</span><span>${esc(state.viewMode)}</span></div>
+        </details>
+        ${group('privacy','Privacy & data')}
+        <div class="kv"><span>Privacy mask</span><button class="pill" onclick="document.getElementById('btnMask').click();openSettingsSheet()">Toggle</button></div>
         <div class="kv"><span>PFIS_HIDE_INCOME</span><span>${p.hideIncome ? 'Enabled' : 'Disabled'}</span></div>
         <div class="kv"><span>PFIS_AI_ENABLED (Script Prop)</span><span>${serverDisabled ? 'FALSE' : 'TRUE'}</span></div>
         <div class="kv"><span>Time Zone</span><span>Asia/Kolkata (+05:30)</span></div>
-        ${aiOn ? '<div class="kv"><span>Panda Memory (PFIS_Context)</span><button class="pill active" onclick="openAiContextSheet()">Edit Context</button></div>' : ''}
+        ${aiOn ? '<div class="kv"><span>FINORA Assistant Memory (PFIS_Context)</span><button class="pill active" onclick="openAiContextSheet()">Edit Context</button></div>' : ''}
         ${b.workbookUrl ? '<div style="margin-top:14px;"><a class="btn-primary" style="text-decoration:none;display:inline-block;" href="' + esc(b.workbookUrl) + '" target="_blank" rel="noopener">Open Source Google Sheet</a></div>' : ''}
+        </details>
+        ${group('notifications','Notifications & feedback')}
+        <div class="kv"><span>Notifications</span><button class="pill" onclick="openWorkspaceNotifications()">Open</button></div>
+        <div class="kv"><span>Data connections</span><button class="pill" onclick="openWorkspaceConnections()">Inspect</button></div>
+        <div class="kv"><span>Feedback</span><button class="pill" onclick="openWorkspaceFeedback()">Open</button></div>
+        </details>
       `);
     }
+    function rememberWorkspaceSettings(el,key){const groups=new Set(state.workspaceSettingsOpen||['appearance']);if(el.open)groups.add(key);else groups.delete(key);state.workspaceSettingsOpen=Array.from(groups);}
 
     function renderErrorBanner(msg, refId) {
+      state.workspaceSyncFailed=true;syncWorkspaceNotificationBadge();
       showToast('err', 'Sync Issue', msg || 'Could not refresh FINORA data.', {
         refId: refId || '',
         retryFn: () => loadBootstrap(state.period, state.viewMode)
@@ -15303,6 +15878,7 @@
       if (sheetEl) {
         sheetEl.classList.toggle('is-finora-ai', Boolean(o.isFinoraAi));
         sheetEl.classList.toggle('is-wide-sheet', Boolean(o.isWide));
+        sheetEl.classList.toggle('is-account-workspace', Boolean(o.isAccountWorkspace));
       }
       const topOrb = document.getElementById('btnCopilot');
       if (topOrb) {
@@ -15364,7 +15940,7 @@
       state.activeSheetKind = '';
       state.activeDrawerContext = null;
       const sheetEl = document.querySelector('#sheetBackdrop .sheet');
-      if (sheetEl) { sheetEl.classList.remove('is-finora-ai'); sheetEl.classList.remove('is-wide-sheet'); }
+      if (sheetEl) { sheetEl.classList.remove('is-finora-ai'); sheetEl.classList.remove('is-wide-sheet'); sheetEl.classList.remove('is-account-workspace'); }
       const topOrb = document.getElementById('btnCopilot');
       if (topOrb) {
         topOrb.setAttribute('aria-expanded', 'false');
@@ -15585,10 +16161,10 @@
 
           <div class="ask-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <span class="story-box-title" style="color:var(--invest);">🐼 Panda</span>
+              <span class="story-box-title" style="color:var(--invest);">FINORA Assistant</span>
               <div style="display:flex;gap:5px;">
                 <button class="expand-btn" onclick="openAiContextSheet()">Context</button>
-                <button class="ask-btn-animated" onclick="openAskPfisSheet(false)">🐼 Panda</button>
+                <button class="ask-btn-animated" onclick="openAskPfisSheet(false)">FINORA Assistant</button>
               </div>
             </div>
             <div class="ask-chips">
@@ -15629,7 +16205,7 @@
               <div class="hero-val num c-income">${hs.score} <span style="font-size:13px;color:var(--muted);">/ 100</span></div>
               <div class="c-muted" style="font-size:11px;">Calculated Metric · Grade: <strong>${esc(hs.grade)}</strong></div>
             </div>
-            <button class="explain-btn" onclick="explainChart('healthScore', 'Financial Health Score')">🐼 Ask Panda</button>
+            <button class="explain-btn" onclick="explainChart('healthScore', 'Financial Health Score')">Ask Assistant</button>
           </div>
           ${rows}
           <div class="c-muted" style="font-size:10.5px;border-top:1px solid var(--border);padding-top:8px;">${esc(hs.basisNote)}</div>
@@ -15827,7 +16403,7 @@
           if(key!==getAiBriefCacheKey() || !isAiEnabled()) {setFinoraOrbState('idle');return;}
           if (!res || !res.success || !res.data) {
             setFinoraOrbState('idle');
-            if (forceRefresh) showToast('warn', 'Panda Brief Fallback', (res && res.error) || 'Using verified ledger story.');
+            if (forceRefresh) showToast('warn', 'FINORA Assistant Brief Fallback', (res && res.error) || 'Using verified ledger story.');
             if (state.tab === 'home' || state.tab === 'flow') patchHomeAiBriefSlot(false);
             return;
           }
@@ -15855,7 +16431,7 @@
           clearInterval(stageTimer);
           state.aiBriefLoading[key] = false;
           setFinoraOrbState('idle');
-          if (forceRefresh) showToast('warn', 'Panda Brief Unavailable', (err && err.message) || 'Falling back to deterministic story.');
+          if (forceRefresh) showToast('warn', 'FINORA Assistant Brief Unavailable', (err && err.message) || 'Falling back to deterministic story.');
           if (state.tab === 'home' || state.tab === 'flow') patchHomeAiBriefSlot(false);
         })
         .PFIS_MOBILE_GET_AI_BRIEF({
@@ -16502,7 +17078,7 @@
       if(typeof openFinoraBrief==='function')add('Tools','Morning brief','Read-only financial snapshot','daily briefing',openFinoraBrief,true);
       if(typeof openFinoraCheckup==='function')add('Tools','Financial checkup','Ratios and recurring charges','subscriptions ratios loan xirr tax fd',openFinoraCheckup,true);
       if(typeof openFinoraCalculators==='function')add('Tools','Financial calculators','Loan, XIRR and hypothetical after-tax returns','prepayment investment fd tax',openFinoraCalculators,true);
-      if(isAiEnabled())add('Tools','Guardian','Optional financial intelligence','panda assistant ai chat',()=>openAskPfisSheet(false));
+      if(isAiEnabled())add('Tools','FINORA Assistant','Optional financial intelligence','panda assistant ai chat',()=>openAskPfisSheet(false));
       const merchants=new Map(),cats=new Map(),accounts=new Map();
       rows.forEach(t=>{const m=t.merchant||'Unknown',c=t.category||'Uncategorized';[[merchants,m],[cats,c]].forEach(([map,name])=>{const key=discoveryNorm(name);if(!map.has(key))map.set(key,{name,count:0});map.get(key).count++;});if(t.accountCode)accounts.set(t.accountCode,t.accountLabel||t.accountCode);add('Transactions',m,[t.date,c,t.accountLabel].filter(Boolean).join(' · '),[t.transactionId,t.txnType].join(' '),()=>openDiscoveryTxn(t.transactionId),false,typeof t.signedAmount==='number'?t.signedAmount:null,t.currency||'INR');});
       merchants.forEach(m=>add('Merchants',m.name,m.count+' records in scope','merchant payee',()=>{resetDiscoveryLedger();filterLedgerByMerchant(m.name);}));
@@ -16526,7 +17102,7 @@
       let output='<div class="c-muted" style="padding:8px 10px;font-size:11px">'+esc([state.period,state.viewMode,state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].filter(Boolean).join(' · '))+(state.bootstrap?.isPartialHistory?' · History loading; results may be incomplete':'')+'</div>';
       groups.forEach((rows,kind)=>{output+='<div class="cmd-section-lbl">'+esc(kind)+'</div>'+rows.map(x=>'<button type="button" class="cmd-item" onclick="executeCommandPaletteItem(\''+x.id+'\')"><div style="min-width:0"><strong>'+esc(x.title)+'</strong><div class="c-muted" style="font-size:11px">'+esc(x.sub)+'</div></div>'+(x.amount!==null?'<span class="num">'+esc(fmtAmt(x.amount,x.currency))+'</span>':'')+'</button>').join('');});
       if(!hits.length)output+='<p class="c-muted" style="padding:12px">'+(state.masked&&/^[₹\s+-]*\d/.test(q)?'Amount search is disabled while masked.':'No matches in the selected scope.')+'</p>';
-      if(q&&isAiEnabled())output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask Guardian about this query</button>';
+      if(q&&isAiEnabled())output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask Assistant about this query</button>';
       list.innerHTML=output;
     }
 
@@ -16767,7 +17343,7 @@
         const ph = getPhilosophyState();
         const priTitles = (ph.activePriorities || []).map(p => p.title).filter(Boolean);
         return {
-          model: 'Panda Brain',
+          model: 'FINORA Assistant',
           verdict: 'Right now you are on ' + getTabDisplayName(state.tab) + ' for ' + formatPeriodLongLabel(state.period) + (mem.recentTopics && mem.recentTopics.length ? (', and I remember you recently checked ' + mem.recentTopics.slice(0, 3).join(', ') + '.') : '.'),
           bullets: [
             priTitles.length ? ('Your active priorities in PFIS_Context: ' + priTitles.join(' · ') + '.') : 'You can set 2–3 active quarterly priorities under Priorities.',
@@ -16833,7 +17409,7 @@
         {
           role: 'assistant',
           data: {
-            model: 'Panda Storyteller',
+            model: 'FINORA Assistant',
             verdict: (brief && brief.headline) ? brief.headline : ('Here is the live chapter behind your ' + pLbl + ' numbers:'),
             bullets: [
               '1. What Happened: ' + happenedLine,
@@ -16985,7 +17561,7 @@
     }
 
     function openAskPfisSheet(preserveThread) {
-      if (!isAiEnabled()) { showToast('info', 'Panda is Disabled', 'Enable Panda in Settings to use assistant chat.'); return; }
+      if (!isAiEnabled()) { showToast('info', 'FINORA Assistant is Disabled', 'Enable FINORA Assistant in Settings to use assistant chat.'); return; }
       if (state.activeSheetKind !== 'ask') {
         state.orbReturnFocusEl = document.activeElement || document.getElementById('btnCopilot');
       }
@@ -17183,7 +17759,7 @@
             ${d.recommendation ? '<div style="font-size:11.5px;color:var(--aurora-mint);border-top:1px solid var(--border);padding-top:7px;"><strong>Next Step:</strong> ' + esc(maskText(d.recommendation)) + '</div>' : ''}
             ${editsHtml}
             ${handoffHtml}
-            ${d.assumptions ? '<div class="c-muted" style="font-size:10px;"><strong>Basis:</strong> ' + esc(maskText(d.assumptions)) + (d.model && d.model !== 'Panda' ? (' · ' + esc(d.model)) : '') + '</div>' : ''}
+            ${d.assumptions ? '<div class="c-muted" style="font-size:10px;"><strong>Basis:</strong> ' + esc(maskText(d.assumptions)) + (d.model && !['Panda','FINORA Assistant'].includes(d.model) ? (' · ' + esc(d.model)) : '') + '</div>' : ''}
             ${localFollow}${followUps}
           </div>
         `;
@@ -17318,13 +17894,13 @@
           '<input type="text" class="ctx-key" style="flex:1;" value="' + esc(presetKey || '') + '" placeholder="e.g., Upcoming Travel / Bonus">' +
           '<button type="button" class="expand-btn" onclick="this.closest(\'.ctx-row-item\').remove()" title="Remove row">×</button>' +
         '</div>' +
-        '<textarea class="ctx-val" rows="2" placeholder="Describe guidance for Panda...">' + esc(presetVal || '') + '</textarea>';
+        '<textarea class="ctx-val" rows="2" placeholder="Describe guidance for FINORA Assistant...">' + esc(presetVal || '') + '</textarea>';
       wrap.appendChild(div);
     }
 
     function openAiContextSheet() {
       state.activeSheetKind = 'context';
-      openSheet('PFIS_Context — Panda Memory', '<div class="c-muted">Loading PFIS_Context from your Google Sheet...</div>');
+      openSheet('PFIS_Context — FINORA Assistant Memory', '<div class="c-muted">Loading PFIS_Context from your Google Sheet...</div>');
       google.script.run
         .withSuccessHandler(res => {
           if(state.activeSheetKind!=='context') return;
@@ -17349,12 +17925,12 @@
               <span class="c-muted" style="font-size:10px;">Prop: ${esc(d.keyProperty)} · ${(d.entries || []).length} rules</span>
             </div>
             <div class="c-muted" style="font-size:11px;margin-bottom:8px;">
-              Stored transparently in your <strong>PFIS_Context</strong> sheet tab. Panda reads these notes before every answer and never auto-edits your ledger.
+              Stored transparently in your <strong>PFIS_Context</strong> sheet tab. FINORA Assistant reads these notes before every answer and never auto-edits your ledger.
             </div>
             <div class="ask-chips" style="margin-bottom:10px;">
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Global Rules', 'Keep responses under 3 sentences per section. Track external NPS / SIP contributions separately from market returns.')">+ Global Prompt Rule</button>
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Brief Focus', 'Highlight upcoming 7-day commitments, safe daily pace, and any pending AI Action Queue items first.')">+ Brief Prompt Focus</button>
-              <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Ask Panda Rules', 'When I mention changing a category, note, or holding value, propose an Apply Change card immediately.')">+ Ask Panda Prompt</button>
+              <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Ask Panda Rules', 'When I mention changing a category, note, or holding value, propose an Apply Change card immediately.')">+ Ask FINORA Assistant Prompt</button>
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('One-Off Expense Note', 'Treat this month\\'s medical/travel/appliance bill as a one-off spike, not lifestyle creep.')">+ One-Off Note</button>
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('Savings Goal Target', 'Maintain at least 3 months of confirmed commitments in Axis/SBI Savings before extra discretionary spend.')">+ Goal Rule</button>
             </div>
@@ -17385,7 +17961,7 @@
                   return;
                 }
                 state.aiBriefCache = {};
-                showToast('ok', 'PFIS_Context Saved', 'Updated ' + saveRes.data.savedCount + ' memory rules. Refreshing Panda Brief...', { duration: 3600 });
+                showToast('ok', 'PFIS_Context Saved', 'Updated ' + saveRes.data.savedCount + ' memory rules. Refreshing FINORA Assistant Brief...', { duration: 3600 });
                 if(state.activeSheetKind==='context') { if(state.assistantReturn) returnToAssistant(); else closeSheet(); }
                 if (state.tab === 'home' || state.tab === 'flow') requestAiBriefIfNeeded(true);
               })
@@ -19174,7 +19750,7 @@
         })
         .withFailureHandler(finishErr);
 
-      const base = { sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode, reason: ed.reason || 'Applied from Panda Chat' };
+      const base = { sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode, reason: ed.reason || 'Applied from FINORA Assistant Chat' };
       if (ed.target === 'UPDATE_TXN') {
         runner.PFIS_MOBILE_UPDATE_TXN(Object.assign({}, base, { transactionId: ed.transactionId, updates: ed.updates }));
       } else if (ed.target === 'UPSERT_HOLDING') {
@@ -20798,7 +21374,7 @@
       const sp = getChartGuideSpec(chartKey);
       state.activeSheetKind = 'chartGuide';
       const aiDeepBtn = isAiEnabled()
-        ? '<button type="button" class="pill active ai-only-el" onclick="closeSheet(true); explainChart(\'' + escJsAttr(chartKey) + '\', \'' + escJsAttr(sp.title) + '\')">🐼 Deep Dive with Panda</button>'
+        ? '<button type="button" class="pill active ai-only-el" onclick="closeSheet(true); explainChart(\'' + escJsAttr(chartKey) + '\', \'' + escJsAttr(sp.title) + '\')">Deep Dive with FINORA Assistant</button>'
         : '<span class="badge teal">Offline Deterministic Guide</span>';
 
       openSheet(
@@ -21306,7 +21882,7 @@
 
     // ========================================================================
     // FINORA LIVING COMPANION ENGINE (Phases 0 - 5)
-    //   - Phase 0: Rigged Panda + Rive adapter hook + Orb fallback
+    //   - Phase 0: Rigged FINORA Assistant + Rive adapter hook + Orb fallback
     //   - Phase 1: Configuration-first controller, greetings, intensity & reduced motion
     //   - Phase 2: 5-stage illustrative loading story & non-blocking handoff
     //   - Phase 3: Surprise Me (Discover, Explore, Lighten Up, Teach Me) + context
@@ -21328,7 +21904,7 @@
         enabledMoods: ALL_MOODS.slice(),
         greetings: [
           'Welcome back. Let us see what your money supports today.',
-          'Quiet clarity first — tap anytime to explore or ask Panda.',
+          'Quiet clarity first — tap anytime to explore or ask FINORA Assistant.',
           'Everything here stays grounded in your verified ledger.'
         ],
         loadingSequence: true,
@@ -21354,7 +21930,7 @@
       const LIGHTEN_UP_POOL = [
         { id: 'lu_1', title: 'Mindful Pause', body: 'Bamboo grows slowly underground before shooting up. Quiet consistency beats dramatic bursts.', basis: 'FINORA Principle' },
         { id: 'lu_2', title: 'Calm Perspective', body: 'A single treat or family outing is not a budget crisis — it is why Security exists in the first place.', basis: 'Empty Box Philosophy' },
-        { id: 'lu_3', title: 'Panda Check-In', body: 'You do not need a perfect month to have a good financial year. Steady beats intense.', basis: 'Recover, Don\'t Regret' },
+        { id: 'lu_3', title: 'FINORA Assistant Check-In', body: 'You do not need a perfect month to have a good financial year. Steady beats intense.', basis: 'Recover, Don\'t Regret' },
         { id: 'lu_4', title: 'Zero Guilt Reminder', body: 'Numbers are weather, not report cards. Check the forecast, pack an umbrella if needed, and keep moving.', basis: 'FINORA Guide' }
       ];
 
@@ -21831,7 +22407,7 @@
 
         const lbl = document.getElementById('finoraFloatingLabel');
         if (lbl) {
-          lbl.textContent = active ? 'Panda' : (aiOn ? 'Panda' : 'Companion');
+          lbl.textContent = 'FINORA Assistant';
         }
         const nest = document.getElementById('companionOrbNest');
         if (active && nest && !nest.querySelector('.panda-svg')) {
@@ -22178,11 +22754,11 @@
         state.askThread.push({
           role: 'assistant',
           data: {
-            model: 'Panda',
+            model: 'FINORA Assistant',
             verdict: chosen.title,
             bullets: [chosen.body],
             recommendation: typeof chosen.ctaFn === 'function' && chosen.ctaLabel ? 'Open the linked view to inspect the supporting details.' : '',
-            dataBasis: chosen.basis || 'Panda',
+            dataBasis: chosen.basis || 'FINORA Assistant',
             assumptions: 'Deterministic context-aware companion insight (zero external AI call needed).',
             confidence: 'High',
             citedTransactionIds: [],
@@ -22209,7 +22785,7 @@
         const aiOn = isAiEnabled();
         const activeAction = currentSurprise ? currentSurprise.action : '';
         const card = currentSurprise || {
-          title: 'Panda',
+          title: 'FINORA Assistant',
           body: getConfiguredGreeting(),
           basis: prefs.consentGrantedAt ? 'User Preference' : 'FINORA Companion',
           ctaLabel: '',
@@ -22217,7 +22793,7 @@
         };
 
         const aiElaborateBtn = (aiOn && currentSurprise)
-          ? `<button type="button" class="pill" style="padding:4px 9px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.elaborateWithAi()">🐼 Ask Panda</button>`
+          ? `<button type="button" class="pill" style="padding:4px 9px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.elaborateWithAi()">Ask Assistant</button>`
           : '';
 
         pop.innerHTML = `
@@ -22226,7 +22802,7 @@
               <div id="companionPopoverPanda" class="panda-hero-mini" data-panda-mood="${escAttr(currentMood)}"></div>
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <strong style="font-family:var(--font-display);font-size:13px;">Panda</strong>
+                  <strong style="font-family:var(--font-display);font-size:13px;">FINORA Assistant</strong>
                   <span class="badge teal" id="companionMoodBadge" style="font-size:9.5px;">${esc(currentMood)}</span>
                 </div>
                 <div class="c-muted" style="font-size:10px;">${esc(getBrainContextLine())} · ${esc(prefs.tone.replace('_', ' '))}</div>
@@ -22267,7 +22843,7 @@
 
           <div class="companion-popover-foot">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              ${aiOn ? `<button type="button" class="pill active" style="padding:5px 12px;font-size:11px;" onclick="window.FINORA_COMPANION_CTRL.openAiChat()">Open Panda Chat →</button>` : `<span class="c-muted" style="font-size:10px;">AI Chat Off · Deterministic Mode</span>`}
+              ${aiOn ? `<button type="button" class="pill active" style="padding:5px 12px;font-size:11px;" onclick="window.FINORA_COMPANION_CTRL.openAiChat()">Open FINORA Assistant Chat →</button>` : `<span class="c-muted" style="font-size:10px;">AI Chat Off · Deterministic Mode</span>`}
             </div>
             <button type="button" class="pill" style="padding:4px 10px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.closePopover(); openCompanionStudioSheet();">⚙ Preferences</button>
           </div>
@@ -22518,23 +23094,23 @@
             </div>
             <button type="button" class="expand-btn" onclick="window.FINORA_COMPANION_CTRL.deleteMemoryNote('${escJsAttr(n.id)}')" title="Delete memory">Delete</button>
           </div>
-        `).join('') || '<div class="c-muted" style="font-size:11px;">No personal notes saved yet. Add preferences only when you want Panda to remember them.</div>';
+        `).join('') || '<div class="c-muted" style="font-size:11px;">No personal notes saved yet. Add preferences only when you want FINORA Assistant to remember them.</div>';
 
         openSheet(
-          'Panda Preferences',
+          'FINORA Assistant Preferences',
           `
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div class="story-box" style="display:flex;align-items:center;gap:14px;">
                 <div id="studioPandaMount" class="panda-hero-mini" style="width:66px;height:66px;flex-shrink:0;" data-panda-mood="${escAttr(getPersonalityMood(activeTone))}"></div>
                 <div>
-                  <strong style="font-size:13.5px;font-family:var(--font-display);">Panda Assistant</strong>
+                  <strong style="font-size:13.5px;font-family:var(--font-display);">FINORA Assistant</strong>
                   <div class="c-muted" style="font-size:11px;margin-top:2px;">Lives calmly inside your chat drawer so your dashboard stays focused on verified numbers.</div>
                 </div>
               </div>
 
               <div class="story-box">
                 <strong style="font-size:12.5px;">Personality</strong>
-                <div class="c-muted" style="font-size:10.5px;margin-bottom:8px;">Pick how Panda behaves inside chat and greets you</div>
+                <div class="c-muted" style="font-size:10.5px;margin-bottom:8px;">Pick how FINORA Assistant behaves inside chat and greets you</div>
                 <div id="studioPersonalityGrid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
                   ${personalities.map(p => `
                     <button type="button" class="pill ${activeTone === p.key ? 'active' : ''}" data-tone="${p.key}" style="display:flex;flex-direction:column;align-items:flex-start;padding:8px 10px;border-radius:10px;height:auto;text-align:left;" onclick="window.FINORA_COMPANION_CTRL.setPersonality('${p.key}')">
@@ -22550,7 +23126,7 @@
                 <strong style="font-size:12.5px;">Display &amp; Motion</strong>
                 <div class="c-muted" style="font-size:10.5px;margin-bottom:8px;">Deterministic &amp; private — never accesses camera, mic, or ledger writes.</div>
                 <div class="form-grid">
-                  <div class="kv"><span>Enable Panda Assistant</span><input type="checkbox" id="cmpEnabled" ${config.enabled ? 'checked' : ''} ${config.serverLockedOff ? 'disabled' : ''}></div>
+                  <div class="kv"><span>Enable FINORA Assistant</span><input type="checkbox" id="cmpEnabled" ${config.enabled ? 'checked' : ''} ${config.serverLockedOff ? 'disabled' : ''}></div>
                   <div class="kv"><span>Show Surprise Me Chips in Chat</span><input type="checkbox" id="cmpSurprise" ${config.surpriseMeEnabled ? 'checked' : ''}></div>
                   <div>
                     <label class="field-label">Motion Mode</label>
@@ -22768,7 +23344,7 @@
         const idleMs = Date.now() - lastActivityAt;
         if (idleMs > (config.idleDelaySeconds || 45) * 0.65 * 1000) return;
 
-        // Floating particle drifts past Panda — Panda tracks it with its eyes and occasionally tries to catch it
+        // Floating particle drifts past FINORA Assistant — FINORA Assistant tracks it with its eyes and occasionally tries to catch it
         const ff = document.getElementById('pandaDockFirefly');
         const nest = document.getElementById('companionOrbNest');
         if (ff && Math.random() < 0.72) {

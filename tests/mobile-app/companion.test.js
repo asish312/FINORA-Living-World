@@ -998,7 +998,7 @@ function testFrontendCompanion() {
   // Surprise Me directly inside chat window appends user + Panda messages
   ctrl.postSurpriseInChat('teach_me');
   assert.strictEqual(sandbox.state.askThread.length, 2);
-  assert.strictEqual(sandbox.state.askThread[1].data.model, 'Panda');
+  assert.strictEqual(sandbox.state.askThread[1].data.model, 'FINORA Assistant');
 
   // Phase 4: Idle suppression checks
   ctrl.applyBootstrapConfig({
@@ -1153,7 +1153,7 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(vm.runInContext('FINORA_COMPANION_CTRL.getPersonalityMood();', sandbox), 'curious');
   // Chart guide uses unified Panda naming (no FINORA AI) & askPfisQuick immediate mode works
   vm.runInContext('state.period = "2026-12"; openChartGuideSheet("flow");', sandbox);
-  assert.ok(elCache.sheetFooter && elCache.sheetFooter.innerHTML.includes('Deep Dive with Panda'), 'Chart guide should use Deep Dive with Panda');
+  assert.ok(elCache.sheetFooter && elCache.sheetFooter.innerHTML.includes('Deep Dive with FINORA Assistant'), 'Chart guide should use Deep Dive with FINORA Assistant');
   assert.ok(!elCache.sheetFooter.innerHTML.includes('FINORA AI'), 'Rendered sheet footer should not show stale FINORA AI branding');
   assert.doesNotThrow(() => {
     vm.runInContext('askPfisQuick("Test summary", { autoType: false });', sandbox);
@@ -1162,7 +1162,7 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(typeof sandbox.openBriefFollowUpStory, 'function', 'openBriefFollowUpStory should exist');
   const thread = vm.runInContext('state.period = "2026-12"; openBriefFollowUpStory(); state.askThread;', sandbox);
   assert.ok(thread.length === 2, 'openBriefFollowUpStory should seed user + Panda story turns');
-  assert.strictEqual(thread[1].data.model, 'Panda Storyteller');
+  assert.strictEqual(thread[1].data.model, 'FINORA Assistant');
   assert.ok(Array.isArray(thread[1].data.followUpQuestions) && thread[1].data.followUpQuestions.length >= 3, 'Should provide interactive story follow-up branches');
   // Static close button uses single × (no Done × duplicate) and zero FINORA AI user labels remain in JS templates
   const srcAfterBtnClose = indexHtml.match(/id="btnCloseSheet"[^>]*>([^<]+)</);
@@ -1639,3 +1639,183 @@ function testIntelligentSimplicity() {
   console.log('[PASS] Intelligent Simplicity search scope, privacy, deterministic financial calculations and preserved chart destinations');
 }
 testIntelligentSimplicity();
+
+
+function testWorkspaceShell() {
+  const html = read('src/mobile-app/Index.html');
+  const start = html.indexOf('    function renderWorkspaceAccountShortcuts()');
+  const end = html.indexOf('    function getAccountLabelForCode(', start);
+  assert.ok(start >= 0 && end > start);
+  function element() {
+    return {
+      children: [], dataset: {}, hidden: false,
+      set textContent(value) { this.text = value; this.children = []; },
+      get textContent() { return this.text || ''; },
+      get childElementCount() { return this.children.length; },
+      appendChild(child) { this.children.push(child); },
+      addEventListener(name, fn) { this[name] = fn; }
+    };
+  }
+  const shell = element(), list = element(), opened = [];
+  const sandbox = {
+    state: { bootstrap: null, masked: false },
+    document: {
+      getElementById: id => id === 'workspaceAccountShortcuts' ? shell : list,
+      createElement: element
+    },
+    getNormalizedAccountGroups: () => ({ all: [
+      { accountCode: 'A', label: 'Sample <bank>', group: 'Bank Account' },
+      { accountCode: 'A', label: 'Duplicate', group: 'Bank Account' },
+      { accountCode: 'C', label: 'Sample card', group: 'Credit Card' },
+      { accountCode: '', label: 'Invalid', group: 'Other' }
+    ] }),
+    openAccountDetailSheet: code => opened.push(code)
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(html.slice(start, end), sandbox);
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(shell.hidden, true);
+  sandbox.state.bootstrap = { privacy: { hideIncome: false } };
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(shell.hidden, false);
+  assert.deepStrictEqual(list.children.map(x => x.textContent), ['Bank Account','Sample <bank>','Credit Card','Sample card']);
+  const firstButton = list.children[1];
+  firstButton.click();
+  assert.deepStrictEqual(opened, ['A']);
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.strictEqual(list.children[1], firstButton, 'Repeated rendering must retain focusable elements');
+  sandbox.state.masked = true;
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(shell.hidden, true);
+  assert.equal(list.childElementCount, 0);
+  sandbox.state.masked = false;
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(list.childElementCount, 4);
+  sandbox.state.bootstrap.privacy.hideIncome = true;
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(shell.hidden, true);
+  assert.equal(list.childElementCount, 0);
+  assert.ok(html.includes('id="workspaceToolbarTitle"') && html.includes("b.setAttribute('aria-current', 'page')"));
+  assert.ok(html.includes('renderWorkspaceAccountShortcuts();'));
+  assert.ok(html.includes('home_flow_journey') && html.includes('flow_heatmap') && html.includes('plan_weather'));
+  console.log('[PASS] Workspace account shortcut grouping, deduplication, routing, focus and privacy');
+}
+testWorkspaceShell();
+
+
+function testWorkspaceContextNavigation() {
+  const html = read('src/mobile-app/Index.html');
+  const start = html.indexOf('    function openWorkspaceSection(');
+  const end = html.indexOf('    function getAccountLabelForCode(', start);
+  assert.ok(start >= 0 && end > start);
+  const events = [];
+  const sandbox = {
+    state: { bootstrap: {}, tab: 'ledger', accountGroupFilter: 'cards' },
+    document: { querySelector: selector => selector.includes('missing') ? null : {} },
+    CARD_DISPLAY_LABELS: {home_flow_journey:'Money Flow Journey'},
+    getTabDisplayName: tab => tab,
+    openExecutiveReportSheet: () => events.push('report'),
+    resetDiscoveryLedger: () => {events.push('reset'); sandbox.state.ledgerScope='month';},
+    switchTab: (tab, explicit) => events.push([tab, explicit]),
+    setAccountGroupFilter: group => {sandbox.state.accountGroupFilter=group;events.push(group);},
+    showToast: (...args) => events.push(args[0]),
+    pushNavHistory: opts => events.push(opts.cardKey),
+    scrollToAnalyticsCard: key => events.push('scroll:'+key)
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(html.slice(start,end),sandbox);
+  sandbox.openWorkspaceSection('ledger:review');
+  assert.equal(sandbox.state.ledgerQuickChip,'review');
+  assert.equal(sandbox.state.ledgerScope,'all');
+  assert.deepStrictEqual(events.slice(),['reset',['ledger',true]]);
+  events.length=0;
+  sandbox.openWorkspaceSection('ledger:all');
+  assert.equal(sandbox.state.ledgerScope,'month');
+  assert.equal(sandbox.state.ledgerQuickChip,'all');
+  events.length=0;
+  sandbox.state.tab='accounts';
+  sandbox.openWorkspaceSection('acc_banks_v7');
+  assert.deepStrictEqual(events.slice(),['all','acc_banks_v7','scroll:acc_banks_v7']);
+  assert.equal(sandbox.state.activeCardFocus,'acc_banks_v7');
+  events.length=0;
+  sandbox.openWorkspaceSection('acc_missing');
+  assert.deepStrictEqual(events.slice(),['info']);
+  events.length=0;
+  sandbox.openWorkspaceSection('invalid"><script>');
+  assert.deepStrictEqual(events.slice(),[]);
+  sandbox.openWorkspaceSection('report');
+  assert.deepStrictEqual(events.slice(),['report']);
+  sandbox.state.bootstrap=null;
+  sandbox.openWorkspaceSection('report');
+  assert.deepStrictEqual(events.slice(),['report']);
+  const links = [...html.matchAll(/onclick="openWorkspaceSection\('([^']+)'\)"/g)].map(m=>m[1]);
+  assert.equal(links.length,24);
+  for(const key of links.filter(k=>k.includes('_'))) {
+    assert.ok(html.includes('data-card-key="'+key+'"') || html.includes("renderCollapsibleCard('"+key+"'") || html.includes("'"+key+"',"),'Missing existing destination '+key);
+  }
+  assert.ok(html.includes('.side-nav-btn.active + .workspace-subnav'));
+  console.log('[PASS] Context navigation, existing destinations, ledger scope and history');
+}
+testWorkspaceContextNavigation();
+
+
+function testWorkspaceExpansion() {
+  const html=read('src/mobile-app/Index.html');
+  const source=read('src/mobile-app/workspace/Workspace.js');
+  const start=html.indexOf('    // Intelligent Workspace / Phase 1A: isolated account shortcuts.');
+  const end=html.indexOf('    function getAccountLabelForCode(code) {',start);
+  assert.equal(html.slice(start,end),source,'Generated Apps Script workspace must match editable module');
+  const state={};
+  const sandbox={state,localStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}},document:{getElementById:()=>null}};
+  vm.createContext(sandbox);
+  vm.runInContext(source,sandbox);
+  const b={dataIntegrity:{urgentActionableCount:2,actionableLooseEndsCount:5},forecast:{shortfallRisk:true,upcomingEvents:[{kind:'commitment',date:'2026-12-10'},{kind:'commitment',date:'2026-12-15'}]}};
+  assert.deepStrictEqual(Array.from(sandbox.workspaceNoticeModel(b,'Sync complete',true,'2026-12-13'),x=>x.key),['review:2','mapping:3','forecast-risk','commitment:2026-12-15']);
+  assert.deepStrictEqual(Array.from(sandbox.workspaceNoticeModel({...b,isPartialHistory:true},'History incomplete',true),x=>x.key),['sync-failed','review:2','mapping:3']);
+  assert.equal(sandbox.workspaceNoticeModel({...b,privacy:{hideIncome:true}},'',true).length,2);
+  assert.equal(sandbox.workspaceNoticeModel(b,'',false).length,2);
+  assert.equal(sandbox.workspaceNoticeModel(null,'Sync error',false)[0].key,'sync-failed');
+  assert.equal(sandbox.workspaceWidgetPrefs().story,true);
+  state.workspaceSavedViews=[{chip:'expense',scope:'month',secret:'must not persist'},{chip:'invalid',scope:'all'}];
+  assert.equal(JSON.stringify(sandbox.workspaceSavedViews()),'[{"chip":"expense","scope":"month"}]');
+  const rows=[{merchant:'B',signedAmount:5,currency:'INR'},{merchant:'A',signedAmount:-20,currency:'INR'}];
+  assert.equal(sandbox.workspaceSortLedger(rows,'amount',false)[0].merchant,'A');
+  assert.equal(sandbox.workspaceSortLedger(rows,'amount',true)[0].merchant,'B');
+  assert.equal(sandbox.workspaceEffectiveSort([rows[0],{currency:'USD'}],'amount',false),'newest');
+  assert.equal(sandbox.workspaceSortLedger(rows,'merchant',true)[0].merchant,'A');
+  const csv='date,description,amount,currency\r\n2026-12-01,"Shop, ""sample""",-50.25,INR\r\n2026-12-01,"Shop, ""sample""",-50.25,INR\r\n2026-02-30,Invalid,-3,INR\r\n2026-12-02,Other,2.00,USD';
+  const preview=sandbox.workspaceStatementPreview(csv);
+  assert.equal(preview.total,4);assert.equal(preview.valid,3);assert.equal(preview.invalid,1);assert.equal(preview.duplicates,1);
+  assert.deepStrictEqual(Array.from(preview.currencies),['INR','USD']);
+  assert.throws(()=>sandbox.workspaceStatementPreview('date,description,amount,currency\n2026-12-01,"unclosed,5,INR'));
+  assert.throws(()=>sandbox.workspaceStatementPreview('a,b\n1,2'));
+  assert.ok(!source.slice(source.indexOf('    function workspaceParseCsv(')).includes('google.script.run'));
+  assert.ok(html.includes('workspace-settings-group')&&html.includes('workspace-mobile-list')&&html.includes('workspace-table-desktop'));
+  console.log('[PASS] Workspace notification evidence, privacy, preferences, saved views, sorting, local CSV and source synchronization');
+}
+testWorkspaceExpansion();
+
+function testResponsiveWorkspaceRefinement(){
+  const html=read('src/mobile-app/Index.html');
+  const begin=html.indexOf('    function workspaceAnalyticsGroups()');
+  const end=html.indexOf('    function renderWorkspaceAnalyticsNav()',begin);
+  assert.ok(begin>=0&&end>begin);
+  const sandbox={};vm.createContext(sandbox);vm.runInContext(html.slice(begin,end),sandbox);
+  const groups=sandbox.workspaceAnalyticsGroups();
+  assert.equal(groups.length,7);
+  const keys=Array.from(groups).flatMap(g=>Array.from(g.keys));
+  assert.equal(keys.length,new Set(keys).size);
+  ['flow_canvas_v8','flow_heatmap','flow_cat_breakdown','flow_trajectory','flow_pivot','flow_wealth_prog'].forEach(k=>assert.ok(keys.includes(k)));
+  assert.equal(sandbox.workspaceAnalyticsGroup('flow_heatmap').id,'calendar');
+  assert.equal(sandbox.workspaceAnalyticsGroup('').id,'cash');
+  const m=sandbox.workspaceCategoryComparison({'2026-10':{categories:[{category:'Food',netConsumption:50}]},'2026-11':{categories:[{category:'Food',netConsumption:70},{category:'Rent',netConsumption:200}]},'2026-12':{categories:[{category:'Food',netConsumption:100}]}},'2026-11');
+  assert.deepStrictEqual(Array.from(m.periods),['2026-10','2026-11']);
+  assert.equal(m.rows.find(r=>r.name==='Food').total,120);
+  assert.equal(m.rows.find(r=>r.name==='Rent').total,200);
+  assert.ok(html.includes('isAccountWorkspace:true')&&html.includes('workspace-account-overview'));
+  assert.ok(html.includes('class="workspace-analytics-grid')||html.includes('grid-cards workspace-analytics-grid'));
+  assert.ok(html.includes('if(state.masked||nums.length<2)return'));
+  assert.ok(html.includes('aria-label="Open FINORA Assistant"'));
+  console.log('[PASS] Focused analytics groups, category comparison, responsive account workspace and assistant naming');
+}
+testResponsiveWorkspaceRefinement();
