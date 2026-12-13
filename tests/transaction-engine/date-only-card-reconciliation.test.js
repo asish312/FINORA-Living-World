@@ -100,3 +100,26 @@ test('existing reference match and explicit alias match remain supported', () =>
   prior.rawBody += ' DEMO_CC'; incoming.rawEvidence += ' DEMO_CC';
   assert.equal(ctx.pfisFindCrossChannelMatch(incoming, 'EMAIL', incoming.merchant).reason, 'date_amount_account_counterparty_match');
 });
+
+test('SBI and SBI Card aliases reconcile in both source orders, without changing savings identity',()=>{
+  for(const bankFirst of ['SBI','SBI Card']){
+    const {ctx,existing,incoming}=setup();
+    existing.bank=bankFirst; incoming.bank=bankFirst==='SBI'?'SBI Card':'SBI';
+    assert.equal(ctx.pfisFindCrossChannelMatch(incoming,'EMAIL',incoming.merchant).status,'MATCHED');
+    assert.equal(ctx.pfisNormalizeBankForAccount_('SBI','Savings Account'),'sbi');
+    assert.equal(ctx.pfisNormalizeBankForAccount_('SBI','Credit Card'),'sbicard');
+    assert.equal(ctx.pfisNormalizeBankForAccount_('Axis','Credit Card'),'axis');
+    incoming.accountType='Savings Account';incoming.bank='SBI';
+    assert.notEqual(ctx.pfisFindCrossChannelMatch(incoming,'EMAIL',incoming.merchant).status,'MATCHED');
+  }
+});
+test('SBI alias supports strong reference and remains a same-channel date-only candidate',()=>{
+  const {ctx,existing,prior,incoming}=setup();
+  existing.bank='SBI';incoming.bank='SBI Card';
+  const candidate=ctx.pfisFindSameChannelDuplicate(incoming,'SMS',incoming.merchant);
+  assert.equal(candidate.dateOnlyMatch,true);
+  assert.equal(candidate.exactDateTime,false);
+  assert.equal(candidate.referenceMatch,false);
+  prior.extractedReferenceNo='DEMO-REF';incoming.refNo='DEMO-REF';
+  assert.equal(ctx.pfisFindStrongReferenceMatch_(incoming,'EMAIL').status,'MATCHED');
+});

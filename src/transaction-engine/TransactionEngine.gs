@@ -1167,7 +1167,7 @@ function pfisRecoverProcessingSource(source, txnString, params, requestId) {
     const reconcileConfig = pfisResolveConfig(parsed, source.rawBody || '');
     const canonical = pfisGetTransaction(source.linkedTxnId, false);
     if (recoveryMeta.phase !== 'PAYMENT_EVENT_RECONCILE' || (canonical && pfisSameMoney(canonical.amount, parsed.amount) &&
-        pfisNormalizeBank(canonical.bank) === pfisNormalizeBank(parsed.bank) &&
+        pfisNormalizeBankForAccount_(canonical.bank, canonical.accountType) === pfisNormalizeBankForAccount_(parsed.bank, parsed.accountType) &&
         pfisNormalizeAccountType(canonical.accountType) === pfisNormalizeAccountType(parsed.accountType)))
       pfisEnrichBlankTransactionFields(source.linkedTxnId, parsed, reconcileRules, reconcileConfig, requestId);
     pfisAppendChangeOnce('source-reconciled:' + source.sourceId, {
@@ -1304,13 +1304,13 @@ function pfisAreCounterpartyVariants(a, b) {
  */
 function pfisGetEvidenceAccountIdentity(rawEvidence, fallbackAccount, explicitAlias, bank, accountType) {
   const raw = pfisNormalizeMerchant(pfisAlertBody_(rawEvidence)).replace(/\s+/g, '');
-  const bankKey = pfisNormalizeBank(bank), typeKey = pfisNormalizeAccountType(accountType);
+  const bankKey = pfisNormalizeBankForAccount_(bank, accountType), typeKey = pfisNormalizeAccountType(accountType);
   const id = pfisNormalizeAccountIdentifier(pfisExtractAccountIdentifier(rawEvidence));
   const compact = function (v) { return pfisNormalizeMerchant(v).replace(/\s+/g, ''); };
   const matches = [], numeric = [], textual = [];
   pfisGetConfigRows().forEach(function (cfg) {
     if (!pfisCleanText(cfg.account) || pfisCleanText(cfg.merchantContains) ||
-        (bankKey && pfisNormalizeBank(cfg.bank) !== bankKey) ||
+        (bankKey && pfisNormalizeBankForAccount_(cfg.bank, cfg.accountType) !== bankKey) ||
         (typeKey && pfisNormalizeAccountType(cfg.accountType) !== typeKey)) return;
     const account = pfisCleanText(cfg.account), suffix = pfisCleanText(cfg.accountCardSuffix);
     const isNumeric = /^(?:[x*]*\d{4,8})$/i.test(suffix.replace(/[\s-]/g, ''));
@@ -1396,7 +1396,7 @@ function pfisFindStrongReferenceMatch_(incoming, sourceType) {
   if (!reference) return { status: 'NO_MATCH' };
   const index = pfisBuildSourceIndex(), matches = [], conflicts = [];
   pfisReadTransactions().forEach(function (existing) {
-    if (pfisIsRejectedTransaction_(existing) || pfisNormalizeBank(existing.bank) !== pfisNormalizeBank(incoming.bank)) return;
+    if (pfisIsRejectedTransaction_(existing) || pfisNormalizeBankForAccount_(existing.bank, existing.accountType) !== pfisNormalizeBankForAccount_(incoming.bank, incoming.accountType)) return;
     (index[existing.transactionId] || []).forEach(function (source) {
       if ((pfisNormalizeReference(source.extractedReferenceNo) || pfisNormalizeReference(existing.refNo)) !== reference ||
           !pfisSameCalendarDay(source.extractedDate, incoming.datetime)) return;
@@ -1626,7 +1626,7 @@ function pfisLinkPaymentEventSource(match, parsed, evidenceText, params, request
   });
   const canonical = pfisGetTransaction(transactionId, false);
   if (canonical && pfisSameMoney(canonical.amount, parsed.amount) &&
-      pfisNormalizeBank(canonical.bank) === pfisNormalizeBank(parsed.bank) &&
+      pfisNormalizeBankForAccount_(canonical.bank, canonical.accountType) === pfisNormalizeBankForAccount_(parsed.bank, parsed.accountType) &&
       pfisNormalizeAccountType(canonical.accountType) === pfisNormalizeAccountType(parsed.accountType))
     pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, configResult, requestId);
   pfisAppendChangeOnce('payment-event-source-linked:' + sourceId, {
@@ -1668,7 +1668,7 @@ function pfisSbiDateOnlySpendEvidence_(rawEvidence, amount, date, merchant, iden
 }
 
 function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMerchant) {
-  const sameBank = pfisNormalizeBank(existing.bank) === pfisNormalizeBank(incoming.bank);
+  const sameBank = pfisNormalizeBankForAccount_(existing.bank, existing.accountType) === pfisNormalizeBankForAccount_(incoming.bank, incoming.accountType);
   if (!sameBank) return { kind: 'NO_MATCH' };
 
   const existingMerchant = pfisNormalizeMerchant(existing.merchant);
@@ -1744,7 +1744,7 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
       // Source-visible suffix and matching purchase sentence can corroborate
       // the SMS/email pair even when Config cannot resolve the account alias.
       // This never assigns an account or clears an unrelated review.
-      if (pfisNormalizeBank(existing.bank) === 'sbicard' &&
+      if (pfisNormalizeBankForAccount_(existing.bank, existing.accountType) === 'sbicard' &&
           existingType === 'creditcard' && incomingType === 'creditcard' &&
           !pfisIsPrecision(existingSource.datePrecision) && !pfisIsPrecision(incoming.datePrecision)) {
         const oldEvidence = pfisSbiDateOnlySpendEvidence_(existingSource.rawBody,
@@ -1758,7 +1758,7 @@ function pfisAssessCrossCandidate(existing, existingSource, incoming, incomingMe
       }
       const rawOld = pfisNormalizeAccountIdentifier(pfisExtractAccountIdentifier(existingSource.rawBody));
       const rawNew = pfisNormalizeAccountIdentifier(pfisExtractAccountIdentifier(incoming.rawEvidence));
-      const sbiSpendTemplate = pfisNormalizeBank(existing.bank) === 'sbicard' &&
+      const sbiSpendTemplate = pfisNormalizeBankForAccount_(existing.bank, existing.accountType) === 'sbicard' &&
         /\bspent on your SBI Credit Card\b/i.test(existingSource.rawBody || '') &&
         /\bspent on your SBI Credit Card\b/i.test(incoming.rawEvidence || '');
       if (!sbiSpendTemplate && existingType && existingType === incomingType && existingId && existingId === incomingId &&
@@ -1819,7 +1819,7 @@ function pfisFindSameChannelDuplicate(incoming, sourceType, merchant) {
     if (!relevantSources.length) return;
 
     const sameAmount = pfisSameMoney(existing.amount, incoming.amount);
-    const sameBank = pfisNormalizeBank(existing.bank) === pfisNormalizeBank(incoming.bank);
+    const sameBank = pfisNormalizeBankForAccount_(existing.bank, existing.accountType) === pfisNormalizeBankForAccount_(incoming.bank, incoming.accountType);
     const incomingMerchantKey = pfisNormalizeMerchant(merchant || incoming.merchant);
     const existingMerchant = pfisNormalizeMerchant(existing.merchant);
     const sameMerchant = pfisIsMatchableMerchant(existingMerchant) &&
@@ -2596,7 +2596,7 @@ function pfisArchiveConfirmedDuplicate(transactionId, duplicateOf, reason, actor
   // but do not automatically merge incompatible financial facts in that case.
   if (primaryFlag === 'SOURCE_CONFLICT' &&
       (!pfisSameMoney(primary.amount, record.amount) ||
-       pfisNormalizeBank(primary.bank) !== pfisNormalizeBank(record.bank) ||
+       pfisNormalizeBankForAccount_(primary.bank, primary.accountType) !== pfisNormalizeBankForAccount_(record.bank, record.accountType) ||
        !pfisSameCalendarDay(primary.dateTime, record.dateTime) ||
        (primary.account && record.account && pfisNormalizeMerchant(primary.account) !== pfisNormalizeMerchant(record.account)) ||
        (primary.accountType && record.accountType && pfisNormalizeAccountType(primary.accountType) !== pfisNormalizeAccountType(record.accountType)) ||
@@ -3765,7 +3765,7 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
   if (pfisIsRejectedTransaction_(existing)) return;
   const account = pfisResolveCanonicalAccount(ruleResult, configResult);
   if (!pfisSameMoney(existing.amount, parsed.amount) ||
-      pfisNormalizeBank(existing.bank) !== pfisNormalizeBank(parsed.bank) ||
+      pfisNormalizeBankForAccount_(existing.bank, existing.accountType) !== pfisNormalizeBankForAccount_(parsed.bank, parsed.accountType) ||
       (existing.accountType && parsed.accountType && pfisNormalizeAccountType(existing.accountType) !== pfisNormalizeAccountType(parsed.accountType)) ||
       (existing.account && account && pfisNormalizeMerchant(existing.account) !== pfisNormalizeMerchant(account)) ||
       (configResult && configResult.ambiguous)) return;
@@ -4347,7 +4347,7 @@ function pfisGetConfigRows() {
 function pfisResolveConfig(parsed, rawEvidence) {
   const defaults = { account: '', cardName: '', instrument: parsed.instrument || '', isInternal: false, ambiguous: false, unresolved: true };
   const identifier = pfisNormalizeAccountIdentifier(pfisExtractAccountIdentifier(rawEvidence));
-  const bankKey = pfisNormalizeBank(parsed.bank);
+  const bankKey = pfisNormalizeBankForAccount_(parsed.bank, parsed.accountType);
   const typeKey = pfisNormalizeAccountType(parsed.accountType);
   const merchantKey = pfisNormalizeMerchant(parsed.merchant);
   const rawText = pfisSanitizeRawText(pfisAlertBody_(rawEvidence), false);
@@ -4366,7 +4366,7 @@ function pfisResolveConfig(parsed, rawEvidence) {
     if (explicitAccountIdentity.explicit &&
         pfisNormalizeMerchant(cfg.account) !== pfisNormalizeMerchant(explicitAccountIdentity.value)) return;
     if (!pfisString(cfg.bank) && !pfisString(cfg.accountType) && !pfisString(cfg.accountCardSuffix) && !pfisString(cfg.merchantContains) && !pfisString(cfg.textPattern)) return;
-    if (pfisString(cfg.bank) && pfisNormalizeBank(cfg.bank) !== bankKey) return;
+    if (pfisString(cfg.bank) && pfisNormalizeBankForAccount_(cfg.bank, cfg.accountType) !== bankKey) return;
     const cfgType = pfisNormalizeAccountType(cfg.accountType);
     if (cfgType && typeKey && cfgType !== typeKey) return;
     const cfgMerchant = pfisNormalizeMerchant(cfg.merchantContains);
@@ -4843,6 +4843,15 @@ function pfisNormalizeAccountType(value) {
   if (text.indexOf('wallet') >= 0) return 'wallet';
   if (text === 'cash') return 'cash';
   return text;
+}
+
+// SBI savings and SBI credit cards are distinct issuer/account namespaces.
+function pfisNormalizeBankForAccount_(bank, accountType) {
+  const bankKey = pfisNormalizeBank(bank);
+  if (bankKey === 'sbi' && pfisNormalizeAccountType(accountType) === 'creditcard') {
+    return 'sbicard';
+  }
+  return bankKey;
 }
 
 function pfisNormalizeBank(value) {

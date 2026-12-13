@@ -98,3 +98,13 @@ test('matching merchant-specific Config row within verified account retains exis
   assert.equal(result.instrument,'UPI');
   assert.equal(result.isInternal,true);
 });
+
+test('SBI credit card alias resolves same configured suffix without mapping savings to a card',()=>{
+  const {ctx,parsed,raw}=setup();
+  parsed.bank='SBI';
+  assert.equal(ctx.pfisResolveConfig(parsed,raw).account,'DEMO_CASHBACK_CC');
+  assert.equal(ctx.pfisGetEvidenceAccountIdentity(raw,'','','SBI','Credit Card').value,'DEMO_CASHBACK_CC');
+  parsed.accountType='Savings Account';
+  assert.equal(ctx.pfisResolveConfig(parsed,raw).account,'');
+  assert.equal(ctx.pfisGetEvidenceAccountIdentity(raw,'','','SBI','Savings Account').explicit,false);
+});
