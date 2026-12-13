@@ -1,0 +1,3 @@
+# Intelligent Simplicity — FINORA
+
+2026-12-13: compact mutation receipts enabled for quick approval, verifier resolve, mindful tags and review drawer approval. Existing audited write, locks, validation, flush and cache invalidation preserved; default callers still get full bootstrap. Receipt logs elapsedMs; client refreshes full analytics separately, labels prior snapshot and retains quick request IDs while awaiting confirmation. Cache TTL limitations remain. Primary assistant labels use Ask FINORA; typing delay is opt-in. Syntax checked, not live latency measured. Full edit/bulk paths, incremental analytics, browser/real Sheets validation remain open.

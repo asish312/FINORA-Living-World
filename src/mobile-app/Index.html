@@ -5014,13 +5014,13 @@
       <div class="nav-breadcrumb-bar" id="finoraBreadcrumbBar" aria-label="Navigation breadcrumb"></div>
     </header>
 
-    <main class="main" id="mainView"></main>
+    <div id="finoraReconcileNotice" role="status" hidden style="padding:8px 12px;font-size:11px;color:var(--text);background:var(--surface-solid);border-bottom:1px solid var(--accent-border);">Change saved · refreshing calculations. Figures are from the previous snapshot until sync completes.</div><main class="main" id="mainView"></main>
 
     <div class="finora-ai-floating-wrap" id="finoraCompanionWrap">
       <div class="companion-bubble" id="companionBubble" role="status" aria-live="polite" hidden></div>
-      <div class="companion-popover" id="companionPopover" role="dialog" aria-label="FINORA Assistant" hidden></div>
+      <div class="companion-popover" id="companionPopover" role="dialog" aria-label="Ask FINORA" hidden></div>
       <span class="panda-dock-firefly" id="pandaDockFirefly" aria-hidden="true"></span>
-      <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Open FINORA Assistant" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
+      <button type="button" class="finora-ai-orb-btn" id="btnCopilot" data-orb-state="idle" aria-label="Ask FINORA" aria-haspopup="dialog" aria-expanded="false" aria-busy="false">
         <span class="finora-compass-dock" id="finoraCompassDock" aria-hidden="true"></span>
         <span class="companion-orb-nest" id="companionOrbNest" aria-hidden="true"></span>
         <span class="aurora-orb" id="auroraOrbFallback" aria-hidden="true">
@@ -5047,7 +5047,7 @@
             <rect class="orb-wave-bar b3" x="18.5" y="12" width="2" height="8" rx="1" fill="#9B83FF"/>
           </svg>
         </span>
-        <span class="finora-ai-label" id="finoraFloatingLabel">FINORA Assistant</span>
+        <span class="finora-ai-label" id="finoraFloatingLabel">Ask FINORA</span>
         <span class="kbd-hint ai-only-el">⌘K</span>
       </button>
     </div>
@@ -6918,6 +6918,7 @@
           const prevViewMode = state.viewMode;
           const full = res.data;
           full.isPartialHistory = false;
+          finoraSetReconcilePending(false);
           state.bootstrap = full;
           syncPandaPresence(full);
           state.historyHydrated = true;
@@ -6988,6 +6989,7 @@
             if (seq !== state.bootSeq) return;
             stopAnimatedLoader();
             state.historyHydrated = !Boolean(res.data && res.data.isPartialHistory);
+            finoraSetReconcilePending(Boolean(res.data && res.data.isPartialHistory && state.mutationReconcilePending));
             applyBootstrapData(res.data, res.meta);
             animateFinoraCompassArrival(compassFlight);
             if (res.data && res.data.isPartialHistory) {
@@ -8424,7 +8426,7 @@
         .withFailureHandler(err => showToast('err', 'Tag Save Error', (err && err.message) || 'Server error.'))
         .PFIS_MOBILE_UPDATE_TXN({
           sessionTicket: SESSION_TICKET,
-          requestId: generateUuid(),
+          requestId: generateUuid(), receiptOnly: true,
           transactionId: txnId,
           period: state.period,
           viewMode: state.viewMode,
@@ -9182,6 +9184,8 @@
       showToast('info', 'Confirming ' + txnId, 'Updating Transaction Log & Change Log...', { duration: 2200 });
       const updates = { needsReview: false, reviewStatus: 'Approved', reviewReason: '', validationFlag: 'VALID' };
       if (purposeText) updates.userNotes = purposeText;
+      const mutationKey='review:'+txnId;
+      const requestId=finoraMutationRequestId(mutationKey,updates);
       google.script.run
         .withSuccessHandler(res => {
           if (!res || !res.success) {
@@ -9190,6 +9194,7 @@
             return;
           }
           showToast('ok', 'Confirmed ' + txnId, purposeText ? ('Saved purpose "' + purposeText + '" and cleared from review queue.') : 'Saved to Transaction Log and cleared from review queue.', { duration: 3200 });
+          finoraMutationComplete(mutationKey,btnEl);
           refreshBootstrapFromAction(res);
         })
         .withFailureHandler(err => {
@@ -9198,7 +9203,7 @@
         })
         .PFIS_MOBILE_UPDATE_TXN({
           sessionTicket: SESSION_TICKET,
-          requestId: generateUuid(),
+          requestId: requestId, receiptOnly: true,
           transactionId: txnId,
           period: state.period,
           viewMode: state.viewMode,
@@ -9220,6 +9225,8 @@
         btnEl.textContent = action === 'DISMISS' ? 'Dismissing…' : 'Applying…';
       }
       showToast('info', (action === 'DISMISS' ? 'Dismissing ' : 'Applying ') + queueId, 'Updating AI Action Queue & audited ledger...', { duration: 2200 });
+      const mutationKey='verifier:'+queueId;
+      const requestId=finoraMutationRequestId(mutationKey,{action,userNotes});
       google.script.run
         .withSuccessHandler(res => {
           if (!res || !res.success) {
@@ -9229,6 +9236,7 @@
           }
           showToast('ok', action === 'DISMISS' ? ('Dismissed ' + queueId) : ('Applied ' + queueId),
             action === 'DISMISS' ? 'Marked REJECTED in AI Action Queue.' : 'Applied Gemini proposal & updated Transaction Log.', { duration: 3400 });
+          finoraMutationComplete(mutationKey,btnEl);
           refreshBootstrapFromAction(res);
         })
         .withFailureHandler(err => {
@@ -9237,7 +9245,7 @@
         })
         .PFIS_MOBILE_RESOLVE_AI_ACTION({
           sessionTicket: SESSION_TICKET,
-          requestId: generateUuid(),
+          requestId: requestId, receiptOnly: true,
           queueId: queueId,
           action: action,
           userNotes: userNotes,
@@ -11242,7 +11250,7 @@
             <div class="recovery-calm-card">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span class="chapter-chip why">Recover, Don't Regret · Calm Adjustment</span>
-                <button type="button" class="expand-btn ai-only-el" onclick="askPfisQuick('Help me review a calm recovery plan aligned with my active quarterly priorities.')">Discuss with FINORA Assistant →</button>
+                <button type="button" class="expand-btn ai-only-el" onclick="askPfisQuick('Help me review a calm recovery plan aligned with my active quarterly priorities.')">Ask FINORA →</button>
               </div>
               <strong style="font-size:12.5px;">${esc(recPlan.title)}</strong>
               <div class="c-muted" style="font-size:11px;line-height:1.42;">${esc(maskText(recPlan.reason))}</div>
@@ -11750,7 +11758,7 @@
         <div id="chartSalaryBurn" class="echart-box"></div>
         <div class="chart-story-strip">
           <div style="flex:1;min-width:200px;">${esc(maskText(runwayStory.twoSentenceStory))}</div>
-          <button class="explain-btn" onclick="explainChart('salaryBurn', 'Runway Gauge — Flight Path')">Ask Assistant</button>
+          <button class="explain-btn" onclick="explainChart('salaryBurn', 'Runway Gauge — Flight Path')">Ask FINORA</button>
         </div>
         <div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Formula:</span><span>Safe/Day = (${hideInc ? 'Salary Pool' : fmtAmt(sb.salaryPool)} − Spent ${fmtAmt(sb.totalOutflowFromSalary)} − Unpaid Fixed ${fmtAmt(sb.remainingUnpaidCommitments || 0)}) ÷ ${sb.remainingDays || 1} remaining days.</span></div>
       `;
@@ -11769,7 +11777,7 @@
         <div id="chartConstellation" class="echart-box tall" style="height:290px;"></div>
         <div class="chart-story-strip">
           <div style="flex:1;min-width:200px;">${esc(maskText(constStory.twoSentenceStory))}</div>
-          <button class="explain-btn" onclick="explainChart('constellation', 'Merchant Constellation')">Ask Assistant</button>
+          <button class="explain-btn" onclick="explainChart('constellation', 'Merchant Constellation')">Ask FINORA</button>
         </div>
       `;
 
@@ -11842,7 +11850,7 @@
       const treemapBadge = topCat ? '<span class="badge">' + (a.categories || []).length + ' cats</span>' : '<span class="badge">0 cats</span>';
       const heatmapBadge = '<span class="badge ok">Rhythm ' + streaks.calmStreakMax + 'd</span>';
 
-      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">Ask Assistant</button>';
+      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">Ask FINORA</button>';
       const fsBtn = (key, title) => '<button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">⤢</button>';
 
       const anaSubText = formatPeriodLongLabel(state.period) + ' · Interactive Money River, Financial Universe Map, Spending DNA & Multi-Month Diagnostics.';
@@ -14056,7 +14064,21 @@
       return list.find(x => x.caseId === caseId) || null;
     }
 
+
+    function finoraMutationRequestId(key,payload){
+      const signature=JSON.stringify(payload);state.finoraMutationIds=state.finoraMutationIds||Object.create(null);
+      const prev=state.finoraMutationIds[key];if(prev&&prev.signature===signature)return prev.id;
+      const id=generateUuid();state.finoraMutationIds[key]={signature,id};return id;
+    }
+    function finoraMutationComplete(key,button){if(state.finoraMutationIds)delete state.finoraMutationIds[key];if(button){button.disabled=true;button.textContent='Saved · syncing…';}}
+    function finoraSetReconcilePending(pending){state.mutationReconcilePending=Boolean(pending);const el=document.getElementById('finoraReconcileNotice');if(el)el.hidden=!pending;}
+
     function refreshBootstrapFromAction(res) {
+      if ((res && res.data && res.data.receiptOnly) || state.mutationReconcilePending) {
+        finoraSetReconcilePending(true);
+        loadBootstrap(state.period,state.viewMode,{fullOnly:true,forceRefresh:true});
+        return;
+      }
       if (res && res.data && res.data.bootstrap) {
         applyBootstrapData(res.data.bootstrap, res.meta);
       } else {
@@ -14269,7 +14291,7 @@
             btn.disabled = false; btn.textContent = 'Approve'; errEl.textContent = err.message || 'Server error.';
           })
           .PFIS_MOBILE_UPDATE_TXN({
-            sessionTicket: SESSION_TICKET, requestId: generateUuid(), transactionId: txnId,
+            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason,
             updates: { needsReview: false, reviewStatus: 'Approved', reviewReason: '', validationFlag: 'VALID' }
           });
@@ -14852,7 +14874,7 @@
               <span class="badge teal">${esc(acc.institution)} · ${esc(acc.accountType)}</span>
               <span class="badge ${acc.balanceVerification === 'Verified' ? 'ok' : 'warn'}">${esc(acc.reconciliationStatus)}</span>
             </div>
-            <button class="explain-btn" onclick="explainAccount('${escJsAttr(acc.accountCode)}')">Ask Assistant</button>
+            <button class="explain-btn" onclick="explainAccount('${escJsAttr(acc.accountCode)}')">Ask FINORA</button>
           </div>
 
           <div class="recon-strip">
@@ -15079,7 +15101,7 @@
       const netWorthHeroHtml = renderCollapsibleCard(
         'acc_networth',
         'Net Worth Storyline — Verified Trajectory & Plan Projection',
-        '<span class="badge teal num">' + fmtAmt(w.trackedNetWorth) + '</span>' + chartGuideBtn('netWorth') + '<button class="explain-btn ai-only-el" onclick="event.stopPropagation(); explainChart(\'netWorthStoryline\', \'Net Worth Storyline\')">Ask Assistant</button><button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(\'netWorthStoryline\', \'Net Worth Storyline\')">⤢</button>',
+        '<span class="badge teal num">' + fmtAmt(w.trackedNetWorth) + '</span>' + chartGuideBtn('netWorth') + '<button class="explain-btn ai-only-el" onclick="event.stopPropagation(); explainChart(\'netWorthStoryline\', \'Net Worth Storyline\')">Ask FINORA</button><button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(\'netWorthStoryline\', \'Net Worth Storyline\')">⤢</button>',
         netWorthBody,
         'span-2',
         true
@@ -15322,7 +15344,7 @@
         ` : ''}
       `;
 
-      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">Ask Assistant</button>';
+      const exBtn = (key, title) => '<button class="explain-btn" onclick="event.stopPropagation(); explainChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">Ask FINORA</button>';
       const fsBtn = (key, title) => '<button class="expand-btn" onclick="event.stopPropagation(); openFullScreenChart(&#39;' + key + '&#39;, &#39;' + title + '&#39;)">⤢</button>';
 
       document.getElementById('mainView').innerHTML = `
@@ -16309,10 +16331,10 @@
 
           <div class="ask-card">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <span class="story-box-title" style="color:var(--invest);">FINORA Assistant</span>
+              <span class="story-box-title" style="color:var(--invest);">Ask FINORA</span>
               <div style="display:flex;gap:5px;">
                 <button class="expand-btn" onclick="openAiContextSheet()">Context</button>
-                <button class="ask-btn-animated" onclick="openAskPfisSheet(false)">FINORA Assistant</button>
+                <button class="ask-btn-animated" onclick="openAskPfisSheet(false)">Ask FINORA</button>
               </div>
             </div>
             <div class="ask-chips">
@@ -16353,7 +16375,7 @@
               <div class="hero-val num c-income">${hs.score} <span style="font-size:13px;color:var(--muted);">/ 100</span></div>
               <div class="c-muted" style="font-size:11px;">Calculated Metric · Grade: <strong>${esc(hs.grade)}</strong></div>
             </div>
-            <button class="explain-btn" onclick="explainChart('healthScore', 'Financial Health Score')">Ask Assistant</button>
+            <button class="explain-btn" onclick="explainChart('healthScore', 'Financial Health Score')">Ask FINORA</button>
           </div>
           ${rows}
           <div class="c-muted" style="font-size:10.5px;border-top:1px solid var(--border);padding-top:8px;">${esc(hs.basisNote)}</div>
@@ -17296,7 +17318,7 @@
         output+='<div class="cmd-section-lbl">'+hits.length+' matching results'+(hits.length===40?' · first 40':'')+'</div>'+hits.map(x=>row(x)).join('');
         if(!hits.length)output+='<p class="c-muted" style="padding:12px">'+(state.masked&&/^[₹\s+-]*\d/.test(q)?'Amount search is disabled while masked.':'No matches in this scope. Try another term or all loaded history.')+'</p>';
       }
-      if(q&&isAiEnabled()&&!state.masked&&!state.bootstrap?.privacy?.hideIncome)output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask FINORA Assistant about this query ↗</button>';
+      if(q&&isAiEnabled()&&!state.masked&&!state.bootstrap?.privacy?.hideIncome)output+='<div class="cmd-section-lbl">Optional intelligence</div><button type="button" class="cmd-item" onclick="closeCommandPalette();askPfisQuick(\''+escJsAttr(q)+'\')">Ask FINORA about this query ↗</button>';
       list.innerHTML=output;const items=Array.from(list.querySelectorAll('[data-discovery-id]'));
       finoraDiscoveryActive=items.length?0:-1;discoveryFirst=hits[0]?.id||null;syncFinoraDiscoveryActive(items);
     }
@@ -17639,7 +17661,7 @@
       const o = opts || {};
       cancelAskAutoType();
       state.lastAskQuestion = q;
-      const shouldType = o.autoType !== false && isLiveMotionEnabled();
+      const shouldType = o.autoType === true && isLiveMotionEnabled();
       state.askPromptsHidden = true;
       openAskPfisSheet(true);
       const inp = document.getElementById('askPfisInput');
@@ -17784,14 +17806,14 @@
       `;
 
       openSheet(
-        'FINORA Assistant',
+        'Ask FINORA',
         `
           <div class="ai-modern-header">
             <div class="ai-modern-brand">
               ${companionOn ? renderAssistantGuardian() : renderAuroraOrbHtml('', state.orbState, 'orbGradHero')}
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <strong style="font-family:var(--font-display);font-size:14.5px;letter-spacing:0.03em;">FINORA Assistant</strong>
+                  <strong style="font-family:var(--font-display);font-size:14.5px;letter-spacing:0.03em;">Ask FINORA</strong>
                   <span class="badge teal" style="font-size:9.5px;"><span class="live-pulse-dot"></span> ${esc(tabLabel)} · ${esc(state.period)}</span>
                 </div>
                 <div class="c-muted" id="finoraAiLiveStatus" style="font-size:10.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
@@ -21564,7 +21586,7 @@
       const sp = getChartGuideSpec(chartKey);
       state.activeSheetKind = 'chartGuide';
       const aiDeepBtn = isAiEnabled()
-        ? '<button type="button" class="pill active ai-only-el" onclick="closeSheet(true); explainChart(\'' + escJsAttr(chartKey) + '\', \'' + escJsAttr(sp.title) + '\')">Deep Dive with FINORA Assistant</button>'
+        ? '<button type="button" class="pill active ai-only-el" onclick="closeSheet(true); explainChart(\'' + escJsAttr(chartKey) + '\', \'' + escJsAttr(sp.title) + '\')">Ask FINORA</button>'
         : '<span class="badge teal">Offline Deterministic Guide</span>';
 
       openSheet(
@@ -22601,7 +22623,7 @@
 
         const lbl = document.getElementById('finoraFloatingLabel');
         if (lbl) {
-          lbl.textContent = 'FINORA Assistant';
+          lbl.textContent = 'Ask FINORA';
         }
         const nest = document.getElementById('companionOrbNest');
         if (active && nest && !nest.querySelector('.panda-svg')) {
@@ -22987,7 +23009,7 @@
         };
 
         const aiElaborateBtn = (aiOn && currentSurprise)
-          ? `<button type="button" class="pill" style="padding:4px 9px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.elaborateWithAi()">Ask Assistant</button>`
+          ? `<button type="button" class="pill" style="padding:4px 9px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.elaborateWithAi()">Ask FINORA</button>`
           : '';
 
         pop.innerHTML = `
@@ -22996,7 +23018,7 @@
               <div id="companionPopoverPanda" class="panda-hero-mini" data-panda-mood="${escAttr(currentMood)}"></div>
               <div style="min-width:0;">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <strong style="font-family:var(--font-display);font-size:13px;">FINORA Assistant</strong>
+                  <strong style="font-family:var(--font-display);font-size:13px;">Ask FINORA</strong>
                   <span class="badge teal" id="companionMoodBadge" style="font-size:9.5px;">${esc(currentMood)}</span>
                 </div>
                 <div class="c-muted" style="font-size:10px;">${esc(getBrainContextLine())} · ${esc(prefs.tone.replace('_', ' '))}</div>
@@ -23037,7 +23059,7 @@
 
           <div class="companion-popover-foot">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              ${aiOn ? `<button type="button" class="pill active" style="padding:5px 12px;font-size:11px;" onclick="window.FINORA_COMPANION_CTRL.openAiChat()">Open FINORA Assistant Chat →</button>` : `<span class="c-muted" style="font-size:10px;">AI Chat Off · Deterministic Mode</span>`}
+              ${aiOn ? `<button type="button" class="pill active" style="padding:5px 12px;font-size:11px;" onclick="window.FINORA_COMPANION_CTRL.openAiChat()">Ask FINORA →</button>` : `<span class="c-muted" style="font-size:10px;">AI Chat Off · Deterministic Mode</span>`}
             </div>
             <button type="button" class="pill" style="padding:4px 10px;font-size:10.5px;" onclick="window.FINORA_COMPANION_CTRL.closePopover(); openCompanionStudioSheet();">⚙ Preferences</button>
           </div>
@@ -23297,7 +23319,7 @@
               <div class="story-box" style="display:flex;align-items:center;gap:14px;">
                 <div id="studioPandaMount" class="panda-hero-mini" style="width:66px;height:66px;flex-shrink:0;" data-panda-mood="${escAttr(getPersonalityMood(activeTone))}"></div>
                 <div>
-                  <strong style="font-size:13.5px;font-family:var(--font-display);">FINORA Assistant</strong>
+                  <strong style="font-size:13.5px;font-family:var(--font-display);">Ask FINORA</strong>
                   <div class="c-muted" style="font-size:11px;margin-top:2px;">Lives calmly inside your chat drawer so your dashboard stays focused on verified numbers.</div>
                 </div>
               </div>

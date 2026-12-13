@@ -1033,6 +1033,7 @@ function PFIS_MOBILE_CREATE_TXN(request) {
  * @returns {Object} Standard PFIS response with refreshed bootstrap.
  */
 function PFIS_MOBILE_UPDATE_TXN(request) {
+  const mutationStarted = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -1244,6 +1245,11 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
     pfisLog_('INFO', 'PFIS_MOBILE_UPDATE_TXN', reqId, 'Updated transaction', { txnId: txnId, changedCount: changedFields.length });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
+    if (req.receiptOnly === true) {
+      const elapsedMs = Date.now() - mutationStarted;
+      pfisLog_('INFO', 'PFIS_MOBILE_UPDATE_TXN', reqId, 'Compact mutation receipt', { elapsedMs: elapsedMs });
+      return buildResponse_(true, 200, { transactionId: txnId, changedCount: changedFields.length, receiptOnly: true, elapsedMs: elapsedMs }, reqId, warnings, null);
+    }
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -6321,6 +6327,7 @@ function summarizeGeminiVerification_(transactions, pendingQueueCount) {
  * optionally saving user-provided Purpose / User Notes and confirming review in the same audited action.
  */
 function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
+  const mutationStarted = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -6572,6 +6579,11 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_AI_ACTION', reqId, 'Resolved AI Action Queue item', { queueId: queueId, action: action, txnId: txnId });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
+    if (req.receiptOnly === true) {
+      const elapsedMs = Date.now() - mutationStarted;
+      pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_AI_ACTION', reqId, 'Compact mutation receipt', { elapsedMs: elapsedMs });
+      return buildResponse_(true, 200, { queueId: queueId, transactionId: txnId, action: action, receiptOnly: true, elapsedMs: elapsedMs }, reqId, warnings, null);
+    }
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -7856,6 +7868,7 @@ function storeIdempotencyCache_(clientReqId, responseObj) {
 }
 
 function buildIdempotentReplayResponse_(req, cached, reqId, warnings) {
+  if (req.receiptOnly === true && (cached.transactionId || cached.queueId)) return buildResponse_(true, 200, Object.assign({}, cached, { idempotentReplay: true, receiptOnly: true }), reqId, warnings, null);
   const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
     sessionTicket: req.sessionTicket,
     period: req.period,
