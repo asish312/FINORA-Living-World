@@ -4680,6 +4680,31 @@
       .story-header-chips{flex-wrap:wrap}
     }
 
+    /* Intelligent Workspace / Phase 1A: shell only, no financial logic. */
+    .workspace-nav-label,.workspace-account-shortcuts{display:none}
+    @media(min-width:1024px){
+      .workspace-nav-label{display:block;padding:10px 11px 3px;color:var(--muted);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+      .workspace-account-shortcuts{display:block;margin:12px 0 0;padding:9px 5px 0;border-top:1px solid var(--border)}
+      .workspace-account-shortcuts summary{cursor:pointer;padding:7px 6px;color:var(--muted);font-size:11px;font-weight:600}
+      .workspace-account-list{display:flex;flex-direction:column;gap:3px;padding:2px 0 4px 12px}
+      .workspace-account-group{font-size:10px;color:var(--muted);margin-top:7px;padding:3px 5px}
+      .workspace-account-btn{font:inherit;font-size:12px;text-align:left;color:var(--text);border:1px solid transparent;background:transparent;border-radius:7px;padding:7px 5px;cursor:pointer;overflow-wrap:anywhere}
+      .workspace-account-btn:hover{background:var(--surface-elev);border-color:var(--border)}
+      .workspace-account-btn:focus-visible,.workspace-account-shortcuts summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      .app-frame.sidebar-collapsed .workspace-nav-label,.app-frame.sidebar-collapsed .workspace-account-shortcuts{display:none}
+      .workspace-toolbar-title{display:block;color:var(--text);font-family:var(--font-display);font-weight:650;font-size:15px;min-width:0}
+      .topbar-row{justify-content:space-between;gap:12px}
+      #btnSettingsMobile{display:inline-flex}
+      .sidebar-foot .workspace-settings-link{display:none}
+      #btnGuideTop{display:none}
+      #btnAlertsPill #freshnessLabel{display:none}
+      #btnAlertsPill{white-space:nowrap;flex-wrap:nowrap}
+      /* Keep scope in its own row; avoid toolbar/filter competition at wide widths. */
+      .topbar{display:flex;flex-direction:column;align-items:stretch;gap:6px}
+      .topbar .filter-strip{margin-top:0}
+    }
+    @media(max-width:1023px){.workspace-toolbar-title{display:none}}
+    [hidden].workspace-account-shortcuts{display:none!important}
   </style>
 </head>
 <body>
@@ -4698,6 +4723,7 @@
         </div>
         <nav class="sidebar-nav" id="desktopSidebarNav">
           <span class="sidebar-glide-pill" id="sidebarGlidePill" aria-hidden="true"></span>
+          <span class="workspace-nav-label">Workspace</span>
           <button type="button" class="side-nav-btn active" data-tab="home" title="Overview" onclick="switchTab('home', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg><span class="side-nav-lbl">Overview</span></span>
           </button>
@@ -4714,6 +4740,7 @@
           <button type="button" class="side-nav-btn" data-tab="planning" title="Plan" onclick="switchTab('planning', true)">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg><span class="side-nav-lbl">Plan</span></span>
           </button>
+          <span class="workspace-nav-label">Trust &amp; guidance</span>
           <button type="button" class="side-nav-btn" data-tab="integrity" title="Data Health" onclick="toggleTrustView()">
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span class="side-nav-lbl">Data Health</span></span>
             <span class="side-nav-dot" id="sideTrustBadge" aria-hidden="true"></span>
@@ -4722,10 +4749,14 @@
             <span class="side-nav-left"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg><span class="side-nav-lbl">FINORA Guide</span></span>
           </button>
         </nav>
+        <details id="workspaceAccountShortcuts" class="workspace-account-shortcuts" hidden>
+          <summary>My accounts</summary>
+          <div id="workspaceAccountList" class="workspace-account-list"></div>
+        </details>
       </div>
       <div class="sidebar-foot">
         <button type="button" class="pill" style="width:100%;text-align:center;" title="Philosophy & Priorities" onclick="openPhilosophyPrioritiesSheet()">✦ <span class="sidebar-foot-lbl">Philosophy &amp; Priorities</span></button>
-        <button type="button" class="pill" style="width:100%;text-align:center;" title="App Settings" onclick="openSettingsSheet()">⚙ <span class="sidebar-foot-lbl">App Settings</span></button>
+        <button type="button" class="pill workspace-settings-link" style="width:100%;text-align:center;" title="App Settings" onclick="openSettingsSheet()">⚙ <span class="sidebar-foot-lbl">App Settings</span></button>
       </div>
     </aside>
 
@@ -4736,6 +4767,7 @@
           <div class="brand-title">FINORA</div>
           <div class="brand-tagline">See Beyond Your Money.</div>
         </div>
+        <div class="workspace-toolbar-title" id="workspaceToolbarTitle" aria-hidden="true">Overview</div>
         <div class="topbar-actions">
           <button class="icon-btn finora-more-toggle" type="button" aria-label="More actions" aria-expanded="false" onclick="toggleFinoraMore(this)">⋯</button>
           <button class="alert-pill-btn clean mobile-guide-btn" id="btnGuideTop" aria-label="Open FINORA Guide" onclick="toggleGuideView()" style="border-color:var(--ai-border);background:var(--ai-soft);color:#C4B5FD;">
@@ -5591,8 +5623,12 @@
 
     function syncTopAndNavToggles() {
       const tab = state.tab;
+      const workspaceTitle = document.getElementById('workspaceToolbarTitle');
+      if (workspaceTitle) workspaceTitle.textContent = getTabDisplayName(tab);
       document.querySelectorAll('.nav-btn, .side-nav-btn').forEach(b => {
         b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+        if (b.getAttribute('data-tab') === tab) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
       });
       const trustBtn = document.getElementById('btnAlertsPill');
       if (trustBtn) trustBtn.classList.toggle('is-toggled', tab === 'integrity');
@@ -6991,6 +7027,7 @@
     function renderActiveTab() {
       try {
         updateFilterChip();
+        renderWorkspaceAccountShortcuts();
         if (!state.bootstrap) return;
         if (state.tab === 'home' || state.tab === 'flow') renderHomeTab();
         else if (state.tab === 'analytics') renderAnalyticsTab();
@@ -7018,6 +7055,53 @@
         console.error('renderActiveTab error:', err);
         renderRecoveryCard(state.tab || 'View', err);
       }
+    }
+
+    // Intelligent Workspace / Phase 1A: isolated account shortcuts.
+    function renderWorkspaceAccountShortcuts() {
+      const shell = document.getElementById('workspaceAccountShortcuts');
+      const list = document.getElementById('workspaceAccountList');
+      if (!shell || !list) return;
+      const b = state.bootstrap;
+      const hide = !b || state.masked || Boolean(b.privacy && b.privacy.hideIncome);
+      if (hide) {
+        shell.hidden = true;
+        list.textContent = '';
+        return;
+      }
+      const groups = getNormalizedAccountGroups();
+      const grouped = new Map();
+      const seen = new Set();
+      (groups.all || []).forEach(account => {
+        const code = String(account.accountCode || '').trim();
+        const label = String(account.label || '').trim();
+        const group = String(account.group || 'Other accounts');
+        if (!code || !label || seen.has(code)) return;
+        seen.add(code);
+        if (!grouped.has(group)) grouped.set(group, []);
+        grouped.get(group).push({code, label});
+      });
+      // Avoid resetting keyboard focus when the same data rerenders.
+      const signature = JSON.stringify(Array.from(grouped.entries()));
+      if (list.dataset.signature !== signature || !list.childElementCount) {
+        list.textContent = '';
+        grouped.forEach((accounts, group) => {
+          const title = document.createElement('div');
+          title.className = 'workspace-account-group';
+          title.textContent = group;
+          list.appendChild(title);
+          accounts.forEach(account => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'workspace-account-btn';
+            button.textContent = account.label;
+            button.addEventListener('click', () => openAccountDetailSheet(account.code));
+            list.appendChild(button);
+          });
+        });
+        list.dataset.signature = signature;
+      }
+      shell.hidden = grouped.size === 0;
     }
 
     function getAccountLabelForCode(code) {
