@@ -6109,7 +6109,8 @@
       try {
         if (window.google && google.script && google.script.history && google.script.history.setChangeHandler) {
           google.script.history.setChangeHandler(function (e) {
-            if (!e || !e.state || !state.bootstrap) return;
+            if(document.getElementById('cmdPaletteBackdrop')?.classList.contains('open'))closeCommandPalette();
+        if (!e || !e.state || !state.bootstrap) return;
             const idx = typeof e.state.navIndex === 'number' ? e.state.navIndex : -1;
             const frame = (idx >= 0 && state.navStack[idx]) ? state.navStack[idx] : e.state;
             restoreNavFrame(frame, idx >= 0 ? idx : state.navIndex);
@@ -6488,7 +6489,7 @@
     }
     function captureFinoraCompassFlight(){
       const el=document.querySelector('#workspaceAssembly svg');
-      if(!el||finoraIdentityMode()!=='compass'||!isLiveMotionEnabled()||document.visibilityState==='hidden'||document.documentElement.getAttribute('data-companion-reduced-motion')==='true')return null;
+      if(!el||typeof el.getBoundingClientRect!=='function'||finoraIdentityMode()!=='compass'||!isLiveMotionEnabled()||document.visibilityState==='hidden'||document.documentElement.getAttribute('data-companion-reduced-motion')==='true')return null;
       const r=el.getBoundingClientRect();return r.width&&r.height?{left:r.left,top:r.top,width:r.width,height:r.height}:null;
     }
     function animateFinoraCompassArrival(start){
@@ -7095,9 +7096,9 @@
       if (!data) return {kind:'quiet',label:'FINORA Assistant · Waiting for ledger'};
       const dq=data.dataIntegrity || {}, fc=data.forecast || {};
       const urgent=Number(dq.urgentActionableCount || 0);
-      const pending=Number((data.aiQueue || {}).pendingCount || 0);
+      const pending=workspacePendingVerifierCount(data);
       if (!data.isPartialHistory&&!data.privacy?.hideIncome&&fc.shortfallRisk) return {kind:'risk',label:'FINORA Assistant · Forecast needs attention'};
-      if (urgent>0 || pending>0) return {kind:'review',label:'FINORA Assistant · Review available'};
+      if (urgent>0 || pending>0) return {kind:'review',label:'FINORA Assistant · '+(pending>0?'Verifier confirmation needed':'Ledger review needed')};
       return {kind:'quiet',label:'FINORA Assistant · Ready when you need me'};
     }
     function syncPandaPresence(data) {
@@ -7114,7 +7115,7 @@
       btn.setAttribute('data-presence',next.kind);
       btn.setAttribute('title',next.label);
       btn.setAttribute('aria-label',next.label+' — open assistant');
-      if (prev && prev!==next.kind && isLiveMotionEnabled() && document.visibilityState !== 'hidden' && document.documentElement.getAttribute('data-companion-reduced-motion') !== 'true') {
+      if (prev && prev!==next.kind && next.kind!=='quiet' && isLiveMotionEnabled() && document.visibilityState !== 'hidden' && document.documentElement.getAttribute('data-companion-reduced-motion') !== 'true') {
         btn.classList.remove('presence-changed'); void btn.offsetWidth; btn.classList.add('presence-changed');
       }
     }
@@ -7448,7 +7449,7 @@
       const count=workspaceAttentionCount(notices,read);
       const selected=notices.filter(n=>filter==='All'||n.kind===filter).sort((a,b)=>({action:0,reminder:1,info:2}[a.priority]-({action:0,reminder:1,info:2}[b.priority])));
       const rows=selected.map(n=>'<div class="workspace-attention-row" data-priority="'+n.priority+'"><div><small class="c-muted">'+(n.priority==='action'?'Action required':n.priority==='reminder'&&!read.has(n.key)?'Reminder':'For your awareness')+'</small><div><strong>'+esc(n.title)+'</strong></div><div class="c-muted">'+esc(n.detail)+'</div></div><button type="button" class="pill workspace-action" onclick="openWorkspaceNoticeAction(\''+n.action+'\')">'+esc(n.cta)+' →</button></div>').join('');
-      const status=count?count+' item'+(count===1?'':'s')+' need your attention':!state.bootstrap?'Waiting for financial data':state.bootstrap.isPartialHistory?'Current view ready · history still incomplete':'Nothing urgent right now';
+      const status=count?count+' item'+(count===1?' needs':'s need')+' your attention':!state.bootstrap?'Waiting for financial data':state.bootstrap.isPartialHistory?'Current view ready · history still incomplete':'Nothing urgent right now';
       openSheet('Your attention','<strong>'+esc(status)+'</strong><p class="c-muted">Only unresolved actions and nearby reminders activate the bell. Acknowledging a reminder does not approve a correction or mark a bill paid.</p><div class="quick-chip-bar">'+['All','Action','Upcoming','System'].map(k=>'<button class="pill '+(filter===k?'active':'')+'" onclick="setWorkspaceNoticeFilter(\''+k+'\')">'+k+'</button>').join('')+'</div>'+(rows||'<p class="c-muted">No matching items in the loaded scope.</p>')+'<div class="workspace-config-row"><label for="workspaceReminderDays">Bill reminders</label><select id="workspaceReminderDays" onchange="setWorkspaceReminderDays(this.value)">'+[0,1,3,7].map(n=>'<option value="'+n+'" '+(n===workspaceReminderDays()?'selected':'')+'>'+(n===0?'Off':n+' day'+(n===1?'':'s')+' before')+'</option>').join('')+'</select></div><p class="c-muted">Reminder preference is browser-local; acknowledgements last for this session.</p><button class="pill" onclick="markWorkspaceNoticesRead()">Acknowledge reminders</button> <button class="pill" onclick="openWorkspaceConnections()">Data connections</button>');
     }
     function openWorkspaceFeedback() {
@@ -17235,12 +17236,19 @@
       if(isAiEnabled())add('Tools','FINORA Assistant','Optional financial intelligence','panda assistant ai chat',()=>openAskPfisSheet(false));
       const merchants=new Map(),cats=new Map(),accounts=new Map();
       rows.forEach(t=>{const m=t.merchant||'Unknown',c=t.category||'Uncategorized';[[merchants,m],[cats,c]].forEach(([map,name])=>{const key=discoveryNorm(name);if(!map.has(key))map.set(key,{name,count:0});map.get(key).count++;});if(t.accountCode)accounts.set(t.accountCode,t.accountLabel||t.accountCode);add('Transactions',m,[t.date,c,t.accountLabel].filter(Boolean).join(' · '),[t.transactionId,t.txnType].join(' '),()=>openDiscoveryTxn(t.transactionId),false,typeof t.signedAmount==='number'?t.signedAmount:null,t.currency||'INR');});
-      merchants.forEach(m=>add('Merchants',m.name,m.count+' records in scope','merchant payee',()=>{resetDiscoveryLedger();filterLedgerByMerchant(m.name);}));
-      cats.forEach(c=>add('Categories',c.name,c.count+' records in scope','category',()=>{resetDiscoveryLedger();filterLedgerByCat(c.name);}));
+      merchants.forEach(m=>add('Merchants',m.name,m.count+' records in scope','merchant payee',()=>openDiscoveryGroup('merchant',m.name)));
+      cats.forEach(c=>add('Categories',c.name,c.count+' records in scope','category',()=>openDiscoveryGroup('category',c.name)));
       if(!state.filterAccount&&!b.privacy?.hideIncome)(b.metadata?.accounts||[]).forEach(a=>{if(a.code)accounts.set(a.code,a.label||a.code);});
       if(!b.privacy?.hideIncome)accounts.forEach((label,id)=>add('Accounts',label,'Account record',id,()=>{switchTab('accounts',true);openAccountDetailSheet(id);}));
       if(!state.filterAccount&&!b.privacy?.hideIncome)(b.metadata?.recurringObligations||[]).filter(o=>o.name).forEach(o=>add('Commitments',o.name,[o.nextPaymentDate,o.verificationStatus].filter(Boolean).join(' · '),'bill recurring subscription',()=>switchTab('planning',true)));
       return out;
+    }
+    function openDiscoveryGroup(field,name){
+      const scope=finoraDiscoveryScope;
+      const rows=discoveryRows(state.bootstrap,state.period,state.viewMode,state.filterAccount,scope).filter(t=>discoveryNorm(t[field]||(field==='merchant'?'Unknown':'Uncategorized'))===discoveryNorm(name));
+      rows.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+      const html=rows.slice(0,100).map(t=>'<button type="button" class="cmd-item" onclick="openDiscoveryTxn(\''+escJsAttr(t.transactionId)+'\')"><div><strong>'+esc(t.merchant||'Unknown')+'</strong><div class="c-muted">'+esc([t.date,t.category,t.accountLabel].filter(Boolean).join(' · '))+'</div></div><span>'+esc(fmtAmt(t.signedAmount,t.currency))+'</span></button>').join('');
+      openSheet(name,'<p class="c-muted">'+esc((scope==='history'?'All loaded history':state.period)+' · '+rows.length+' matching records'+(rows.length>100?' · showing latest 100':'')+(state.bootstrap?.isPartialHistory?' · history incomplete':''))+'</p>'+html,'<button class="pill" onclick="closeSheet();openCommandPalette()">Back to Discover</button>');
     }
     function openDiscoveryTxn(id){
       const t=discoveryRows(state.bootstrap,state.period,state.viewMode,state.filterAccount,finoraDiscoveryScope).find(t=>t.transactionId===id);if(!t)return;
@@ -17258,7 +17266,7 @@
       const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');
       if(scopeLabel)scopeLabel.textContent=[finoraDiscoveryScope==='history'?'All loaded history':state.period,state.viewMode==='income_month'?'Income month':state.viewMode==='budget_month'?'Budget month':'Calendar month',state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].filter(Boolean).join(' · ');
       window._cmdPaletteRegistry=Object.create(null);
-      const row=(x,label)=>{window._cmdPaletteRegistry[x.id]=x.fn;return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+x.id+'" data-discovery-id="'+x.id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+x.id+'\')"><span class="cmd-result-icon" aria-hidden="true">'+icons[x.kind]+'</span><div style="min-width:0;flex:1"><strong>'+esc(label||x.title)+'</strong><div class="c-muted" style="font-size:11px">'+esc(x.sub)+'</div></div>'+(x.amount!==null?'<span class="num">'+esc(fmtAmt(x.amount,x.currency))+'</span>':'')+'<span class="c-muted" aria-hidden="true">↗</span></button>';};
+      const row=(x,label)=>{window._cmdPaletteRegistry[x.id]=x.fn;return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+x.id+'" data-discovery-id="'+x.id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+x.id+'\')"><span class="cmd-result-icon" aria-hidden="true">'+icons[x.kind]+'</span><div style="min-width:0;flex:1"><strong>'+esc(label||x.title)+'</strong><div class="c-muted" style="font-size:11px">'+esc(x.kind+' · '+x.sub)+'</div></div>'+(x.amount!==null?'<span class="num">'+esc(fmtAmt(x.amount,x.currency))+'</span>':'')+'<span class="c-muted" aria-hidden="true">↗</span></button>';};
       let output=state.bootstrap?.isPartialHistory?'<p class="c-muted" style="padding:6px 10px">History is still loading; results may be incomplete. Reopen search after sync.</p>':'';
       if(!q){
         const quick=[['Money Flow Journey','Where did my money go?'],['Safe Daily','What can I spend today?'],['Daily Spending Calendar','Explore my spending'],['Financial Weather','What is coming next?']];
@@ -17339,10 +17347,9 @@
     function runFinoraTax(){const [g,t,f,ft]=['fcGross','fcTax','fcFd','fcFdTax'].map(finoraCalcValue);document.getElementById('fcTaxOut').textContent=![g,t,f,ft].every(Number.isFinite)||t<0||t>100||ft<0||ft>100?'Enter valid percentages.':state.masked?'Returns masked':'Illustrative return '+(g-Math.max(0,g)*t/100).toFixed(2)+'% · FD '+(f-Math.max(0,f)*ft/100).toFixed(2)+'%';}
 
     function executeCommandPaletteItem(id) {
+      const action=window._cmdPaletteRegistry&&window._cmdPaletteRegistry[id];
       closeCommandPalette();
-      if (window._cmdPaletteRegistry && typeof window._cmdPaletteRegistry[id] === 'function') {
-        window._cmdPaletteRegistry[id]();
-      }
+      if(typeof action==='function')action();
     }
 
     /**
