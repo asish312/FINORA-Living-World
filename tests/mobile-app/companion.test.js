@@ -1639,3 +1639,65 @@ function testIntelligentSimplicity() {
   console.log('[PASS] Intelligent Simplicity search scope, privacy, deterministic financial calculations and preserved chart destinations');
 }
 testIntelligentSimplicity();
+
+
+function testWorkspaceShell() {
+  const html = read('src/mobile-app/Index.html');
+  const start = html.indexOf('    function renderWorkspaceAccountShortcuts()');
+  const end = html.indexOf('    function getAccountLabelForCode(', start);
+  assert.ok(start >= 0 && end > start);
+  function element() {
+    return {
+      children: [], dataset: {}, hidden: false,
+      set textContent(value) { this.text = value; this.children = []; },
+      get textContent() { return this.text || ''; },
+      get childElementCount() { return this.children.length; },
+      appendChild(child) { this.children.push(child); },
+      addEventListener(name, fn) { this[name] = fn; }
+    };
+  }
+  const shell = element(), list = element(), opened = [];
+  const sandbox = {
+    state: { bootstrap: null, masked: false },
+    document: {
+      getElementById: id => id === 'workspaceAccountShortcuts' ? shell : list,
+      createElement: element
+    },
+    getNormalizedAccountGroups: () => ({ all: [
+      { accountCode: 'A', label: 'Sample <bank>', group: 'Bank Account' },
+      { accountCode: 'A', label: 'Duplicate', group: 'Bank Account' },
+      { accountCode: 'C', label: 'Sample card', group: 'Credit Card' },
+      { accountCode: '', label: 'Invalid', group: 'Other' }
+    ] }),
+    openAccountDetailSheet: code => opened.push(code)
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(html.slice(start, end), sandbox);
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(shell.hidden, true);
+  sandbox.state.bootstrap = { privacy: { hideIncome: false } };
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(shell.hidden, false);
+  assert.deepStrictEqual(list.children.map(x => x.textContent), ['Bank Account','Sample <bank>','Credit Card','Sample card']);
+  const firstButton = list.children[1];
+  firstButton.click();
+  assert.deepStrictEqual(opened, ['A']);
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.strictEqual(list.children[1], firstButton, 'Repeated rendering must retain focusable elements');
+  sandbox.state.masked = true;
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(shell.hidden, true);
+  assert.equal(list.childElementCount, 0);
+  sandbox.state.masked = false;
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(list.childElementCount, 4);
+  sandbox.state.bootstrap.privacy.hideIncome = true;
+  sandbox.renderWorkspaceAccountShortcuts();
+  assert.equal(shell.hidden, true);
+  assert.equal(list.childElementCount, 0);
+  assert.ok(html.includes('id="workspaceToolbarTitle"') && html.includes("b.setAttribute('aria-current', 'page')"));
+  assert.ok(html.includes('renderWorkspaceAccountShortcuts();'));
+  assert.ok(html.includes('home_flow_journey') && html.includes('flow_heatmap') && html.includes('plan_weather'));
+  console.log('[PASS] Workspace account shortcut grouping, deduplication, routing, focus and privacy');
+}
+testWorkspaceShell();
