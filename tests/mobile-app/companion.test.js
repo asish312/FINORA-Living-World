@@ -1969,3 +1969,78 @@ function testFinoraKeyboardAccessibility() {
   console.log('[PASS] Keyboard routing, topmost dismissal, typing guards and chart access source contract');
 }
 testFinoraKeyboardAccessibility();
+
+function testGate0BackendFixes() {
+  const mdsCode = read('src/mobile-app/MobileDataService.gs');
+  const aiCode = read('src/mobile-app/AIAdvisor.gs');
+  const verCode = read('tests/mobile-app/VerificationSuite.gs');
+  const box = {
+    console, JSON, Math, Date, Object, Array, String, Number, Boolean, RegExp, Map, Set, Error,
+    Utilities: { formatDate: (d) => new Date(d).toISOString().slice(0, 10), getUuid: () => '12345678-1234-1234-1234-123456789012', computeDigest: () => [1,2,3,4], DigestAlgorithm: { MD5: 'MD5' } },
+    Session: { getActiveUser: () => ({ getEmail: () => 'owner@example.invalid' }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.invalid' }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null }) },
+    CacheService: { getUserCache: () => ({ get: () => null, put: () => {}, getAll: () => ({}), putAll: () => {} }), getScriptCache: () => ({ get: () => null, put: () => {} }) }
+  };
+  vm.createContext(box);
+  vm.runInContext(mdsCode + '\n' + aiCode, box);
+
+  // 1. hideIncome must NOT leak hidden inflows into reconciliationGap
+  const wfTxns = [
+    { transactionId: 'T-1', period: '2026-12', activePeriod: '2026-12', txnType: 'income', category: 'Income', categoryKey: 'income', signedAmount: 85000, accountCode: 'BANK_A', accountType: 'Savings Account', isExcluded: false },
+    { transactionId: 'T-2', period: '2026-12', activePeriod: '2026-12', txnType: 'expense', category: 'Food & dining', categoryKey: 'food & dining', signedAmount: -5000, accountCode: 'BANK_A', accountType: 'Savings Account', isExcluded: false }
+  ];
+  const wfAccts = [{ accountCode: 'BANK_A', group: 'Bank Account', signedPosition: 80000 }];
+  const wf = box.buildWaterfallData_({}, wfAccts, [], true, wfTxns, '2026-12');
+  assert.strictEqual(wf.reconciliationGap, 0);
+  const integ = box.applyWaterfallToIntegrity_({ reconciliationGap: 0, isReconciled: true, legitimateCardDues: 0, structuredGroups: [{ key: 'reconciliation_differences', count: 0 }] }, wf);
+  assert.strictEqual(integ.reconciliationGap, 0);
+  assert.strictEqual(integ.isReconciled, true);
+
+  // 2. classifyTransaction_ negation guard
+  assert.strictEqual(box.classifyTransaction_({ txnType: 'expense', merchantDisplay: 'Shop', purpose: 'not an internal transfer', categoryKey: 'shopping', signedAmount: -200, isExcluded: false }), 'consumption');
+
+  // 3. readConfigSheet_ handles Merchant / Obligation, 26-col safety, and ignores derived Expected Loan EMI pointer
+  const cfgHeaders = ['Bank','Account Type','Account/Card Suffix','Merchant Contains','Account','Card Name','Instrument','Is Internal','Priority','Text Pattern','','Account Name','Account Code','Baseline Balance','Net Ledger Activity','Live Balance','','Merchant / Obligation','Category','Cadence','Typical Amount','Estimated Monthly','Estimated Annual','Payment Account / Evidence','Next Payment Date','Payment Mode','Start Date','End Date','Verification Status'];
+  const cfgRow1 = ['Axis','Savings Account','','','AXIS_SAVINGS','Axis','Net Banking','N',1,'','','Axis','AXIS_SAVINGS',1000,0,1000,'','Rent','Housing & utilities','Monthly',22000,22000,264000,'AXIS_SAVINGS','2026-12-01','UPI','','','Confirmed'];
+  const cfgRow2 = ['','','','','','','','','','','','','','','','','','Expected Loan EMI (Pending Alert)','Unconfirmed','Monthly',33000,33000,396000,'Excluded','','','','','Unconfirmed'];
+  const fakeSs = { getSheetByName: () => ({ getDataRange: () => ({ getValues: () => [cfgHeaders, cfgRow1, cfgRow2] }) }) };
+  const cfgParsed = box.readConfigSheet_(fakeSs, []);
+  assert.strictEqual(cfgParsed.obligations.length, 1);
+  assert.strictEqual(cfgParsed.obligations[0].name, 'Rent');
+  assert.strictEqual(cfgParsed.obligations[0].verificationStatus, 'Confirmed');
+
+  // 4. buildSpendSection_ honors budget_month viewMode
+  const spendCtx = {
+    transactions: [
+      { transactionId: 'S1', period: '2026-11', budgetMonth: '2026-12', incomeMonth: '2026-11', txnType: 'expense', category: 'Food & dining', categoryKey: 'food & dining', merchantDisplay: 'Cafe', signedAmount: -400, sortTs: 1, isExcluded: false }
+    ],
+    categoryMap: {}
+  };
+  const spendOut = box.buildSpendSection_(spendCtx, '2026-12', { viewMode: 'budget_month' }, false, 'budget_month');
+  assert.strictEqual(spendOut.kpis.netConsumption, 400);
+
+  // 5. AIAdvisor grounded hygiene/habits/ruleProposals
+  const aiRows = [
+    { transactionId: 'A1', dateStr: '2026-12-01', period: '2026-12', budgetMonth: '2026-12', txnType: 'expense', category: 'Food & dining', categoryKey: 'food & dining', merchantDisplay: 'Tea Stall', signedAmount: -50, datePrecision: 'DATE_ONLY', ruleApplied: '', userNotes: '', currency: 'INR', isExcluded: false },
+    { transactionId: 'A2', dateStr: '2026-12-02', period: '2026-12', budgetMonth: '2026-12', txnType: 'expense', category: 'Food & dining', categoryKey: 'food & dining', merchantDisplay: 'Tea Stall', signedAmount: -60, datePrecision: 'DATETIME', ruleApplied: '', userNotes: '', currency: 'INR', isExcluded: false },
+    { transactionId: 'A3', dateStr: '2026-12-03', period: '2026-12', budgetMonth: '2026-12', txnType: 'expense', category: 'Food & dining', categoryKey: 'food & dining', merchantDisplay: 'Tea Stall', signedAmount: -40, datePrecision: 'DATETIME', ruleApplied: '', userNotes: 'snack', currency: 'INR', isExcluded: false }
+  ];
+  const aiEv = {
+    scope: { period: '2026-12', viewMode: 'budget_month', accountCode: '' },
+    observedAt: '2026-12-15T12:00:00+05:30',
+    coverage: { currency: 'INR', reviewRequiredVisibleRows: 0 },
+    metrics: { eligibleIncome: 0, grossExpenses: 150, refunds: 0, netConsumption: 150, eligibleInvestments: 0, debtService: 0, cardSettlements: 0, internalTransfers: 0, retainedCash: -150, operatingSurplus: -150, transactionCount: 3 },
+    evidence: []
+  };
+  const aiInt = box.buildAiIntelligence_(aiRows, aiEv, { getSheetByName: () => null }, '', null);
+  assert.strictEqual(aiInt.facts['hygiene.dateOnlyCount'].value, 1);
+  assert.strictEqual(aiInt.facts['hygiene.blankNotesExpenses'].value, 2);
+  assert.strictEqual(aiInt.facts['habits.smallRepeatCount'].value, 3);
+  assert.strictEqual(aiInt.facts['habits.smallRepeatTotal'].value, 150);
+  assert.strictEqual(aiInt.context.ruleProposals[0].merchant, 'Tea Stall');
+
+  // 6. VerificationSuite normalizeViewMode_ alignment
+  assert.ok(verCode.includes("normalizeViewMode_('other') !== 'budget_month'"));
+  console.log('[PASS] Gate 0 backend privacy, Config schema, viewMode, and AIAdvisor intelligence checks');
+}
+testGate0BackendFixes();

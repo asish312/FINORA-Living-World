@@ -610,7 +610,7 @@ function pfisIngestSource(params, requestId, options) {
   const configResult = pfisPerfMeasure('config_resolution', function () { return pfisResolveConfig(parsed, evidenceText); });
   parsed.account = pfisResolveCanonicalAccount(ruleResult, configResult);
   parsed.cardName = pfisCleanText(ruleResult.cardNameOverride || configResult.cardName);
-  parsed.resolvedType = pfisNormalizeType(ruleResult.typeOverride || parsed.type);
+  parsed.resolvedType = pfisResolveEffectiveType(ruleResult.typeOverride, parsed.type, parsed.amount);
   const canonicalMerchant = pfisCleanText(ruleResult.merchantOverride || parsed.merchant);
   parsed.canonicalMerchant = canonicalMerchant;
 
@@ -794,7 +794,7 @@ function pfisIsLastWorkingDayOfMonth(dateValue, calendarScope) {
 function pfisBuildTransaction(parsed, params, sourceType, transactionId, sourceId, sourceHash,
   ruleResult, configResult, reviewReason, duplicate) {
   const now = new Date();
-  const type = pfisNormalizeType(ruleResult.typeOverride || parsed.type);
+  const type = pfisResolveEffectiveType(ruleResult.typeOverride, parsed.type, parsed.amount);
   const categories = pfisGetCategoryList();
   const configuredCategory = pfisCleanText(ruleResult.category);
   const categoryFallback = categories.indexOf(configuredCategory) < 0 &&
@@ -827,7 +827,7 @@ function pfisBuildTransaction(parsed, params, sourceType, transactionId, sourceI
     userNotes: userNotes,
     type: type,
     // Never overwrite a source-provided instrument with a Config/Rule default.
-    instrument: pfisCleanText(parsed.instrument || ruleResult.instrumentOverride || configResult.instrument),
+    instrument: pfisCleanText(pfisNormalizeInstrument(parsed.instrument) || ruleResult.instrumentOverride || configResult.instrument),
     account: pfisResolveCanonicalAccount(ruleResult, configResult),
     cardName: pfisCleanText(ruleResult.cardNameOverride || configResult.cardName),
     isRecurring: !!ruleResult.isRecurring,
@@ -2166,9 +2166,8 @@ function pfisWriteOptionalBudgetPeriods(rowNumber, transaction, targetSheet) {
   }
   const incomeMonthCol = headers.indexOf('incomemonth') + 1;
   const budgetMonthCol = headers.indexOf('budgetmonth') + 1;
-  const isIncome = pfisNormalizeType(transaction && transaction.type) === 'income';
   if (incomeMonthCol > 0) {
-    sheet.getRange(rowNumber, incomeMonthCol).setValue(isIncome ? monthStart(0) : '');
+    sheet.getRange(rowNumber, incomeMonthCol).setValue(monthStart(0));
   }
   if (budgetMonthCol > 0) sheet.getRange(rowNumber, budgetMonthCol).setValue(monthStart(budgetOffset));
 }
@@ -3286,7 +3285,7 @@ function pfisReclassifyTransactionFromEvidence(params, requestId) {
   const configOnly = ['config_mapping_ambiguous', 'config_mapping_unresolved'].indexOf(pfisReviewReasonCode_(current.reviewReason)) >= 0 &&
     !ruleResult.ruleApplied && categories.indexOf(pfisCleanText(current.category)) >= 0;
   const category = configOnly ? pfisCleanText(current.category) : pfisCleanText(ruleResult.category);
-  const type = pfisNormalizeType(ruleResult.typeOverride || current.type);
+  const type = pfisResolveEffectiveType(ruleResult.typeOverride, current.type, current.amount);
   if ((!ruleResult.ruleApplied && !configOnly) || !category || categories.indexOf(category) < 0 || !type) {
     return { success: false, status: 'UPDATE_REJECTED', error: 'RULE_CLASSIFICATION_UNRESOLVED',
       message: 'Current Rules did not produce one active category and valid transaction type from the linked evidence. No fields were changed.',
@@ -3776,8 +3775,8 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
   const validCategory = activeCategories.indexOf(configuredCategory) >= 0;
   const fields = [
     ['accountType', pfisFormatAccountType(parsed.accountType)],
-    ['instrument', pfisCleanText(parsed.instrument || ruleResult.instrumentOverride || configResult.instrument)],
-    ['type', pfisNormalizeType(ruleResult.typeOverride || parsed.type)],
+    ['instrument', pfisCleanText(pfisNormalizeInstrument(parsed.instrument) || ruleResult.instrumentOverride || configResult.instrument)],
+    ['type', pfisResolveEffectiveType(ruleResult.typeOverride, parsed.type, parsed.amount)],
     ['account', account], ['cardName', pfisCleanText(ruleResult.cardNameOverride || configResult.cardName)],
     ['category', validCategory ? configuredCategory : (activeCategories.indexOf('Miscellaneous') >= 0 ? 'Miscellaneous' : '')],
     ['userNotes', pfisGetTrustedPurposeFromRule(ruleResult, ruleResult.merchantOverride || parsed.merchant, parsed.datetime)],
@@ -3794,7 +3793,7 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
   // An existing nonblank instrument is replaceable only when prior finalized
   // sources prove it was a Config default, never an explicit extraction.
   // Older sources without instrument provenance are unknown, not blank.
-  const explicitInstrument = pfisCleanText(parsed.instrument);
+  const explicitInstrument = pfisNormalizeInstrument(parsed.instrument);
   const priorSources = explicitInstrument && pfisCleanText(existing.instrument) &&
     pfisNormalizeMerchant(explicitInstrument) !== pfisNormalizeMerchant(existing.instrument)
     ? (pfisBuildSourceIndex()[transactionId] || []) : [];
@@ -4893,6 +4892,21 @@ function pfisNormalizeType(value) {
     'investmentandsavings': 'investment', 'savingandinvestment': 'investment', 'refunds': 'refund'
   };
   return aliases[compact] || '';
+}
+
+function pfisNormalizeInstrument(value) {
+  const clean = pfisCleanText(value);
+  if (!clean) return '';
+  if (clean.toLowerCase() === 'refund') return '';
+  return clean;
+}
+
+function pfisResolveEffectiveType(ruleTypeOverride, parsedType, amount) {
+  const baseType = pfisNormalizeType(parsedType);
+  const overrideType = pfisNormalizeType(ruleTypeOverride);
+  // Protect incoming positive refunds from being reclassified as expenses by generic merchant rules.
+  if (baseType === 'refund' && Number(amount) > 0 && overrideType === 'expense') return 'refund';
+  return overrideType || baseType;
 }
 
 function pfisNormalizeRuleMatchType(value) {

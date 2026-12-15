@@ -203,7 +203,9 @@ function getSheetTailSignature_(sheet) {
 function computeFastBootstrapCacheKey_(ss, period, viewMode, hideIncome, privacy) {
   const txnSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.transactions));
   const chgSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.changeLog));
-  const cfgLr = (ss.getSheetByName(PFIS_SHEET_NAMES.config) || { getLastRow: () => 0 }).getLastRow();
+  const cfgSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.config));
+  const srcSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.sources));
+  const cardReconSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.cardRecon));
   const aqSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue));
   const raw = [
     getMobileCacheEpoch_(),
@@ -213,7 +215,9 @@ function computeFastBootstrapCacheKey_(ss, period, viewMode, hideIncome, privacy
     privacy ? JSON.stringify(privacy) : '',
     txnSig,
     chgSig,
-    cfgLr,
+    cfgSig,
+    srcSig,
+    cardReconSig,
     aqSig
   ].join('~');
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, raw);
@@ -730,12 +734,13 @@ function PFIS_MOBILE_GET_SECTION(request) {
     const includeSources = section === 'review';
     const ctx = loadWorkbookContext_(ss, warnings, includeSources, false);
 
+    const viewMode = normalizeViewMode_(req.viewMode);
     let data = null;
     if (section === 'spend') {
-      data = buildSpendSection_(ctx, period, req, privacy.hideIncome);
+      data = buildSpendSection_(ctx, period, req, privacy.hideIncome, viewMode);
     } else if (section === 'trends') {
       const months = clampInt_(req.months, 3, 12, 6);
-      data = buildTrendsSection_(ctx, period, months, privacy.hideIncome);
+      data = buildTrendsSection_(ctx, period, months, privacy.hideIncome, viewMode);
     } else if (section === 'accounts') {
       data = buildAccountsSection_(ss, ctx, warnings);
     } else if (section === 'review') {
@@ -901,7 +906,7 @@ function PFIS_MOBILE_CREATE_TXN(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.transactionId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -1053,7 +1058,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.transactionId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -1082,7 +1087,6 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
 
     const row = values[targetRowIdx].slice();
     const rowNum = targetRowIdx + 1;
-    const rowFormulas = sheet.getRange(rowNum, 1, 1, colCount).getFormulas()[0];
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     const changedFields = [];
@@ -1295,7 +1299,7 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.transactionId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -1328,7 +1332,6 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
 
     const row = values[targetRowIdx].slice();
     const rowNum = targetRowIdx + 1;
-    const rowFormulas = sheet.getRange(rowNum, 1, 1, colCount).getFormulas()[0];
     const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
@@ -1420,7 +1423,7 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.transactionId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -1452,7 +1455,6 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
 
     const row = values[targetRowIdx].slice();
     const rowNum = targetRowIdx + 1;
-    const rowFormulas = sheet.getRange(rowNum, 1, 1, colCount).getFormulas()[0];
     const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
@@ -1537,7 +1539,7 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.sourceId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -1760,7 +1762,7 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.ruleId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -1774,7 +1776,7 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
     const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rules);
     if (!sheet) throw new Error('Rules sheet not found.');
 
-    const lastCol = Math.max(28, sheet.getLastColumn());
+    const lastCol = Math.max(23, sheet.getLastColumn());
     const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
     const idx = buildHeaderIndex_(headers);
     const row = new Array(lastCol).fill('');
@@ -1799,6 +1801,7 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
     setField(['type override', 'txn type', 'type'], 9, typeOverride);
     setField(['priority'], 12, isNaN(priority) ? 50 : priority);
     setField(['rule id', 'id'], 13, ruleId);
+    setField(['canonical rule id'], -1, ruleId);
     setField(['notes', 'reason'], 18, 'Added via Web App');
 
     appendSafeRow_(sheet, row, 1, [1, 9]);
@@ -1863,7 +1866,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.recordId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -2088,9 +2091,9 @@ function classifyTransaction_(t) {
   // OR categorized under Transfers / Opening Balance OR labeled as a Self Transfer.
   // Real P2A/UPI bills (e.g., monthly Rent, Utilities) have Type='transfer' in the sheet
   // with Is Internal Transfer=FALSE and Category='Housing & utilities' — those are genuine operating consumption!
-  const isSelfTransferText = /\b(self\s*transfer|internal\s*transfer|own\s*account\s*transfer)\b/i.test(
-    String(t.merchantDisplay || '') + ' ' + String(t.purpose || '')
-  );
+  const transferText = String(t.merchantDisplay || '') + ' ' + String(t.purpose || '');
+  const hasNegatedTransfer = /\bnot\s+(?:an?\s+)?(?:self|internal|own[\s-]*account)\s*transfer\b/i.test(transferText);
+  const isSelfTransferText = !hasNegatedTransfer && /\b(self\s*transfer|internal\s*transfer|own\s*account\s*transfer)\b/i.test(transferText);
   if (
     t.isInternalTransfer ||
     isSelfTransferText ||
@@ -2436,7 +2439,7 @@ function buildWaterfallData_(kpis, accounts, configBaselines, hideIncome, modeTx
           cashCardBills += t.signedAmount;
         } else if (t.isInvestment || t.txnType === 'investment') {
           cashInvest += t.signedAmount;
-        } else if (t.isInternalTransfer) {
+        } else if (t.isInternalTransfer || (t.txnType === 'transfer' && (!t.categoryKey || t.categoryKey === 'uncategorized' || t.categoryKey === 'transfers' || t.categoryKey === 'opening balance'))) {
           cashNetTransfers += t.signedAmount;
         } else if (t.txnType === 'income' && t.signedAmount > 0) {
           if (t.categoryKey === 'reimbursements & allowances') {
@@ -2491,6 +2494,7 @@ function buildWaterfallData_(kpis, accounts, configBaselines, hideIncome, modeTx
     openingBalance: openingBal,
     liveConfigBalance: liveBal,
     expectedClosing: closing,
+    reconciliationGap: round2_(liveBal - anchoredClosing),
     cardSettlements: Math.abs(cardBills),
     steps: steps
   };
@@ -4195,7 +4199,11 @@ function buildDataIntegritySummary_(transactions, sources, reviewSummary, waterf
 
 function applyWaterfallToIntegrity_(baseIntegrity, waterfall) {
   if (!baseIntegrity) return baseIntegrity;
-  const reconGap = waterfall ? round2_((waterfall.liveConfigBalance || 0) - (waterfall.expectedClosing || 0)) : 0;
+  const reconGap = waterfall
+    ? (waterfall.reconciliationGap !== undefined
+      ? round2_(waterfall.reconciliationGap)
+      : round2_((waterfall.liveConfigBalance || 0) - (waterfall.expectedClosing || 0)))
+    : 0;
   const isReconciled = Math.abs(reconGap) < 1;
   if (isReconciled === baseIntegrity.isReconciled && reconGap === baseIntegrity.reconciliationGap) {
     return baseIntegrity;
@@ -4362,9 +4370,10 @@ function buildFinancialStory_(period, kpis, prevKpis, categories, topMerchants, 
   };
 }
 
-function buildSpendSection_(ctx, period, req, hideIncome) {
-  const monthTxns = ctx.transactions.filter(t => t.period === period && !t.isExcluded);
-  const rawKpis = aggregatePeriods_(monthTxns, [period]).byPeriod[period];
+function buildSpendSection_(ctx, period, req, hideIncome, viewMode) {
+  const mode = normalizeViewMode_(viewMode || (req && req.viewMode));
+  const monthTxns = ctx.transactions.filter(t => getPeriodForMode_(t, mode) === period && !t.isExcluded);
+  const rawKpis = aggregatePeriodsByMode_(monthTxns, [period], mode).byPeriod[period];
   const kpis = hideIncome ? redactIncomeAccounting_(rawKpis) : rawKpis;
   const categories = buildCategoryBreakdown_(monthTxns, ctx.categoryMap);
   const merchants = buildTopMerchants_(monthTxns);
@@ -4402,7 +4411,8 @@ function buildSpendSection_(ctx, period, req, hideIncome) {
   };
 }
 
-function buildTrendsSection_(ctx, anchorPeriod, months, hideIncome) {
+function buildTrendsSection_(ctx, anchorPeriod, months, hideIncome, viewMode) {
+  const mode = normalizeViewMode_(viewMode);
   const allowedMonths = [3, 6, 12].indexOf(months) !== -1 ? months : 6;
   const currentPeriod = getCurrentPeriodKolkata_();
   const periods = [];
@@ -4410,7 +4420,7 @@ function buildTrendsSection_(ctx, anchorPeriod, months, hideIncome) {
     periods.push(shiftPeriod_(anchorPeriod, -i));
   }
 
-  const agg = aggregatePeriods_(ctx.transactions, periods);
+  const agg = aggregatePeriodsByMode_(ctx.transactions, periods, mode);
   const series = [];
   const budgetVsIncome = [];
 
@@ -4439,7 +4449,7 @@ function buildTrendsSection_(ctx, anchorPeriod, months, hideIncome) {
 
   const periodSet = {};
   periods.forEach(p => { periodSet[p] = true; });
-  const rangeTxns = ctx.transactions.filter(t => periodSet[t.period] && !t.isExcluded);
+  const rangeTxns = ctx.transactions.filter(t => periodSet[getPeriodForMode_(t, mode)] && !t.isExcluded);
   const topCategories = buildCategoryBreakdown_(rangeTxns, ctx.categoryMap).slice(0, 6);
 
   const completedSeries = series.filter(s => !s.isPartial && ((s.eligibleIncome || 0) > 0 || s.netConsumption > 0));
@@ -5349,7 +5359,7 @@ function buildAccountIntelligence_(transactions, accounts, configAccounts, confi
       utilizationPct: r.utilizationPct,
       txnCount: r.txnCount,
       lastTxnDate: r.lastTxnDate,
-      totalIncoming: hideIncome && r.salaryCredits > 0 ? null : round2_(r.totalIncoming),
+      totalIncoming: hideIncome ? null : round2_(r.totalIncoming),
       totalOutgoing: round2_(r.totalOutgoing),
       actualSpending: netSpend,
       investments: round2_(r.investments),
@@ -5632,7 +5642,7 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.updatedCount !== undefined) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -6356,7 +6366,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.queueId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -6421,7 +6431,6 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
       const txSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
       if (!txSheet || txSheet.getLastRow() < 2) throw new Error('Transaction Log sheet not found.');
       const txValues = txSheet.getDataRange().getValues();
-      const txFormulas = txSheet.getDataRange().getFormulas();
       const txColCount = txValues[0].length;
       const txIdx = buildHeaderIndex_(txValues[0]);
       const cTxId = findCol_(txIdx, ['transaction id', 'txn id', 'id'], 0, txColCount);
@@ -6442,7 +6451,6 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
       if (actionType === 'ARCHIVE_DUPLICATE') {
         if (txRowIdx !== -1) {
           const row = txValues[txRowIdx].slice();
-          const rowFormulas = txFormulas[txRowIdx] || [];
           const rowNum = txRowIdx + 1;
           const modifiedCols = {};
           const setTxCell = (colIdx, val) => {
@@ -6475,8 +6483,8 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
         }
       } else if (txRowIdx !== -1) {
         const row = txValues[txRowIdx].slice();
-        const rowFormulas = txFormulas[txRowIdx] || [];
         const rowNum = txRowIdx + 1;
+        const rowFormulas = txSheet.getRange(rowNum, 1, 1, txColCount).getFormulas()[0];
         const modifiedCols = {};
         const setTxCell = (colIdx, val) => {
           if (colIdx < 0 || colIdx >= txColCount) return;
@@ -6630,7 +6638,7 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.updatedCount !== undefined) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -6864,7 +6872,7 @@ function PFIS_MOBILE_UPSERT_HOLDING(request) {
     lock.waitLock(15000);
     const cached = checkIdempotencyCache_(clientReqId);
     if (cached && cached.holdingId) {
-      return buildIdempotentReplayResponse_(req, cached, reqId, warnings);
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
     const ss = openPfisSpreadsheet_();
@@ -6975,14 +6983,14 @@ function readConfigSheet_(ss, warnings) {
   const cBalLimit = findCol_(idxBal, ['credit limit', 'card limit', 'limit'], -1, colCount);
 
   const idxRec = buildHeaderIndex_(headerRow, 17, Math.min(28, colCount - 1));
-  const cOblig = findCol_(idxRec, ['merchant / commitment', 'commitment', 'merchant/commitment', 'merchant', 'merchant commitment', 'recurring commitment', 'recurring item', 'obligation', 'name', 'description'], 17, colCount);
+  const cOblig = findCol_(idxRec, ['merchant / obligation', 'merchant / commitment', 'commitment', 'merchant/commitment', 'merchant', 'merchant commitment', 'recurring commitment', 'recurring item', 'obligation', 'name', 'description'], 17, colCount);
   const cObligCat = findCol_(idxRec, ['category'], 18, colCount);
   const cCadence = findCol_(idxRec, ['cadence', 'frequency'], 19, colCount);
   const cTypAmt = findCol_(idxRec, ['typical amount', 'amount'], 20, colCount);
   const cEstMon = findCol_(idxRec, ['estimated monthly', 'monthly estimate'], 21, colCount);
   const cPayAcc = findCol_(idxRec, ['payment account', 'account'], 23, colCount);
   const cNextDate = findCol_(idxRec, ['next payment date', 'next date'], 24, colCount);
-  const cVerif = findCol_(idxRec, ['verification status', 'status'], 28, colCount);
+  const cVerif = findCol_(idxRec, ['verification status', 'status'], colCount >= 29 ? 28 : -1, colCount);
 
   const accountResolution = [];
   const baselines = [];
@@ -7021,7 +7029,8 @@ function readConfigSheet_(ss, warnings) {
 
     const obligName = cOblig !== -1 ? String(row[cOblig] || '').trim() : '';
     const obligLower = obligName.toLowerCase();
-    const isSummaryOblig = /\b(subtotal|total|summary|pipeline|runway|capacity)\b/.test(obligLower);
+    const isSummaryOblig = /\b(subtotal|total|summary|pipeline|runway|capacity)\b/.test(obligLower) ||
+      (obligLower.indexOf('expected loan emi') !== -1 && /\bpending alert\b/.test(obligLower));
     const cadenceRaw = cCadence !== -1 ? String(row[cCadence] || '').trim() : '';
     if (obligName && !isSummaryOblig && cadenceRaw && !/\b(subtotal|total)\b/i.test(cadenceRaw)) {
       obligations.push({
@@ -7278,7 +7287,7 @@ function readChangeLogForTxn_(ss, txnId, warnings) {
     if (String(values[r][cTxnId] || '').trim() === txnId) {
       const fieldVal = cField !== -1 ? String(values[r][cField] || '') : '';
       const newVal = cNew !== -1 ? String(values[r][cNew] || '') : '';
-      const actionLabel = fieldVal === 'ALL' ? 'CREATE' : (newVal === 'REJECTED_ARCHIVED' ? 'ARCHIVE' : 'UPDATE');
+      const actionLabel = fieldVal === 'ALL' ? 'CREATE' : ((newVal === 'REJECTED_ARCHIVED' || /^rejected/i.test(newVal)) ? 'ARCHIVE' : 'UPDATE');
       out.push({
         timestamp: formatDateCell_(cTs !== -1 ? values[r][cTs] : null),
         targetTable: cTable !== -1 ? String(values[r][cTable] || '') : '',
@@ -7873,7 +7882,10 @@ function storeIdempotencyCache_(clientReqId, responseObj) {
   checkAndRecordRequestId_(clientReqId, compact);
 }
 
-function buildIdempotentReplayResponse_(req, cached, reqId, warnings) {
+function buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock) {
+  if (lock && typeof lock.hasLock === 'function' && lock.hasLock()) {
+    try { lock.releaseLock(); } catch (e) {}
+  }
   if (req.receiptOnly === true && (cached.transactionId || cached.queueId || typeof cached.updatedCount === 'number')) return buildResponse_(true, 200, Object.assign({}, cached, { idempotentReplay: true, receiptOnly: true }), reqId, warnings, null);
   const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
     sessionTicket: req.sessionTicket,

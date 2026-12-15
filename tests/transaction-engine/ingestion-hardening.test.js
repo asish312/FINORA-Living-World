@@ -500,3 +500,27 @@ test('SBI SMS/email pair reconciles but a later date-only same-channel alert rem
   assert.equal(w.active().length,2);
   assert.equal(c.transaction.validationFlag,'DUPLICATE_CANDIDATE');
 });
+test('positive refund protects type from merchant expense override and clears bogus refund instrument',()=>{
+  const w=workbook();
+  const rules=w.tables.Rules;
+  rules.getRange(4,1,1,16).setValues([[true,'MERCHANT','','Amazon','Shopping','Amazon','',0,false,'expense','','',1,'R-AMZ','Merchant Rule','Wallet']]);
+  w.tables.Config.getRange(4,1,1,9).setValues([['Amazon Pay','Wallet','','','AMAZON_PAY_WALLET','Amazon Pay Wallet','Wallet',false,1]]);
+  const pipe=['2026-11-19',204,'Amazon Pay','Wallet','','refund','refund','Amazon Pay eGift Card','','6014900141385298','','DATE_ONLY'].join('|');
+  const res=w.ingest('EMAIL',pipe,'Amazon Pay India Refund Rs.204.00 credited to Amazon Pay balance');
+  assert.equal(res.status,'ACCEPTED');
+  assert.equal(res.transaction.type,'refund');
+  assert.equal(res.transaction.instrument,'Wallet');
+  assert.equal(res.transaction.account,'AMAZON_PAY_WALLET');
+});
+test('Income Month optional header is populated consistently for expense rows as well as income rows',()=>{
+  const w=workbook();
+  const prev=w.tables['Transaction Log'];
+  const ext=mutableSheet('Transaction Log',[...prev.rows[0],'Budget Month','Income Month']);
+  w.ctx.pfisGetRequiredSheet=name=>{assert.ok(name==='Transaction Log'?ext:w.tables[name],name);return name==='Transaction Log'?ext:w.tables[name];};
+  w.ctx.pfisGetSpreadsheet=()=>({getSheetByName:name=>name==='Transaction Log'?ext:(w.tables[name]||null)});
+  const res=w.ingest('SMS',exactCard,cardSMS);
+  assert.equal(res.status,'ACCEPTED');
+  const row=ext.rows[1];
+  assert.ok(Object.prototype.toString.call(row[39])==='[object Date]','Budget Month populated');
+  assert.ok(Object.prototype.toString.call(row[40])==='[object Date]','Income Month populated');
+});

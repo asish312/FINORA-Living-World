@@ -262,7 +262,7 @@ function verifyParsersAndAccountingInvariants() {
 
   if (normalizeViewMode_('budget_month') !== 'budget_month' ||
       normalizeViewMode_('income_month') !== 'income_month' ||
-      normalizeViewMode_('other') !== 'datetime') {
+      normalizeViewMode_('other') !== 'budget_month') {
     throw new Error('normalizeViewMode_ failed.');
   }
 

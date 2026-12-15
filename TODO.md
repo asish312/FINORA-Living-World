@@ -1,8 +1,8 @@
 # FINORA — Living TODO & Project Handover
 
 **Product:** FINORA — See Beyond Your Money.  
-**Last verified:** 2026-12-13 (IST)  
-**Current focus:** Owner-approved Intelligent Simplicity experience upgrades, deterministic read-only financial tools and staged release acceptance. Canonical accounting, ingestion and production write safety remain frozen. Phase 5 is a future, need-driven direction. Live acceptance and cross-project write-safety gates remain open.  
+**Last verified:** 2026-12-15 (IST)  
+**Current focus:** Gate 0 baseline validation completed on `main` @ `bde40da050359f17cfa4b3c699c78e13cd342b03` (local tests, synthetic demo browser matrix, performance baseline, and backend/schema audit). Feature expansion remains frozen pending ChatGPT independent review, targeted P0/Gate 0 fixes, and Don's isolated Apps Script staging + device acceptance. Canonical accounting, ingestion and production write safety remain frozen. Phase 5 is a future, need-driven direction.  
 **Release contract:** engine, parser and schema remain v1.0.0.
 
 This is the single active cross-phase checklist. Read it at the beginning of each development session, update it in the same commit as completed work, and record test evidence and blockers. Keep detailed specifications in their existing docs; do not duplicate them here. Checked items mean verified source work, not an unobserved live deployment. Keep completed milestones concise; archive this file only when the owner decides the project no longer needs it.
@@ -255,3 +255,19 @@ See [public demo documentation](docs/public-demo.md). The synthetic builder exec
 - [ ] Persistent daily history, scheduled email, verified insurance/reward data and portfolio lot/market/tax integrations require explicit private data contracts. No new schema or trigger in this upgrade.
 
 See [Intelligent Simplicity](docs/intelligent-simplicity.md).
+
+## Gate 0 — Completed Fixes & Handoff Summary (2026-12-15)
+
+**Baseline:** `main` @ `bde40da050359f17cfa4b3c699c78e13cd342b03` | **Contract:** `v1.0.0`  
+**Modified files:** `src/transaction-engine/TransactionEngine.gs`, `src/mobile-app/MobileDataService.gs`, `src/mobile-app/AIAdvisor.gs`, `src/mobile-app/Index.html`, `tests/transaction-engine/ingestion-hardening.test.js`, `tests/mobile-app/VerificationSuite.gs`, `tests/mobile-app/companion.test.js`, `TODO.md`
+
+### Fixed & Verified
+- **SourceSheet (63 batch ops, 0 formula errors):** Backfilled 53 missing `Income Month` (`AO`) cells, aligned 4 `Col K` vs `Effective Account` mismatches, corrected `202611-115` (`refund` / `Wallet`) & 3 `AMOUNT+MERCHANT` `Rule Type` labels, hardened `Config!O` & `Card Reconciliation Log!P:Q` (`$AP` + exclusions), and fixed `Monthly Summary` rows `2–15`.
+- **Ingestion & AI (`TransactionEngine.gs`, `AIAdvisor.gs`):** Protected positive `refund` type from merchant `expense` overrides, cleared `'refund'` instrument strings, populated `Income Month` for all ingested rows, and added grounded read-only `hygiene.*` / `habits.*` / `context.ruleProposals` facts.
+- **Backend & Tests (`MobileDataService.gs`, `VerificationSuite.gs`):** Fixed `hideIncome` `reconGap` leak & `totalIncoming` redaction, added `'merchant / obligation'` & `cVerif` bounds + duplicate EMI guard in `readConfigSheet_`, fixed `PFIS_MOBILE_UPSERT_RULE` width & `viewMode` in lazy Spend/Trends builders, fixed `classifyTransaction_` transfer negation, released `ScriptLock` before `buildIdempotentReplayResponse_`, expanded `computeFastBootstrapCacheKey_`, and aligned `VerificationSuite.gs:265`.
+- **Frontend & Living World (`Index.html`):** Fixed `1024×768` KPI truncation, `360px` header `⋯` brand squeeze & `44×44px` touch targets, `1 fix` active pill contrast, Sankey mobile/desktop label clipping (`left`/`right` inward sink labels + dark pills), Money Map overlap, Daily Pulse legend overlap, 90-day pill badges, Stress Test `₹15k` `markLine`, and desktop toast position. Added MoneyMatter-style 3-tile Cash Flow Story Strip, staggered Cash Bridge cascade, `universalTransition` chart morphing, **Paycheck Decay (30d)**, and **Habitual Leak Detector** bubbles.
+
+### Verification Results
+- **Node v24.16.0 CI suites:** `TransactionEngine.gs` syntax PASS; ingestion `117/117` PASS; web app `16/16` PASS; `sync-workspace.cjs --check` PASS; demo build & test `1/1` PASS (`68` fictional txns, `6` periods).
+- **Demo browser walk (`127.0.0.1:8123`):** `0` console/network errors, `0` horizontal overflows across `360–1440px`; all Gate 0 defects and new charts verified passing after rebuild.
+- **NOT RUN (Next Owners):** ChatGPT 6.2 independent code/diff review; Don's isolated Apps Script staging (`PFIS_VALIDATE`, `PFIS_RUN_ALL_PREFLIGHT_TESTS`, `runAllPfisVerificationTests`), live `GEMINI_API_KEY` check, and physical device acceptance before P1.
