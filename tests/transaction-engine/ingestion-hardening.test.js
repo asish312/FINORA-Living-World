@@ -505,7 +505,7 @@ test('positive refund protects type from merchant expense override and clears bo
   const rules=w.tables.Rules;
   rules.getRange(4,1,1,16).setValues([[true,'MERCHANT','','Amazon','Shopping','Amazon','',0,false,'expense','','',1,'R-AMZ','Merchant Rule','Wallet']]);
   w.tables.Config.getRange(4,1,1,9).setValues([['Amazon Pay','Wallet','','','AMAZON_PAY_WALLET','Amazon Pay Wallet','Wallet',false,1]]);
-  const pipe=['2026-11-19',204,'Amazon Pay','Wallet','','refund','refund','Amazon Pay eGift Card','','6014900141385298','','DATE_ONLY'].join('|');
+  const pipe=['2026-11-19',204,'Amazon Pay','Wallet','','refund','refund','Amazon Pay eGift Card','','9000000000000001','','DATE_ONLY'].join('|');
   const res=w.ingest('EMAIL',pipe,'Amazon Pay India Refund Rs.204.00 credited to Amazon Pay balance');
   assert.equal(res.status,'ACCEPTED');
   assert.equal(res.transaction.type,'refund');

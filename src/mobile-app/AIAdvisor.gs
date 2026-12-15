@@ -532,16 +532,17 @@ function buildAiIntelligence_(rows,e,ss,question,explicitPurchaseAmount) {
     if(t.datePrecision==='DATE_ONLY') dateOnlyCount++;
     const cls=classifyTransaction_(t), amt=Math.abs(t.signedAmount);
     if(cls==='consumption'){
-      if(!String(t.userNotes||'').trim()) blankNotesExpensesCount++;
+      if(!String(t.purpose||t.userNotes||'').trim()) blankNotesExpensesCount++;
       const m=String(t.merchantDisplay||'Unknown').slice(0,120);
       const ms=merchStats.get(m)||{count:0,total:0,smallCount:0,smallTotal:0};
       ms.count++; ms.total+=amt;
-      if(amt>0&&amt<=500){ms.smallCount++; ms.smallTotal+=amt;}
+      if(currency==='INR'&&amt>0&&amt<=500&&m!=='Unknown'&&m!=='Unspecified'){ms.smallCount++; ms.smallTotal+=amt;}
       merchStats.set(m,ms);
-      if(!String(t.ruleApplied||'').trim()&&m!=='Unknown'&&m!=='Unspecified'){
-        const cat=String(t.category||'Miscellaneous').slice(0,80);
-        const ur=unruledMerch.get(m)||{count:0,cats:Object.create(null)};
+      if(m!=='Unknown'&&m!=='Unspecified'){
+        const cat=String(t.category||'').trim().slice(0,80);
+        const ur=unruledMerch.get(m)||{count:0,cats:Object.create(null),hasRule:false};
         ur.count++; ur.cats[cat]=(ur.cats[cat]||0)+1;
+        ur.hasRule=ur.hasRule||Boolean(String(t.ruleApplied||'').trim());
         unruledMerch.set(m,ur);
       }
     }
@@ -551,19 +552,20 @@ function buildAiIntelligence_(rows,e,ss,question,explicitPurchaseAmount) {
   if(dateOnlyCount>0) add('hygiene.dateOnlyCount','Transactions with date-only timestamps',dateOnlyCount,'count');
   if(blankNotesExpensesCount>0) add('hygiene.blankNotesExpenses','Operating expenses missing purpose notes',blankNotesExpensesCount,'count');
   if(smallRepeatCount>0){
-    add('habits.smallRepeatCount','Repeated small-ticket expenses (<=500)',smallRepeatCount,'count');
-    add('habits.smallRepeatTotal','Total spent on repeated small-ticket habits',smallRepeatTotal,currency);
+    add('habits.smallRepeatCount','Repeated small-ticket purchases (INR 500 or less; not waste)',smallRepeatCount,'count');
+    add('habits.smallRepeatTotal','Gross consumption on repeated small-ticket purchases',smallRepeatTotal,currency);
   }
   const ruleProposals=[];
   unruledMerch.forEach((ur,m)=>{
-    if(ur.count>=2){
-      const topCat=Object.keys(ur.cats).sort((a,b)=>ur.cats[b]-ur.cats[a])[0];
+    const cats=Object.keys(ur.cats);
+    if(ur.count>=2&&!ur.hasRule&&cats.length===1&&cats[0]&&!/^(miscellaneous|uncategorized)$/i.test(cats[0])){
+      const topCat=cats[0];
       ruleProposals.push({merchant:m,category:topCat,occurrences:ur.count});
     }
   });
   if(ruleProposals.length){
     context.ruleProposals=ruleProposals.sort((a,b)=>b.occurrences-a.occurrences).slice(0,5);
-    add('hygiene.ruleCandidateCount','Repeat unruled merchants eligible for a rule',ruleProposals.length,'count');
+    add('hygiene.ruleCandidateCount','Repeat unruled merchants with consistent recorded category (review candidates only)',ruleProposals.length,'count');
   }
   // Comparable prior month uses existing accounting window, not a full-month comparison for an open month.
   const prev=shiftPeriod_(scope.period,-1), prevRows=scoped.filter(t=>getPeriodForMode_(t,scope.viewMode)===prev);

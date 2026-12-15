@@ -4983,6 +4983,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 .finora-story-node{animation:storyNodeIn 360ms var(--ease-out) both;animation-delay:calc(var(--step-idx,0) * 55ms)}
 [data-live-motion="false"] .finora-story-node,[data-companion-reduced-motion="true"] .finora-story-node{animation:none!important}
 @media(prefers-reduced-motion:reduce){.finora-story-node{animation:none!important}}
+.finora-allocation-horizon{padding:11px 12px;margin:0 0 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-elev);display:grid;gap:9px;font-size:12px}
+.finora-horizon-track{display:flex;position:relative;height:12px;overflow:hidden;border-radius:99px;background:var(--border)}
+.finora-horizon-track>span:not(.finora-horizon-marker){height:100%;flex-shrink:0}
+.finora-horizon-marker{position:absolute;top:0;bottom:0;width:2px;background:var(--text,#fff);box-shadow:0 0 4px #fff}
+.finora-horizon-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px}
+.finora-horizon-legend>span{display:inline-flex;align-items:center;gap:4px}
+.finora-horizon-legend i{display:inline-block;width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .finora-sankey-story{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
 .finora-sankey-tile{padding:9px 11px;border-radius:10px;border:1px solid var(--border);background:var(--surface-elev);min-width:0}
 .finora-sankey-tile small{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
@@ -6061,11 +6068,11 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       flow_canvas_v8: 'Cash Flow River & Money Map',
       flow_spending_dna: 'Spending DNA',
       flow_salary_burn: 'Daily Safe-Spend Flight Path',
-      flow_paycheck_decay: 'Paycheck Decay & Survival Curve',
+      flow_paycheck_decay: 'Recorded Outflow Timeline',
       flow_cat_breakdown: 'Category Breakdown',
       flow_heatmap: 'Month Spending Pulse',
       flow_constellation: 'Merchant Constellation',
-      flow_habit_bubbles: 'Habitual Leak Detector',
+      flow_habit_bubbles: 'Merchant Rhythm',
       flow_account_spend: 'Account-Wise Spending',
       flow_wealth_prog: 'Net Worth & Savings Goal',
       flow_trajectory: '6-Month Financial Trend',
@@ -11819,10 +11826,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       return [
         {id:'cash',label:'Cash flow',description:'Follow income, consumption, investments and retained cash.',keys:['flow_canvas_v8','flow_waterfall']},
         {id:'calendar',label:'Spending calendar',description:'Understand the daily rhythm of genuine consumption.',keys:['flow_heatmap']},
-        {id:'categories',label:'Categories & merchants',description:'See what drives spending, habitual leaks and which accounts are used.',keys:['flow_cat_breakdown','flow_constellation','flow_habit_bubbles','flow_account_spend']},
+        {id:'categories',label:'Categories & merchants',description:'See what drives spending, merchant frequency and which accounts are used.',keys:['flow_cat_breakdown','flow_constellation','flow_habit_bubbles','flow_account_spend']},
         {id:'trends',label:'Financial trends',description:'Compare loaded reporting periods and category movements.',keys:['flow_trajectory']},
         {id:'pivot',label:'Spending comparison',description:'Compare category net consumption across the latest available reporting periods.',keys:['flow_pivot']},
-        {id:'habits',label:'Habits & runway',description:'Understand spending patterns, paycheck survival and safe-spend runway.',keys:['flow_spending_dna','flow_salary_burn','flow_paycheck_decay']},
+        {id:'habits',label:'Habits & runway',description:'Understand spending patterns, recorded outflows and safe-spend runway.',keys:['flow_spending_dna','flow_salary_burn','flow_paycheck_decay']},
         {id:'wealth',label:'Wealth & reserve',description:'Explore tracked wealth progression and configured reserves.',keys:['flow_wealth_prog']}
       ];
     }
@@ -12132,9 +12139,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const kFlow = a.kpis || {};
       const flowIn = hideInc ? null : (kFlow.eligibleIncome || 0);
       const flowSpend = round2Val((kFlow.netConsumption || 0) + (kFlow.debtService || 0));
-      const flowSaved = hideInc ? (kFlow.eligibleInvestments || 0) : round2Val((kFlow.eligibleInvestments || 0) + Math.max(0, kFlow.operatingSurplus || 0));
+      const flowSaved = Number.isFinite(kFlow.eligibleInvestments) ? kFlow.eligibleInvestments : null;
       const spendShareOfInc = (!hideInc && flowIn > 0) ? Math.round((flowSpend / flowIn) * 100) : null;
-      const saveShareOfInc = (!hideInc && flowIn > 0) ? Math.round((flowSaved / flowIn) * 100) : null;
+      const saveShareOfInc = (!hideInc && flowIn > 0 && flowSaved !== null) ? Math.round((flowSaved / flowIn) * 100) : null;
       const sankeyStoryHtml = `
         <div class="finora-sankey-story" aria-label="Cash flow summary">
           <div class="finora-sankey-tile">
@@ -12148,9 +12155,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             <span>${state.masked ? 'Private' : (spendShareOfInc !== null ? spendShareOfInc + '% of income' : 'Operating + debt service')}</span>
           </div>
           <div class="finora-sankey-tile">
-            <small><span style="width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;"></span>Saved &amp; Invested</small>
+            <small><span style="width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;"></span>Recorded investments</small>
             <strong class="num c-teal">${fmtAmt(flowSaved)}</strong>
-            <span>${state.masked ? 'Private' : (saveShareOfInc !== null ? saveShareOfInc + '% savings rate' : 'SIPs & investments')}</span>
+            <span>${state.masked ? 'Private' : (saveShareOfInc !== null ? saveShareOfInc + '% of eligible income' : 'SIPs & investments')}</span>
           </div>
         </div>
       `;
@@ -12165,6 +12172,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         </div>
         <div id="flowSankeyWrap" style="display:${state.flowCanvasMode === 'sankey' ? '' : 'none'};">
           ${sankeyStoryHtml}
+          ${renderFinoraAllocationHorizon(kFlow,hideInc)}
           <div class="section-flow-bar"></div>
           <div class="money-river-stage" id="moneyRiverStage">
             <canvas class="river-particle-canvas" id="sankeyRiverParticles" aria-hidden="true"></canvas>
@@ -12234,10 +12242,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             ${renderCollapsibleCard('flow_heatmap', 'Daily Spending Calendar & Pace', '<span class="badge ' + (pulse.paceBadgeCls || 'teal') + '">' + esc(pulse.paceShortLabel || 'Daily Pulse') + '</span>' + chartGuideBtn('dailyPulse') + exBtn('heatmap', 'Month Spending Pulse'), dowBody, 'span-2', false)}
             ${renderCollapsibleCard('flow_spending_dna', 'Spending habits', '<span class="badge inv">' + dnaModel.sampleSize + ' txns analyzed</span>' + chartGuideBtn('spendingDna'), dnaBody, 'span-2', true)}
             ${renderCollapsibleCard('flow_salary_burn', 'Safe-spend runway', burnBadge + chartGuideBtn('salaryBurn') + exBtn('salaryBurn', 'Runway Gauge — Flight Path') + fsBtn('salaryBurn', 'Runway Gauge'), runwayGaugeBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_paycheck_decay', 'Paycheck Decay & 30-Day Survival Curve', '<span class="prov-badge calc">Calculated</span>' + chartGuideBtn('paycheckDecay'), '<div id="chartPaycheckDecay" class="echart-box"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Story:</span><span>Shows how Day 1–5 bills &amp; SIPs vs. daily flexible spending claim cash across the month.</span></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_paycheck_decay', 'Recorded Outflow Timeline', '<span class="prov-badge calc">Calculated</span>' + chartGuideBtn('paycheckDecay'), '<div id="chartPaycheckDecay" class="echart-box"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Story:</span><span>Actual transaction dates for this reporting scope. Gross outflows, not cash balance or a prediction.</span></div>', 'span-2', true)}
             ${renderCollapsibleCard('flow_cat_breakdown', 'Category & merchant breakdown', treemapBadge + chartGuideBtn('treemap') + exBtn('treemap', 'Spending Breakdown') + fsBtn('treemap', 'Category & Merchant Treemap'), catBreakdownBody, 'span-2', true)}
             ${renderCollapsibleCard('flow_constellation', 'Merchant constellation', '<span class="badge inv">' + merchCount + ' payees</span>' + chartGuideBtn('constellation') + exBtn('constellation', 'Merchant Constellation'), constellationBody, 'span-2', true)}
-            ${renderCollapsibleCard('flow_habit_bubbles', 'Habitual Leak Detector (Frequency × Spend)', '<span class="prov-badge calc">Behavioral</span>' + chartGuideBtn('habitBubbles'), '<div id="chartHabitBubbles" class="echart-box"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Habit Lens:</span><span>Spots small-ticket frequent merchants (bottom-right) vs. one-off big bills (top-left). Tap any bubble to inspect transactions.</span></div>', 'span-2', true)}
+            ${renderCollapsibleCard('flow_habit_bubbles', 'Merchant Rhythm (Frequency × Spend)', '<span class="prov-badge calc">Behavioral</span>' + chartGuideBtn('habitBubbles'), '<div id="chartHabitBubbles" class="echart-box"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Habit Lens:</span><span>Compare recorded purchase count and gross consumption. Repeat purchases are not automatically waste. Select a merchant to inspect evidence.</span></div>', 'span-2', true)}
             ${renderCollapsibleCard('flow_account_spend', 'Spending by account', '<span class="badge teal">' + ((a.periodAccountBreakdown || []).length) + ' accounts</span>' + chartGuideBtn('accountSpend'), '<div id="chartAccountSpend" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Fact:</span><span>Operating consumption grouped by bank account, wallet, and credit card for ' + esc(formatPeriodLongLabel(state.period)) + ' (excludes settlements &amp; transfers).</span></div>', 'span-2', true)}
             ${renderCollapsibleCard('flow_wealth_prog', 'Net worth & reserve progression', '<span class="prov-badge calc">Calculated</span>' + chartGuideBtn('savingsGoal') + '<button type="button" class="expand-btn" onclick="event.stopPropagation(); navigateFromChart(\'accounts\', \'Insights · Net Worth\', \'acc_networth\')">Full Net Worth Storyline →</button>', '<div id="chartSavingsGoal" class="echart-box short"></div><div class="calc-trail" style="margin-top:6px;"><span class="calc-trail-tag">Progression:</span><span>Verified Liquid Cash + Cumulative Ledger SIPs projected toward your configured reserve target (' + esc((a.savingsGoal && a.savingsGoal.goalLabel) || 'Reserve Target') + ').</span></div>', 'span-2', true)}
             ${renderCollapsibleCard('flow_trajectory', 'Financial trend & breakdown', trajBadge + chartGuideBtn('trajectory') + exBtn('trajectory', 'Long-Run Trajectory') + fsBtn('trajectory', 'Long-Run Trajectory'), trajectoryBody + '<div style="margin-top:12px;"><div class="c-muted" style="font-size:10.5px;font-weight:700;text-transform:uppercase;margin-bottom:6px;">6-Month Income, Spend &amp; Savings %</div><div id="chartTrends" class="echart-box"></div></div>', 'span-2', true)}
@@ -17425,74 +17433,112 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       return chart;
     }
 
+    // Scope-aware, read-only models. A budget allocation period is not a calendar date.
+    function finoraScopedChartRows(bootstrap, period, mode, account, masked) {
+      if (masked) return {reason:'Amounts hidden in privacy mode.',rows:[]};
+      if (!bootstrap || bootstrap.isPartialHistory || !Array.isArray(bootstrap.transactions)) return {reason:'Waiting for full ledger synchronization.',rows:[]};
+      const code = String(account || '').trim().toLowerCase();
+      const rows = bootstrap.transactions.filter(t => {
+        if (!t || t.isExcluded || /^(rejected|archived)/i.test(t.reviewStatus || '')) return false;
+        const p = mode === 'budget_month' ? (t.budgetMonth || t.period) : mode === 'income_month' ? (t.incomeMonth || t.period) : t.period;
+        return p === period && (!code || String(t.accountCode || '').trim().toLowerCase() === code);
+      });
+      if (!rows.length) return {reason:'No recorded transactions for this scope.',rows:[]};
+      if (rows.some(t => String(t.currency || '').toUpperCase() !== 'INR')) return {reason:'Chart unavailable for non-INR or unknown currency. No conversion is assumed.',rows:[]};
+      return {reason:'',rows:rows};
+    }
+
+    function finoraRecordedOutflowModel(rows) {
+      const dates = new Map();
+      for (const t of rows) {
+        const cls = classifyClientTxn(t);
+        if (!['consumption','investment','debt_service','refund'].includes(cls)) continue;
+        const date = String(t.date || '');
+        const stamp = Date.parse(date+'T00:00:00Z');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(stamp) || new Date(stamp).toISOString().slice(0,10)!==date ||
+            typeof t.signedAmount !== 'number' || !Number.isFinite(t.signedAmount) ||
+            (cls === 'refund' ? t.signedAmount <= 0 : t.signedAmount >= 0)) return null;
+        const d = dates.get(date) || {committed:0,other:0,refund:0};
+        const amount = Math.abs(t.signedAmount);
+        if (cls === 'refund') d.refund += amount;
+        else if (cls === 'investment' || cls === 'debt_service' || t.isRecurring) d.committed += amount;
+        else d.other += amount;
+        dates.set(date,d);
+      }
+      const labels = Array.from(dates.keys()).sort(), committed=[], other=[], refunds=[];
+      let c=0,o=0,r=0;
+      for(const date of labels){const d=dates.get(date);c+=d.committed;o+=d.other;r+=d.refund;committed.push(Math.round(c*100)/100);other.push(Math.round(o*100)/100);refunds.push(Math.round(r*100)/100);}
+      return {labels,committed,other,refunds};
+    }
+
+    function finoraMerchantRhythmModel(rows) {
+      const groups = new Map();
+      for(const t of rows){
+        if(!isClientOperatingConsumption(t)) continue;
+        if(typeof t.signedAmount!=='number'||!Number.isFinite(t.signedAmount)||t.signedAmount>=0)return null;
+        const name=String(t.merchant||'').trim();
+        if(!name||/^(unknown|unspecified)$/i.test(name))continue;
+        const g=groups.get(name)||{merchant:name,count:0,total:0};
+        g.count++;g.total+=Math.abs(t.signedAmount);groups.set(name,g);
+      }
+      return Array.from(groups.values()).map(x=>({...x,total:Math.round(x.total*100)/100})).sort((a,b)=>b.total-a.total||a.merchant.localeCompare(b.merchant)).slice(0,18);
+    }
+
+    function finoraAllocationModel(k) {
+      if (!k) return null;
+      const values=[k.eligibleIncome,k.netConsumption,k.debtService,k.eligibleInvestments,k.operatingSurplus];
+      if(!values.every(v=>typeof v==='number'&&Number.isFinite(v))||values.slice(0,4).some(v=>v<0))return null;
+      const [income,consumption,debt,investment,surplus]=values;
+      const used=consumption+debt+investment;
+      if(income<=0||Math.abs(income-used-surplus)>0.05)return null;
+      const scale=Math.max(income,used);
+      return {income,consumption,debt,investment,surplus,scale};
+    }
+
+    function renderFinoraAllocationHorizon(k, hideIncome) {
+      const scoped=finoraScopedChartRows(state.bootstrap,state.period,state.viewMode,state.filterAccount,state.masked);
+      if(hideIncome||scoped.reason)return '';
+      const model=finoraAllocationModel(k);
+      if(!model)return '';
+      const segments=[['Consumption',model.consumption,'var(--expense)'],['Debt service',model.debt,'var(--amber)'],['Investments',model.investment,'var(--violet,#8B5CF6)'],['Operating surplus',Math.max(0,model.surplus),'var(--accent)']];
+      const active=segments.filter(x=>x[1]>0);
+      const bar=active.map(x=>'<span style="width:'+(x[1]/model.scale*100).toFixed(4)+'%;background:'+x[2]+'"></span>').join('');
+      const legend=active.map(x=>'<span><i style="background:'+x[2]+'"></i>'+esc(x[0])+' <strong>'+esc(fmtAmt(x[1]))+'</strong></span>').join('');
+      const mark=model.surplus<0?'<span class="finora-horizon-marker" style="left:'+(model.income/model.scale*100).toFixed(4)+'%" title="Eligible income boundary"></span>':'';
+      return '<div class="finora-allocation-horizon"><div class="row" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>Allocation horizon</strong><span class="num '+(model.surplus<0?'c-expense':'c-teal')+'">'+esc(model.surplus<0?'Shortfall '+fmtAmt(-model.surplus):'Operating surplus '+fmtAmt(model.surplus))+'</span></div><div class="finora-horizon-track" aria-hidden="true">'+bar+mark+'</div><div class="finora-horizon-legend">'+legend+'</div><small class="c-muted">Selected reporting period allocation · not bank balance or verified savings.'+(model.surplus<0?' Marker = eligible income; uses extend beyond it.':'')+'</small></div>';
+    }
+
+    function finoraChartUnavailable(el,reason){
+      el.innerHTML='<p class="c-muted" style="padding:20px;text-align:center">'+esc(reason)+'</p>';
+      return null;
+    }
+
     function initPaycheckDecayChart(a, hideInc) {
       disposeChart('paycheckDecay');
-      const el = document.getElementById('chartPaycheckDecay');
-      if (!el || !state.echartsReady || !window.echarts) return null;
-      const acctLow = state.filterAccount ? String(state.filterAccount).toLowerCase() : '';
-      const txns = ((state.bootstrap && state.bootstrap.transactions) || [])
-        .filter(t => !t.isExcluded && getTxnPeriodForView(t) === state.period && (!acctLow || String(t.accountCode || '').toLowerCase() === acctLow));
-      const daysInMo = 31;
-      const fixedDaily = Array(daysInMo).fill(0);
-      const flexDaily = Array(daysInMo).fill(0);
-      txns.forEach(t => {
-        const cls = t.accountingClass || '';
-        const dStr = String(t.date || '');
-        const day = Number(dStr.slice(8, 10));
-        if (!day || day < 1 || day > 31) return;
-        const idx = day - 1;
-        const amt = Math.abs(Number(t.signedAmount) || 0);
-        if (cls === 'investment' || cls === 'debt_service' || (cls === 'consumption' && t.isRecurring)) {
-          fixedDaily[idx] += amt;
-        } else if (cls === 'consumption') {
-          flexDaily[idx] += amt;
-        } else if (cls === 'refund') {
-          flexDaily[idx] = Math.max(0, flexDaily[idx] - amt);
-        }
-      });
-      const cumFixed = [], cumFlex = [], labels = [];
-      let rf = 0, rl = 0;
-      for (let i = 0; i < daysInMo; i++) {
-        rf = round2Val(rf + fixedDaily[i]);
-        rl = round2Val(rl + flexDaily[i]);
-        cumFixed.push(rf);
-        cumFlex.push(rl);
-        labels.push(String(i + 1));
-      }
-      const inc = (!hideInc && a && a.kpis) ? Number(a.kpis.eligibleIncome || 0) : 0;
-      const tc = getChartThemeColors();
-      const chart = echarts.init(el);
-      state.charts.paycheckDecay = chart;
+      const el=document.getElementById('chartPaycheckDecay');
+      if(!el)return null;
+      const scope=finoraScopedChartRows(state.bootstrap,state.period,state.viewMode,state.filterAccount,state.masked);
+      if(scope.reason)return finoraChartUnavailable(el,scope.reason);
+      const m=finoraRecordedOutflowModel(scope.rows);
+      if(!m||!m.labels.length)return finoraChartUnavailable(el,m?'No eligible recorded outflows.':'Invalid transaction date or amount; inspect ledger evidence.');
+      if(!state.echartsReady||!window.echarts)return null;
+      el.innerHTML='';
+      const tc=getChartThemeColors(),chart=echarts.init(el);
+      state.charts.paycheckDecay=chart;
       chart.setOption({
-        animationDuration: chartAnimDuration(420),
-        animationDurationUpdate: chartAnimDuration(480),
-        grid: { left: 48, right: 20, top: 36, bottom: 26 },
-        legend: { top: 0, textStyle: { color: chartTextColor(), fontSize: 10 } },
-        tooltip: {
-          trigger: 'axis', confine: true, backgroundColor: chartTooltipBg(), borderColor: chartTooltipBorder(), textStyle: { color: chartTooltipText(), fontSize: 12 },
-          formatter: params => {
-            if (!params || !params.length) return '';
-            const idx = params[0].dataIndex;
-            const tot = round2Val((cumFixed[idx] || 0) + (cumFlex[idx] || 0));
-            return '<strong>Day ' + esc(labels[idx]) + '</strong><br/>' +
-              'Fixed Bills &amp; SIPs: <strong class="num">' + fmtAmt(cumFixed[idx]) + '</strong><br/>' +
-              'Flexible Living Spend: <strong class="num">' + fmtAmt(cumFlex[idx]) + '</strong><br/>' +
-              'Total Absorbed: <strong class="num c-teal">' + fmtAmt(tot) + '</strong>' +
-              (inc > 0 && !state.masked ? '<br/>Remaining of Income: <strong class="num">' + fmtAmt(Math.max(0, inc - tot)) + '</strong>' : '');
-          }
-        },
-        xAxis: { type: 'category', name: 'Day', nameLocation: 'middle', nameGap: 16, nameTextStyle: { color: chartTextColor(), fontSize: 9 }, data: labels, axisLabel: { color: chartTextColor(), fontSize: 9.5 } },
-        yAxis: { type: 'value', axisLabel: { color: chartTextColor(), fontSize: 9.5, formatter: v => fmtAxis(v) }, splitLine: { lineStyle: { color: chartSplitColor() } } },
-        series: [
-          { name: 'Fixed Bills & SIPs', type: 'line', stack: 'burn', smooth: 0.25, showSymbol: false, areaStyle: { opacity: 0.28 }, lineStyle: { width: 2, color: tc.violet }, itemStyle: { color: tc.violet }, data: cumFixed },
-          {
-            name: 'Flexible Living Spend', type: 'line', stack: 'burn', smooth: 0.25, showSymbol: false, areaStyle: { opacity: 0.28 }, lineStyle: { width: 2, color: tc.rose }, itemStyle: { color: tc.rose }, data: cumFlex,
-            markLine: (inc > 0 && !hideInc) ? {
-              silent: true, symbol: 'none', lineStyle: { color: tc.mint, type: 'dashed', width: 1.6 },
-              label: { position: 'insideEndTop', formatter: () => 'Income ' + fmtAxis(inc), color: tc.mint, fontSize: 9.5 },
-              data: [{ yAxis: inc }]
-            } : undefined
-          }
+        animation:isLiveMotionEnabled(),animationDuration:chartAnimDuration(420),
+        grid:{left:48,right:18,top:56,bottom:44},
+        legend:{top:0,textStyle:{color:chartTextColor(),fontSize:10}},
+        tooltip:{trigger:'axis',confine:true,backgroundColor:chartTooltipBg(),borderColor:chartTooltipBorder(),textStyle:{color:chartTooltipText(),fontSize:12},formatter:ps=>{
+          if(!ps||!ps.length||state.masked)return '';
+          const i=ps[0].dataIndex;
+          return '<strong>'+esc(m.labels[i])+'</strong><br/>Recurring, debt &amp; investment: '+fmtAmt(m.committed[i])+'<br/>Other consumption: '+fmtAmt(m.other[i])+'<br/>Gross outflows: '+fmtAmt(m.committed[i]+m.other[i])+'<br/>Recorded refunds (separate): '+fmtAmt(m.refunds[i]);
+        }},
+        xAxis:{type:'category',data:m.labels,axisLabel:{color:chartTextColor(),fontSize:9,hideOverlap:true,formatter:v=>v.slice(5)}},
+        yAxis:{type:'value',min:0,axisLabel:{color:chartTextColor(),formatter:fmtAxis},splitLine:{lineStyle:{color:chartSplitColor()}}},
+        series:[
+          {name:'Recurring, debt & investment',type:'line',stack:'gross',step:'end',showSymbol:m.labels.length===1,areaStyle:{opacity:0.24},lineStyle:{width:2,color:tc.violet},itemStyle:{color:tc.violet},data:m.committed},
+          {name:'Other consumption',type:'line',stack:'gross',step:'end',showSymbol:m.labels.length===1,areaStyle:{opacity:0.24},lineStyle:{width:2,color:tc.sky},itemStyle:{color:tc.sky},data:m.other}
         ]
       });
       return chart;
@@ -17500,66 +17546,30 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function initHabitBubblesChart(a) {
       disposeChart('habitBubbles');
-      const el = document.getElementById('chartHabitBubbles');
-      if (!el || !state.echartsReady || !window.echarts) return null;
-      const acctLow = state.filterAccount ? String(state.filterAccount).toLowerCase() : '';
-      const txns = ((state.bootstrap && state.bootstrap.transactions) || [])
-        .filter(t => isClientOperatingConsumption(t) && (!acctLow || String(t.accountCode || '').toLowerCase() === acctLow) && getTxnPeriodForView(t) === state.period);
-      const map = new Map();
-      txns.forEach(t => {
-        const m = String(t.merchant || 'Unknown').trim();
-        const cur = map.get(m) || { merchant: m, category: t.category || 'Other', count: 0, total: 0 };
-        cur.count++;
-        cur.total = round2Val(cur.total + Math.abs(Number(t.signedAmount) || 0));
-        map.set(m, cur);
-      });
-      const items = Array.from(map.values()).sort((x, y) => y.total - x.total).slice(0, 18);
-      if (!items.length) {
-        el.innerHTML = '<div class="c-muted" style="padding:24px;text-align:center;">No operating consumption merchants in this period.</div>';
-        return null;
-      }
-      const maxTotal = Math.max(1, ...items.map(x => x.total));
-      const tc = getChartThemeColors();
-      const points = items.map(x => ({
-        name: x.merchant,
-        category: x.category,
-        value: [x.count, x.total, Math.round((x.total / maxTotal) * 100)],
-        symbolSize: Math.max(14, Math.min(44, 12 + Math.sqrt(x.total / maxTotal) * 32)),
-        itemStyle: {
-          color: x.count >= 3 ? tc.amber : tc.sky,
-          opacity: 0.85,
-          borderColor: x.count >= 3 ? tc.rose : tc.mint,
-          borderWidth: 1.2
-        }
-      }));
-      const chart = echarts.init(el);
-      state.charts.habitBubbles = chart;
+      const el=document.getElementById('chartHabitBubbles');
+      if(!el)return null;
+      const scope=finoraScopedChartRows(state.bootstrap,state.period,state.viewMode,state.filterAccount,state.masked);
+      if(scope.reason)return finoraChartUnavailable(el,scope.reason);
+      const items=finoraMerchantRhythmModel(scope.rows);
+      if(!items||!items.length)return finoraChartUnavailable(el,items?'No identified operating-consumption merchants.':'Invalid consumption amount; inspect ledger evidence.');
+      if(!state.echartsReady||!window.echarts)return null;
+      el.innerHTML='';
+      const maxTotal=Math.max(...items.map(x=>x.total)),tc=getChartThemeColors();
+      const points=items.map(x=>({name:x.merchant,value:[x.count,x.total],symbolSize:Math.max(12,Math.sqrt(x.total/maxTotal)*38),itemStyle:{color:x.count>=3?tc.violet:tc.sky,opacity:0.8}}));
+      const chart=echarts.init(el);state.charts.habitBubbles=chart;
       chart.setOption({
-        animationDuration: chartAnimDuration(420),
-        grid: { left: 50, right: 24, top: 38, bottom: 34 },
-        tooltip: {
-          confine: true, backgroundColor: chartTooltipBg(), borderColor: chartTooltipBorder(), textStyle: { color: chartTooltipText(), fontSize: 12 },
-          formatter: p => {
-            const d = p.data || {};
-            const v = d.value || [0, 0];
-            return '<strong>' + esc(d.name) + '</strong> <span class="c-muted">(' + esc(d.category) + ')</span><br/>' +
-              'Visits: <strong class="num">' + v[0] + '×</strong> · Total: <strong class="num">' + fmtAmt(v[1]) + '</strong><br/>' +
-              '<span style="color:#94A3B8;font-size:10.5px;">Tap bubble to inspect merchant</span>';
-          }
-        },
-        xAxis: { type: 'value', minInterval: 1, max: v => Math.max(2, Math.ceil(v.max + 0.6)), name: 'Txns', nameLocation: 'middle', nameGap: 20, nameTextStyle: { color: chartTextColor(), fontSize: 9.5 }, axisLabel: { color: chartTextColor(), fontSize: 9.5 }, splitLine: { lineStyle: { color: chartSplitColor() } } },
-        yAxis: { type: 'value', max: v => Math.ceil(v.max * 1.18), name: 'Total', nameTextStyle: { color: chartTextColor(), fontSize: 9.5 }, axisLabel: { color: chartTextColor(), fontSize: 9.5, formatter: v => fmtAxis(v) }, splitLine: { lineStyle: { color: chartSplitColor() } } },
-        series: [{
-          type: 'scatter',
-          data: points,
-          label: { show: true, position: 'top', formatter: p => truncateSankeyLabel(p.name, 12), color: chartTextColor(), fontSize: 9 },
-          labelLayout: { hideOverlap: true },
-          emphasis: { scale: 1.15 }
-        }]
+        animation:isLiveMotionEnabled(),animationDuration:chartAnimDuration(420),
+        grid:{left:50,right:24,top:25,bottom:42},
+        tooltip:{confine:true,backgroundColor:chartTooltipBg(),borderColor:chartTooltipBorder(),textStyle:{color:chartTooltipText(),fontSize:12},formatter:p=>{
+          if(state.masked)return '';
+          const d=p.data||{},v=d.value||[0,0];
+          return '<strong>'+esc(d.name)+'</strong><br/>Recorded purchases: '+v[0]+'<br/>Gross consumption: '+fmtAmt(v[1])+'<br/>Average purchase: '+fmtAmt(v[1]/Math.max(1,v[0]))+'<br/>Select to inspect merchant evidence';
+        }},
+        xAxis:{type:'value',min:0,minInterval:1,name:'Purchases',nameLocation:'middle',nameGap:23,axisLabel:{color:chartTextColor(),fontSize:9},splitLine:{lineStyle:{color:chartSplitColor()}}},
+        yAxis:{type:'value',min:0,name:'Gross spend',nameTextStyle:{color:chartTextColor(),fontSize:9},axisLabel:{color:chartTextColor(),formatter:fmtAxis},splitLine:{lineStyle:{color:chartSplitColor()}}},
+        series:[{type:'scatter',data:points,label:{show:true,position:'top',formatter:p=>truncateSankeyLabel(p.name,12),color:chartTextColor(),fontSize:9},labelLayout:{hideOverlap:true},emphasis:{scale:1.1}}]
       });
-      chart.on('click', p => {
-        if (p && p.data && p.data.name) openMerchantStorySheet(p.data.name);
-      });
+      chart.on('click',p=>{if(!state.masked&&p&&p.data&&p.data.name)openMerchantStorySheet(p.data.name);});
       return chart;
     }
 
@@ -22123,22 +22133,22 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           onClick: 'Click any dip pin or dip chip below the chart to see which exact bill causes the dip and how to buffer it.'
         },
         paycheckDecay: {
-          title: 'Paycheck Decay & 30-Day Survival Curve',
-          shows: 'Cumulative month outflow split between pre-committed bills/SIPs and flexible living spend against period inflow.',
-          why: 'Reveals how fast salary gets absorbed in Days 1–5 vs. daily flexible consumption across the rest of the month.',
-          calc: 'Stacks daily verified commitments/investments and operating consumption from Day 1 to Day 31 under the active view mode.',
-          excludes: 'Excludes internal self-transfers, credit card settlements, and rejected rows.',
-          lookFor: 'Steep Day 1–5 jumps from rent/SIPs and whether flexible spend approaches the dashed income ceiling.',
-          onClick: 'Hover any day to inspect cumulative fixed vs. flexible burn.'
+          title: 'Recorded Outflow Timeline',
+          shows: 'Cumulative gross recorded outflows by actual transaction date, including recurring consumption, investments and debt service.',
+          why: 'Reveals when money was allocated or spent without inventing a future trajectory or a bank balance.',
+          calc: 'Groups selected reporting-period records by actual dates, which can span calendar months in allocation modes.',
+          excludes: 'Transfers, card settlements and excluded rows. Refunds are separate in the tooltip. No income or future days are plotted.',
+          lookFor: 'Steps showing the timing of recorded purchases, debt and investment contributions.',
+          onClick: 'Hover or tap a date for cumulative totals.'
         },
         habitBubbles: {
-          title: 'Habitual Leak Detector (Frequency × Spend)',
-          shows: 'Merchants plotted by visit frequency (X) against total spending (Y), highlighting frequent small-ticket habits.',
-          why: 'Distinguishes recurring micro-habits (3+ visits) from single planned purchases.',
-          calc: 'Groups operating consumption in the active period by cleaned merchant.',
-          excludes: 'Excludes investments, debt service, card settlements, and internal transfers.',
-          lookFor: 'Amber-highlighted bubbles with 3+ visits that quietly accumulate significant spend.',
-          onClick: 'Click any bubble to open its merchant story and transaction list.'
+          title: 'Merchant Rhythm (Frequency × Spend)',
+          shows: 'Up to 18 identified merchants by gross consumption and recorded purchase count.',
+          why: 'Helps find repeated transactions worth understanding; frequency alone does not indicate waste.',
+          calc: 'Groups operating consumption by merchant within the selected scope, before refunds.',
+          excludes: 'Investments, debt service, card settlements, transfers and unidentified merchants.',
+          lookFor: 'Violet denotes three or more purchases, not financial risk.',
+          onClick: 'Select a bubble to inspect the merchant story and evidence.'
         }
       };
 

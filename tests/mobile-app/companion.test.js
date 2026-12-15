@@ -2038,9 +2038,40 @@ function testGate0BackendFixes() {
   assert.strictEqual(aiInt.facts['habits.smallRepeatCount'].value, 3);
   assert.strictEqual(aiInt.facts['habits.smallRepeatTotal'].value, 150);
   assert.strictEqual(aiInt.context.ruleProposals[0].merchant, 'Tea Stall');
+  const conflicted=box.buildAiIntelligence_([...aiRows,{...aiRows[0],transactionId:'A4',category:'Shopping',purpose:'Gift'}],aiEv,{getSheetByName:()=>null},'',null);
+  assert.ok(!conflicted.context.ruleProposals,'Conflicting merchant categories must not yield a rule candidate');
+  assert.strictEqual(conflicted.facts['hygiene.blankNotesExpenses'].value,2,'Canonical purpose field must count as a note');
 
   // 6. VerificationSuite normalizeViewMode_ alignment
   assert.ok(verCode.includes("normalizeViewMode_('other') !== 'budget_month'"));
   console.log('[PASS] Gate 0 backend privacy, Config schema, viewMode, and AIAdvisor intelligence checks');
 }
 testGate0BackendFixes();
+
+function testFinoraReviewedVisualModels(){
+  const html=read('src/mobile-app/Index.html');
+  const source=html.slice(html.indexOf('    function finoraScopedChartRows('),html.indexOf('    function renderFinoraAllocationHorizon('));
+  const box={classifyClientTxn:t=>t.accountingClass,isClientOperatingConsumption:t=>t.accountingClass==='consumption'};
+  vm.createContext(box);vm.runInContext(source,box);
+  const tx=(date,amount,cls,extra={})=>({date,period:date.slice(0,7),budgetMonth:'2026-02',currency:'INR',accountCode:'A',signedAmount:amount,accountingClass:cls,merchant:'Sample',...extra});
+  const rows=[tx('2026-01-31',-200,'investment'),tx('2026-02-03',-100,'consumption'),tx('2026-02-03',-25,'consumption',{isRecurring:true}),tx('2026-02-05',40,'refund'),tx('2026-02-05',-999,'card_settlement'),tx('2026-02-06',-50,'consumption',{accountCode:'B'}),tx('2026-02-07',-900,'consumption',{isExcluded:true})];
+  const scoped=box.finoraScopedChartRows({transactions:rows},'2026-02','budget_month','A',false);
+  assert.equal(scoped.reason,'');assert.equal(scoped.rows.length,5);
+  const m=box.finoraRecordedOutflowModel(scoped.rows);
+  assert.deepStrictEqual(Array.from(m.labels),['2026-01-31','2026-02-03','2026-02-05']);
+  assert.deepStrictEqual(Array.from(m.committed),[200,225,225]);
+  assert.deepStrictEqual(Array.from(m.other),[0,100,100]);
+  assert.deepStrictEqual(Array.from(m.refunds),[0,0,40]);
+  assert.equal(box.finoraRecordedOutflowModel([tx('2026-02-30',-1,'consumption')]),null);
+  assert.ok(box.finoraScopedChartRows({transactions:rows,isPartialHistory:true},'2026-02','budget_month','',false).reason);
+  assert.ok(box.finoraScopedChartRows({transactions:rows},'2026-02','budget_month','',true).reason);
+  assert.ok(box.finoraScopedChartRows({transactions:[...rows,tx('2026-02-03',-2,'consumption',{currency:'USD'})]},'2026-02','budget_month','',false).reason);
+  const merchants=box.finoraMerchantRhythmModel(scoped.rows);assert.equal(merchants[0].count,2);assert.equal(merchants[0].total,125);
+  const good={eligibleIncome:1000,netConsumption:400,debtService:100,eligibleInvestments:200,operatingSurplus:300};
+  assert.equal(box.finoraAllocationModel(good).scale,1000);
+  assert.equal(box.finoraAllocationModel({...good,netConsumption:900,operatingSurplus:-200}).scale,1200);
+  assert.equal(box.finoraAllocationModel({...good,eligibleIncome:null}),null);
+  assert.equal(box.finoraAllocationModel({...good,operatingSurplus:500}),null);
+  console.log('[PASS] Reviewed visual models: real dates, scope, partial/mixed/masked gating, refunds and allocation identity');
+}
+testFinoraReviewedVisualModels();
