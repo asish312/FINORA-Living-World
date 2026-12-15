@@ -2075,3 +2075,273 @@ function testFinoraReviewedVisualModels(){
   console.log('[PASS] Reviewed visual models: real dates, scope, partial/mixed/masked gating, refunds and allocation identity');
 }
 testFinoraReviewedVisualModels();
+
+function testLivingCreativeLayers() {
+  const html = read('src/mobile-app/Index.html');
+  assert.ok(html.includes('id="finoraAtmosphereLayer"'), 'Index.html should mount #finoraAtmosphereLayer');
+  assert.ok(html.includes('id="finoraHorizonRoot"'), 'Index.html should mount #finoraHorizonRoot');
+  assert.ok(html.includes('.finora-atmosphere-layer') && html.includes('@keyframes finoraAtmoDrift'), 'Atmosphere CSS drift rules should exist');
+  assert.ok(html.includes('.finora-horizon-arc') && html.includes('[data-theme="light"] .finora-horizon-root'), 'Living horizon CSS with light theme attenuation should exist');
+
+  const fullScript = extractMainScript(html).replace(/'<\?= sessionTicket \?>'/g, "'test-ticket'");
+  const elCache = {};
+  const makeMockCanvasCtx = () => {
+    const ops = { clears: 0, arcs: 0, strokes: 0, fills: 0 };
+    return {
+      _ops: ops,
+      setTransform: () => {},
+      clearRect: () => { ops.clears++; },
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      bezierCurveTo: () => {},
+      arc: () => { ops.arcs++; },
+      stroke: () => { ops.strokes++; },
+      fill: () => { ops.fills++; }
+    };
+  };
+  const getEl = id => {
+    if (!elCache[id]) {
+      elCache[id] = makeMockElement(id);
+      const mockCtx = makeMockCanvasCtx();
+      elCache[id]._mockCtx = mockCtx;
+      elCache[id].width = 640;
+      elCache[id].height = 360;
+      elCache[id].getContext = () => mockCtx;
+      elCache[id]._testAttrs = {};
+      elCache[id].setAttribute = function (k, v) { this._testAttrs[k] = String(v); };
+      elCache[id].getAttribute = function (k) { return Object.prototype.hasOwnProperty.call(this._testAttrs, k) ? this._testAttrs[k] : null; };
+    }
+    if (id === 'finoraCompanionBootJson') {
+      elCache[id].setAttribute('data-boot', '{"enabled":true,"loadingSequence":false}');
+      elCache[id].textContent = '';
+    }
+    return elCache[id];
+  };
+
+  let reducedMotionMatches = false;
+  const docAttrs = {};
+  const rootStyleProps = {};
+  const docBody = makeMockElement('body');
+  docBody.classList = {
+    _set: new Set(),
+    add: s => docBody.classList._set.add(s),
+    remove: s => docBody.classList._set.delete(s),
+    toggle: (s, force) => (force ? docBody.classList._set.add(s) : docBody.classList._set.delete(s)),
+    contains: s => docBody.classList._set.has(s)
+  };
+  const docListeners = {};
+  const box = {
+    console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, Intl, Set, Map,
+    encodeURIComponent, decodeURIComponent,
+    setTimeout: () => 1, clearTimeout: () => {},
+    setInterval: () => 1, clearInterval: () => {},
+    requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+    matchMedia: q => ({ matches: /prefers-reduced-motion/i.test(String(q)) ? reducedMotionMatches : false, addEventListener: () => {} }),
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    history: { state: null, pushState: () => {}, replaceState: () => {} },
+    location: { hash: '', href: 'https://script.google.com/macros/s/test/exec' },
+    navigator: { userAgent: 'node' },
+    document: {
+      readyState: 'loading',
+      visibilityState: 'visible',
+      activeElement: { tagName: 'BODY', isContentEditable: false },
+      body: docBody,
+      head: Object.assign(makeMockElement('head'), { appendChild: () => {} }),
+      documentElement: {
+        setAttribute: (k, v) => { docAttrs[k] = String(v); },
+        removeAttribute: k => { delete docAttrs[k]; },
+        getAttribute: k => docAttrs[k] || null,
+        style: { setProperty: (k, v) => { rootStyleProps[k] = String(v); } }
+      },
+      createElement: tag => {
+        const el = makeMockElement(tag);
+        const mockCtx = makeMockCanvasCtx();
+        el._mockCtx = mockCtx;
+        el.getContext = () => mockCtx;
+        el._testAttrs = {};
+        el.setAttribute = function (k, v) { this._testAttrs[k] = String(v); };
+        el.getAttribute = function (k) { return Object.prototype.hasOwnProperty.call(this._testAttrs, k) ? this._testAttrs[k] : null; };
+        return el;
+      },
+      getElementById: getEl,
+      querySelector: () => makeMockElement('q'),
+      querySelectorAll: () => [],
+      addEventListener: (ev, fn) => { docListeners[ev] = docListeners[ev] || []; docListeners[ev].push(fn); },
+      removeEventListener: () => {}
+    }
+  };
+  box.window = box;
+  box.window.innerWidth = 1280;
+  box.window.innerHeight = 800;
+  box.window.devicePixelRatio = 1;
+  box.window.scrollY = 0;
+  box.window.scrollTo = () => {};
+  box.window.addEventListener = () => {};
+  box.window.google = { script: { run: { withSuccessHandler() { return this; }, withFailureHandler() { return this; }, PFIS_MOBILE_GET_BOOTSTRAP() {}, PFIS_MOBILE_GET_AI_BRIEF() {} } } };
+
+  vm.createContext(box);
+  vm.runInContext(fullScript, box);
+  docListeners.DOMContentLoaded.forEach(fn => fn());
+
+  const makeBoot = (over = {}) => Object.assign({
+    period: '2026-12',
+    viewMode: 'budget_month',
+    isPartialHistory: false,
+    privacy: { hideIncome: false, maskDefault: false },
+    dataIntegrity: { isReconciled: true, urgentActionableCount: 0 },
+    forecast: { shortfallRisk: false, lowest30dBalance: 80000, upcomingEvents: [] },
+    transactions: [],
+    periodAnalytics: {}
+  }, over);
+  const makeAna = (over = {}) => Object.assign({
+    kpis: { eligibleIncome: 100000, netConsumption: 40000, debtService: 0, eligibleInvestments: 20000, operatingSurplus: 40000 },
+    wealth: { emergencyReserveMonthsCommitted: 3.5 },
+    salaryBurn: { remainingSafePool: 25000 },
+    healthScore: { score: 85, grade: 'Strong' }
+  }, over);
+
+  // 1. Atmosphere state derivation across unknown, healthy, watch, risk, calm
+  const atmoRes = vm.runInContext(`(() => {
+    const healthyBoot = ${JSON.stringify(makeBoot())};
+    const healthyAna = ${JSON.stringify(makeAna())};
+    return {
+      noBoot: computeFinancialAtmosphereState(null, healthyAna),
+      partial: computeFinancialAtmosphereState(${JSON.stringify(makeBoot({ isPartialHistory: true }))}, healthyAna),
+      hideIncome: computeFinancialAtmosphereState(${JSON.stringify(makeBoot({ privacy: { hideIncome: true, maskDefault: false } }))}, healthyAna),
+      maskedOpt: computeFinancialAtmosphereState(healthyBoot, healthyAna, { masked: true }),
+      noAna: computeFinancialAtmosphereState(healthyBoot, null),
+      riskShortfall: computeFinancialAtmosphereState(${JSON.stringify(makeBoot({ forecast: { shortfallRisk: true } }))}, healthyAna),
+      riskNegSurplus: computeFinancialAtmosphereState(healthyBoot, ${JSON.stringify(makeAna({ kpis: { eligibleIncome: 40000, netConsumption: 50000, debtService: 0, eligibleInvestments: 0, operatingSurplus: -10000 } }))}),
+      riskLowRunway: computeFinancialAtmosphereState(healthyBoot, ${JSON.stringify(makeAna({ wealth: { emergencyReserveMonthsCommitted: 0.6 } }))}),
+      watchUnreconciled: computeFinancialAtmosphereState(${JSON.stringify(makeBoot({ dataIntegrity: { isReconciled: false } }))}, healthyAna),
+      watchHighSpend: computeFinancialAtmosphereState(healthyBoot, ${JSON.stringify(makeAna({ kpis: { eligibleIncome: 100000, netConsumption: 92000, debtService: 0, eligibleInvestments: 0, operatingSurplus: 8000 } }))}),
+      healthy: computeFinancialAtmosphereState(healthyBoot, healthyAna),
+      calm: computeFinancialAtmosphereState(healthyBoot, ${JSON.stringify(makeAna({ kpis: { eligibleIncome: 50000, netConsumption: 20000, debtService: 0, eligibleInvestments: 30000, operatingSurplus: 0 } }))})
+    };
+  })()`, box);
+  assert.strictEqual(atmoRes.noBoot, 'unknown');
+  assert.strictEqual(atmoRes.partial, 'unknown');
+  assert.strictEqual(atmoRes.hideIncome, 'unknown');
+  assert.strictEqual(atmoRes.maskedOpt, 'unknown');
+  assert.strictEqual(atmoRes.noAna, 'unknown');
+  assert.strictEqual(atmoRes.riskShortfall, 'risk');
+  assert.strictEqual(atmoRes.riskNegSurplus, 'risk');
+  assert.strictEqual(atmoRes.riskLowRunway, 'risk');
+  assert.strictEqual(atmoRes.watchUnreconciled, 'watch');
+  assert.strictEqual(atmoRes.watchHighSpend, 'watch');
+  assert.strictEqual(atmoRes.healthy, 'healthy');
+  assert.strictEqual(atmoRes.calm, 'calm');
+
+  // 2. Privacy & partial history never falsely show healthy after full bootstrap sync
+  vm.runInContext(`
+    state.period = '2026-12';
+    state.viewMode = 'budget_month';
+    state.maskInitialized = true;
+    state.masked = true;
+    state.bootstrap = ${JSON.stringify(makeBoot({
+      periodAnalytics: { budget_month: { '2026-12': makeAna() } }
+    }))};
+    syncFinancialAtmosphere();
+  `, box);
+  assert.strictEqual(docAttrs['data-atmosphere'], 'unknown', 'Masked UI state must yield unknown atmosphere, never healthy');
+
+  vm.runInContext(`
+    state.masked = false;
+    state.bootstrap.isPartialHistory = true;
+    syncFinancialAtmosphere();
+  `, box);
+  assert.strictEqual(docAttrs['data-atmosphere'], 'unknown', 'Partial history must yield unknown atmosphere');
+
+  vm.runInContext(`
+    state.bootstrap.isPartialHistory = false;
+    syncFinancialAtmosphere();
+  `, box);
+  assert.strictEqual(docAttrs['data-atmosphere'], 'healthy', 'Clean unmasked reconciled period should sync healthy atmosphere');
+
+  // 3. Horizon visibility across tabs & overlays + rhythm integration + light attenuation
+  vm.runInContext(`state.tab = 'home'; setRhythmPref('evening'); syncFinancialHorizon();`, box);
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-visible'), 'true');
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-rhythm-phase'), 'evening');
+
+  vm.runInContext(`state.tab = 'analytics'; state.activeCardFocus = 'flow_canvas_v8'; syncFinancialHorizon();`, box);
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-visible'), 'true', 'Horizon visible on Analytics cash-flow group');
+
+  vm.runInContext(`state.activeCardFocus = 'flow_heatmap'; syncFinancialHorizon();`, box);
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-visible'), 'false', 'Horizon hidden on non-cash dense calendar view');
+
+  vm.runInContext(`state.tab = 'ledger'; syncFinancialHorizon();`, box);
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-visible'), 'false', 'Horizon hidden on ledger view');
+
+  vm.runInContext(`state.tab = 'home'; document.body.classList.add('has-open-overlay'); syncFinancialHorizon();`, box);
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-visible'), 'false', 'Horizon hidden while modal overlay open');
+  vm.runInContext(`document.body.classList.remove('has-open-overlay'); syncFinancialHorizon();`, box);
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-visible'), 'true');
+
+  // 4. Reduced motion & liveMotion=false stop atmospheric, horizon, and Money River movement
+  vm.runInContext(`state.liveMotion = false; applyLiveMotionState();`, box);
+  assert.strictEqual(docAttrs['data-atmosphere-motion'], 'false');
+  assert.strictEqual(elCache.finoraAtmosphereLayer.getAttribute('data-motion'), 'static');
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-motion'), 'static');
+
+  const sankeySample = {
+    totalIn: 100000,
+    nodes: [
+      { name: 'In: Salary', group: 'income' },
+      { name: 'Allocation Pool', group: 'pool' },
+      { name: 'Food & dining', group: 'category' },
+      { name: 'Investments & Sweeps', group: 'investment' }
+    ],
+    links: [
+      { source: 'In: Salary', target: 'Allocation Pool', value: 100000, flowType: 'income' },
+      { source: 'Allocation Pool', target: 'Food & dining', value: 25000, flowType: 'expense' },
+      { source: 'Allocation Pool', target: 'Investments & Sweeps', value: 35000, flowType: 'investment' }
+    ]
+  };
+  const stoppedRiver = vm.runInContext(`renderMoneyRiverParticles(document.getElementById('testRiverCanvas'), ${JSON.stringify(sankeySample)}, null)`, box);
+  assert.strictEqual(stoppedRiver.animated, false);
+  assert.strictEqual(stoppedRiver.particlesDrawn, 0);
+
+  // Restore live motion, then verify prefers-reduced-motion also stops movement
+  reducedMotionMatches = true;
+  vm.runInContext(`state.liveMotion = true; applyLiveMotionState();`, box);
+  assert.strictEqual(docAttrs['data-atmosphere-motion'], 'false', 'prefers-reduced-motion must stop atmosphere motion even when liveMotion is true');
+  const reducedRiver = vm.runInContext(`renderMoneyRiverParticles(document.getElementById('testRiverCanvas'), ${JSON.stringify(sankeySample)}, null)`, box);
+  assert.strictEqual(reducedRiver.animated, false, 'prefers-reduced-motion must stop Money River particle animation');
+
+  // 5. Living Money Streams hover path-isolation, flow state & unchanged chart keys/groups
+  reducedMotionMatches = false;
+  const riverFlow = vm.runInContext(`(() => {
+    state.liveMotion = true;
+    applyLiveMotionState();
+    const sData = ${JSON.stringify(sankeySample)};
+    const summary = syncMoneyRiverFlowState(sData);
+    const canvas = document.getElementById('testRiverCanvas');
+    const baseDraw = renderMoneyRiverParticles(canvas, sData, null);
+    const nodeHover = setMoneyRiverHoverState({ dataType: 'node', name: 'Food & dining' });
+    const nodeDraw = renderMoneyRiverParticles(canvas, sData, nodeHover);
+    const edgeHover = setMoneyRiverHoverState({ dataType: 'edge', data: { source: 'Allocation Pool', target: 'Investments & Sweeps' } });
+    const edgeDraw = renderMoneyRiverParticles(canvas, sData, edgeHover);
+    const groups = workspaceAnalyticsGroups();
+    setMoneyRiverHoverState(null);
+    return { summary, baseDraw, nodeDraw, edgeDraw, groupCount: groups.length, cashKeys: groups[0].keys };
+  })()`, box);
+
+  assert.strictEqual(riverFlow.summary.totalFlow, 100000);
+  assert.ok(riverFlow.summary.importantNodes['In: Salary'] > 0 && riverFlow.summary.importantNodes['Allocation Pool'] > 0);
+  assert.strictEqual(riverFlow.baseDraw.animated, true);
+  assert.strictEqual(riverFlow.baseDraw.activePathCount, 3);
+  assert.strictEqual(riverFlow.nodeDraw.activePathCount, 1, 'Hovering leaf node should restrict active stream particles to connected edge');
+  assert.strictEqual(riverFlow.nodeDraw.dimmedPathCount, 2, 'Unrelated streams should be dimmed');
+  assert.strictEqual(riverFlow.edgeDraw.activePathCount, 1, 'Hovering single edge should spotlight only that stream');
+  assert.ok(riverFlow.edgeDraw.particlesDrawn > 0, 'Active hovered stream must render path-local particles');
+  assert.strictEqual(riverFlow.groupCount, 7, 'Existing 7 workspace analytics groups must remain unchanged');
+  assert.deepStrictEqual(Array.from(riverFlow.cashKeys), ['flow_canvas_v8', 'flow_waterfall'], 'Cash flow chart keys must remain unchanged');
+
+  // Destroy horizon cleanup check
+  vm.runInContext(`destroyFinancialHorizon();`, box);
+  assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-visible'), 'false');
+
+  console.log('[PASS] Living creative layers: Financial Atmosphere, Horizon, Money Streams hover isolation, privacy & reduced-motion tests');
+}
+testLivingCreativeLayers();

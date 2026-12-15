@@ -4997,11 +4997,33 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 .finora-sankey-tile span{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
 @media(max-width:560px){.finora-sankey-story{grid-template-columns:minmax(0,1fr);gap:6px}}
 @media(max-width:600px){.finora-assistant-visual--hero{width:64px;height:64px}#finoraAiLiveStatus{display:block;white-space:normal!important}.finora-note-editor{font-size:16px;min-height:144px}}
+:root{--finora-atmo-primary:rgba(100,116,139,.07);--finora-atmo-secondary:rgba(71,85,105,.05);--finora-atmo-opacity:.55;--finora-atmo-drift-dur:28s;--finora-horizon-rim:rgba(148,163,184,.24);--finora-horizon-glow-color:rgba(100,116,139,.14);--finora-horizon-x:50%;--finora-horizon-glow:.75}
+[data-atmosphere="healthy"]{--finora-atmo-primary:rgba(52,245,197,.15);--finora-atmo-secondary:rgba(34,211,238,.10);--finora-atmo-opacity:.92;--finora-horizon-rim:rgba(52,245,197,.42);--finora-horizon-glow-color:rgba(34,211,238,.18)}
+[data-atmosphere="watch"]{--finora-atmo-primary:rgba(245,181,68,.14);--finora-atmo-secondary:rgba(251,146,60,.09);--finora-atmo-opacity:.90;--finora-horizon-rim:rgba(245,181,68,.40);--finora-horizon-glow-color:rgba(245,181,68,.16)}
+[data-atmosphere="risk"]{--finora-atmo-primary:rgba(251,113,133,.15);--finora-atmo-secondary:rgba(168,85,247,.11);--finora-atmo-opacity:.94;--finora-horizon-rim:rgba(251,113,133,.40);--finora-horizon-glow-color:rgba(168,85,247,.18)}
+[data-atmosphere="calm"]{--finora-atmo-primary:rgba(96,165,250,.12);--finora-atmo-secondary:rgba(139,92,246,.09);--finora-atmo-opacity:.82;--finora-horizon-rim:rgba(96,165,250,.32);--finora-horizon-glow-color:rgba(139,92,246,.14)}
+[data-atmosphere="unknown"]{--finora-atmo-primary:rgba(100,116,139,.07);--finora-atmo-secondary:rgba(71,85,105,.05);--finora-atmo-opacity:.52;--finora-horizon-rim:rgba(148,163,184,.20);--finora-horizon-glow-color:rgba(100,116,139,.10)}
+@keyframes finoraAtmoDrift{0%{transform:translate3d(-1.5%,-1%,0) scale(1)}100%{transform:translate3d(1.8%,1.2%,0) scale(1.04)}}
+@keyframes finoraHorizonBreathe{0%{opacity:.82}100%{opacity:1}}
+.finora-atmosphere-layer{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden;opacity:var(--finora-atmo-opacity,.75);transition:opacity 650ms var(--ease-out)}
+.finora-atmosphere-layer::before,.finora-atmosphere-layer::after{content:"";position:absolute;inset:-12%;pointer-events:none;will-change:transform}
+.finora-atmosphere-layer::before{background:radial-gradient(62% 48% at 22% 16%,var(--finora-atmo-primary),transparent 72%),radial-gradient(54% 46% at 84% 28%,var(--finora-atmo-secondary),transparent 74%);animation:finoraAtmoDrift var(--finora-atmo-drift-dur,28s) ease-in-out infinite alternate}
+.finora-atmosphere-layer::after{background:radial-gradient(70% 44% at 52% 96%,var(--finora-atmo-secondary),transparent 75%);opacity:.72;animation:finoraAtmoDrift calc(var(--finora-atmo-drift-dur,28s) * 1.25) ease-in-out infinite alternate-reverse}
+[data-theme="light"] .finora-atmosphere-layer{opacity:calc(var(--finora-atmo-opacity,.75) * .26)}
+.finora-horizon-root{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden;opacity:1;transition:opacity 520ms var(--ease-out)}
+.finora-horizon-root[data-visible="false"]{opacity:0;display:none}
+.finora-horizon-arc{position:absolute;left:50%;bottom:-47vh;width:176vw;max-width:2500px;height:55vh;transform:translateX(-50%);border-radius:50% 50% 0 0 / 62% 62% 0 0;border-top:1px solid var(--finora-horizon-rim);background:radial-gradient(46% 34% at var(--finora-horizon-x,50%) 0%,var(--finora-horizon-glow-color),transparent 72%),linear-gradient(180deg,rgba(15,23,42,.22) 0%,rgba(7,11,20,.02) 48%,transparent 100%);box-shadow:0 -18px 54px -18px var(--finora-horizon-glow-color);opacity:var(--finora-horizon-glow,.75);animation:finoraHorizonBreathe 18s ease-in-out infinite alternate}
+[data-theme="light"] .finora-horizon-root{opacity:.22}
+[data-theme="light"] .finora-horizon-arc{background:radial-gradient(46% 34% at var(--finora-horizon-x,50%) 0%,var(--finora-horizon-glow-color),transparent 72%)}
+[data-live-motion="false"] .finora-atmosphere-layer::before,[data-live-motion="false"] .finora-atmosphere-layer::after,[data-atmosphere-motion="false"] .finora-atmosphere-layer::before,[data-atmosphere-motion="false"] .finora-atmosphere-layer::after,.finora-atmosphere-layer[data-motion="static"]::before,.finora-atmosphere-layer[data-motion="static"]::after,body.finora-page-hidden .finora-atmosphere-layer::before,body.finora-page-hidden .finora-atmosphere-layer::after,[data-live-motion="false"] .finora-horizon-arc,.finora-horizon-root[data-motion="static"] .finora-horizon-arc,body.finora-page-hidden .finora-horizon-arc{animation:none!important;transition:none!important;transform:none!important}
+@media(prefers-reduced-motion:reduce){.finora-atmosphere-layer::before,.finora-atmosphere-layer::after,.finora-horizon-arc{animation:none!important;transition:none!important;transform:none!important}.finora-atmosphere-layer,.finora-horizon-root{transition:none!important}}
 </style>
 </head>
 <body>
   <a class="finora-skip-link" href="#mainView">Skip to main content</a>
   <canvas id="cosmicAmbientBg" aria-hidden="true"></canvas>
+  <div id="finoraAtmosphereLayer" class="finora-atmosphere-layer" data-atmosphere="unknown" data-motion="static" aria-hidden="true"></div>
+  <div id="finoraHorizonRoot" class="finora-horizon-root" data-atmosphere="unknown" data-motion="static" data-visible="false" aria-hidden="true" hidden><div class="finora-horizon-arc"></div></div>
   <div class="app-frame">
     <aside class="desktop-sidebar" aria-label="Desktop navigation">
       <div class="workspace-sidebar-main">
@@ -5409,7 +5431,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const liveOn = isLiveMotionEnabled();
       if (!liveOn) { const btn=document.getElementById('btnCopilot'); if(btn) btn.classList.remove('presence-saved','presence-changed'); }
       document.documentElement.setAttribute('data-live-motion', liveOn ? 'true' : 'false');
+      document.documentElement.setAttribute('data-atmosphere-motion', liveOn ? 'true' : 'false');
       if (COSMIC_BG_CONTROLLER) COSMIC_BG_CONTROLLER.sync();
+      if (typeof syncFinancialAtmosphere === 'function') syncFinancialAtmosphere();
       if (window.FINORA_LIVING_ENGINE) window.FINORA_LIVING_ENGINE.syncMotionState();
       if (window.FINORA_BOOT_CONSTRUCTOR) window.FINORA_BOOT_CONSTRUCTOR.syncMotion();
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.syncFloatingState();
@@ -5528,6 +5552,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (COSMIC_BG_CONTROLLER && typeof COSMIC_BG_CONTROLLER.sync === 'function') {
         COSMIC_BG_CONTROLLER.sync();
       }
+      if (typeof syncFinancialHorizon === 'function') syncFinancialHorizon();
       return phase;
     }
 
@@ -5680,6 +5705,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         if (typeof window.scrollTo==='function') window.scrollTo(0,saved.y);
       }
       syncFinoraModalFocus();
+      if (typeof syncFinancialHorizon === 'function') syncFinancialHorizon();
     }
 
     function getAmbientDensity() {
@@ -5812,6 +5838,205 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       sync();
     }
 
+    const FINORA_ATMOSPHERE_THEMES = {
+      healthy: { primary: 'rgba(52,245,197,.15)', secondary: 'rgba(34,211,238,.10)', opacity: '0.92', rim: 'rgba(52,245,197,.42)', glow: 'rgba(34,211,238,.18)' },
+      watch:   { primary: 'rgba(245,181,68,.14)', secondary: 'rgba(251,146,60,.09)', opacity: '0.90', rim: 'rgba(245,181,68,.40)', glow: 'rgba(245,181,68,.16)' },
+      risk:    { primary: 'rgba(251,113,133,.15)', secondary: 'rgba(168,85,247,.11)', opacity: '0.94', rim: 'rgba(251,113,133,.40)', glow: 'rgba(168,85,247,.18)' },
+      calm:    { primary: 'rgba(96,165,250,.12)', secondary: 'rgba(139,92,246,.09)', opacity: '0.82', rim: 'rgba(96,165,250,.32)', glow: 'rgba(139,92,246,.14)' },
+      unknown: { primary: 'rgba(100,116,139,.07)', secondary: 'rgba(71,85,105,.05)', opacity: '0.52', rim: 'rgba(148,163,184,.20)', glow: 'rgba(100,116,139,.10)' }
+    };
+
+    function computeFinancialAtmosphereState(bootstrap, analytics, options) {
+      if (!bootstrap || typeof bootstrap !== 'object') return 'unknown';
+      if (bootstrap.isPartialHistory === true) return 'unknown';
+      const priv = bootstrap.privacy || {};
+      const opts = options || {};
+      const uiMasked = typeof opts.masked === 'boolean'
+        ? opts.masked
+        : ((typeof state !== 'undefined' && state && state.maskInitialized) ? Boolean(state.masked) : Boolean(priv.maskDefault));
+      if (priv.hideIncome === true || priv.masked === true || uiMasked) return 'unknown';
+      if (!analytics || typeof analytics !== 'object' || !analytics.kpis) return 'unknown';
+
+      const fc = bootstrap.forecast || {};
+      const dq = bootstrap.dataIntegrity || {};
+      const k = analytics.kpis || {};
+      const w = analytics.wealth || {};
+      const sb = analytics.salaryBurn || {};
+      const hs = analytics.healthScore || {};
+
+      const runwayRaw = (w.emergencyReserveMonthsCommitted !== null && w.emergencyReserveMonthsCommitted !== undefined)
+        ? Number(w.emergencyReserveMonthsCommitted)
+        : ((typeof opts.runwayMonths === 'number') ? opts.runwayMonths : null);
+      const runwayMo = (runwayRaw !== null && Number.isFinite(runwayRaw)) ? runwayRaw : null;
+      const safePool = (sb.remainingSafePool !== null && sb.remainingSafePool !== undefined && Number.isFinite(Number(sb.remainingSafePool)))
+        ? Number(sb.remainingSafePool)
+        : null;
+      const surplus = (typeof k.operatingSurplus === 'number' && Number.isFinite(k.operatingSurplus)) ? k.operatingSurplus : null;
+
+      if (fc.shortfallRisk === true) return 'risk';
+      if (surplus !== null && surplus < 0) return 'risk';
+      if (runwayMo !== null && runwayMo < 1) return 'risk';
+      if (safePool !== null && safePool < 0) return 'risk';
+
+      const notReconciled = dq.isReconciled === false || Number(dq.urgentActionableCount || 0) > 0;
+      const income = (typeof k.eligibleIncome === 'number' && Number.isFinite(k.eligibleIncome)) ? k.eligibleIncome : 0;
+      const netSpend = (typeof k.netConsumption === 'number' && Number.isFinite(k.netConsumption)) ? k.netConsumption : 0;
+      const debtSvc = (typeof k.debtService === 'number' && Number.isFinite(k.debtService)) ? k.debtService : 0;
+      const highSpendPressure = income > 0 && (netSpend + debtSvc) > income * 0.85;
+      const upcoming = Array.isArray(fc.upcomingEvents) ? fc.upcomingEvents.filter(e => e && e.kind === 'commitment') : [];
+      const commitTotal = upcoming.reduce((sum, e) => sum + Math.abs(Number(e.amount) || 0), 0);
+      const highCommitmentPressure =
+        (typeof fc.lowest30dBalance === 'number' && Number.isFinite(fc.lowest30dBalance) && fc.lowest30dBalance >= 0 && commitTotal > 0 && commitTotal > fc.lowest30dBalance * 0.6) ||
+        (income > 0 && commitTotal > income * 0.5);
+      const lowHealthWatch = typeof hs.score === 'number' && Number.isFinite(hs.score) && hs.score < 60;
+      const midRunwayWatch = runwayMo !== null && runwayMo >= 1 && runwayMo < 2;
+
+      if (notReconciled || highSpendPressure || highCommitmentPressure || lowHealthWatch || midRunwayWatch) return 'watch';
+
+      const reconciledOk = dq.isReconciled === true;
+      const reserveGood = runwayMo !== null ? runwayMo >= 2 : (typeof hs.score === 'number' && Number.isFinite(hs.score) && hs.score >= 70);
+      if (fc.shortfallRisk !== true && reconciledOk && surplus !== null && surplus > 0 && reserveGood) {
+        return 'healthy';
+      }
+      return 'calm';
+    }
+
+    function ensureFinancialAtmosphereLayer() {
+      if (typeof document === 'undefined') return null;
+      let layer = document.getElementById('finoraAtmosphereLayer');
+      if (!layer && document.body && typeof document.createElement === 'function') {
+        layer = document.createElement('div');
+        layer.id = 'finoraAtmosphereLayer';
+        layer.className = 'finora-atmosphere-layer';
+        if (typeof layer.setAttribute === 'function') layer.setAttribute('aria-hidden', 'true');
+        if (typeof document.body.insertBefore === 'function') {
+          document.body.insertBefore(layer, document.body.firstChild || null);
+        } else if (typeof document.body.appendChild === 'function') {
+          document.body.appendChild(layer);
+        }
+      }
+      return layer;
+    }
+
+    function applyFinancialAtmosphereState(stateKey) {
+      const key = Object.prototype.hasOwnProperty.call(FINORA_ATMOSPHERE_THEMES, stateKey) ? stateKey : 'unknown';
+      const theme = FINORA_ATMOSPHERE_THEMES[key];
+      const liveOn = isLiveMotionEnabled();
+      const motionKey = liveOn ? 'live' : 'static';
+      if (state) state.atmosphereState = key;
+
+      if (typeof document !== 'undefined' && document.documentElement) {
+        const root = document.documentElement;
+        if (typeof root.setAttribute === 'function') {
+          root.setAttribute('data-atmosphere', key);
+          root.setAttribute('data-atmosphere-motion', liveOn ? 'true' : 'false');
+        }
+        if (root.style && typeof root.style.setProperty === 'function') {
+          root.style.setProperty('--finora-atmo-primary', theme.primary);
+          root.style.setProperty('--finora-atmo-secondary', theme.secondary);
+          root.style.setProperty('--finora-atmo-opacity', state.theme === 'light' ? String(Number(theme.opacity) * 0.26) : theme.opacity);
+          root.style.setProperty('--finora-horizon-rim', theme.rim);
+          root.style.setProperty('--finora-horizon-glow-color', theme.glow);
+        }
+      }
+      const layer = ensureFinancialAtmosphereLayer();
+      if (layer) {
+        if (typeof layer.setAttribute === 'function') {
+          layer.setAttribute('data-atmosphere', key);
+          layer.setAttribute('data-motion', motionKey);
+        }
+        if (layer.style && typeof layer.style.setProperty === 'function') {
+          layer.style.setProperty('--finora-atmo-primary', theme.primary);
+          layer.style.setProperty('--finora-atmo-secondary', theme.secondary);
+        }
+      }
+      return key;
+    }
+
+    function shouldShowFinancialHorizon() {
+      if (typeof state === 'undefined' || !state.bootstrap) return false;
+      if (typeof document !== 'undefined' && document.body && document.body.classList && document.body.classList.contains('has-open-overlay')) {
+        return false;
+      }
+      if (state.tab === 'home' || state.tab === 'flow') return true;
+      if (state.tab === 'analytics') {
+        const grp = (typeof workspaceAnalyticsGroup === 'function')
+          ? workspaceAnalyticsGroup(state.activeCardFocus)
+          : { id: 'cash' };
+        return Boolean(grp && grp.id === 'cash');
+      }
+      return false;
+    }
+
+    function initFinancialHorizon() {
+      if (typeof document === 'undefined') return null;
+      let root = document.getElementById('finoraHorizonRoot');
+      if (!root && document.body && typeof document.createElement === 'function') {
+        root = document.createElement('div');
+        root.id = 'finoraHorizonRoot';
+        root.className = 'finora-horizon-root';
+        if (typeof root.setAttribute === 'function') root.setAttribute('aria-hidden', 'true');
+        const arc = document.createElement('div');
+        arc.className = 'finora-horizon-arc';
+        if (typeof root.appendChild === 'function') root.appendChild(arc);
+        if (typeof document.body.insertBefore === 'function') {
+          const frame = document.body.querySelector ? document.body.querySelector('.app-frame') : null;
+          document.body.insertBefore(root, frame || document.body.firstChild || null);
+        } else if (typeof document.body.appendChild === 'function') {
+          document.body.appendChild(root);
+        }
+      }
+      syncFinancialHorizon();
+      return root;
+    }
+
+    function syncFinancialHorizon() {
+      if (typeof document === 'undefined') return null;
+      const root = document.getElementById('finoraHorizonRoot');
+      if (!root) return null;
+      const visible = shouldShowFinancialHorizon();
+      const atmoKey = (state && state.atmosphereState) || computeFinancialAtmosphereState(state.bootstrap, getActiveAnalytics());
+      const phase = (typeof getFinancialRhythmPhase === 'function') ? getFinancialRhythmPhase() : 'night';
+      const liveOn = isLiveMotionEnabled();
+      const rhythmShift = { morning: { x: '36%', glow: '0.88' }, afternoon: { x: '50%', glow: '0.84' }, evening: { x: '64%', glow: '0.96' }, night: { x: '50%', glow: '0.78' } }[phase] || { x: '50%', glow: '0.78' };
+      const theme = FINORA_ATMOSPHERE_THEMES[atmoKey] || FINORA_ATMOSPHERE_THEMES.unknown;
+
+      root.hidden = !visible;
+      if (typeof root.setAttribute === 'function') {
+        root.setAttribute('data-visible', visible ? 'true' : 'false');
+        root.setAttribute('data-atmosphere', atmoKey);
+        root.setAttribute('data-rhythm-phase', phase);
+        root.setAttribute('data-motion', liveOn ? 'live' : 'static');
+      }
+      if (root.style && typeof root.style.setProperty === 'function') {
+        root.style.setProperty('--finora-horizon-x', rhythmShift.x);
+        root.style.setProperty('--finora-horizon-glow', atmoKey === 'unknown' ? '0.45' : rhythmShift.glow);
+        root.style.setProperty('--finora-horizon-rim', theme.rim);
+        root.style.setProperty('--finora-horizon-glow-color', theme.glow);
+        root.style.opacity = visible ? (state.theme === 'light' ? '0.22' : '1') : '0';
+      }
+      return { visible, atmosphere: atmoKey, rhythm: phase, motion: liveOn ? 'live' : 'static' };
+    }
+
+    function destroyFinancialHorizon() {
+      if (typeof document === 'undefined') return;
+      const root = document.getElementById('finoraHorizonRoot');
+      if (root && root.parentNode && typeof root.parentNode.removeChild === 'function') {
+        root.parentNode.removeChild(root);
+      } else if (root) {
+        root.hidden = true;
+        if (typeof root.setAttribute === 'function') root.setAttribute('data-visible', 'false');
+      }
+    }
+
+    function syncFinancialAtmosphere() {
+      const a = (typeof getActiveAnalytics === 'function') ? getActiveAnalytics() : null;
+      const stateKey = computeFinancialAtmosphereState(state ? state.bootstrap : null, a);
+      applyFinancialAtmosphereState(stateKey);
+      syncFinancialHorizon();
+      return stateKey;
+    }
+
     let __finoraBooted = false;
     function bootFinoraApp() {
       if (__finoraBooted) return;
@@ -5823,6 +6048,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       runSafe('theme', () => applyTheme(state.theme));
       runSafe('aiVisibility', () => applyAiVisibility());
       runSafe('liveMotion', () => applyLiveMotionState());
+      runSafe('atmosphere', () => { ensureFinancialAtmosphereLayer(); initFinancialHorizon(); syncFinancialAtmosphere(); });
       runSafe('cosmicBg', () => initCosmicAmbientBg());
       runSafe('livingDeck', () => initLivingInteractionDeck());
       runSafe('history', () => initBrowserHistorySync());
@@ -5873,6 +6099,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       state.surfaceTheme = valid;
       document.documentElement.setAttribute('data-surface', valid);
       safeStorageSet('pfis_surface_theme', valid);
+      if (typeof syncFinancialAtmosphere === 'function') syncFinancialAtmosphere();
       return valid;
     }
 
@@ -5881,6 +6108,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       document.documentElement.setAttribute('data-theme', state.theme);
       safeStorageSet('pfis_theme', state.theme);
       if (COSMIC_BG_CONTROLLER) COSMIC_BG_CONTROLLER.sync();
+      if (typeof syncFinancialAtmosphere === 'function') syncFinancialAtmosphere();
       if (state.bootstrap) renderActiveTab();
     }
 
@@ -7442,6 +7670,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.applyBootstrapConfig(data);
       syncBootstrapChromeMetadata(data, meta);
       renderActiveTab();
+      if (typeof syncFinancialAtmosphere === 'function') syncFinancialAtmosphere();
       if (state.navStack.length === 0) {
         state.navTrail = [{ label: getTabDisplayName(state.tab), tab: state.tab, cardKey: '' }];
         pushNavHistory({ trail: state.navTrail, cardKey: '', drawer: null });
@@ -7500,6 +7729,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         updateFilterChip();
         renderWorkspaceAccountShortcuts();
         syncWorkspaceNotificationBadge();
+        if (typeof syncFinancialAtmosphere === 'function') syncFinancialAtmosphere();
         if (!state.bootstrap) return;
         syncFinoraCompassAllocation();
         if (state.tab === 'home' || state.tab === 'flow') renderHomeTab();
@@ -11874,6 +12104,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const key=g.keys[0];
       state.activeCardFocus=key;
       applyWorkspaceAnalyticsFocus(key);
+      if (typeof syncFinancialHorizon === 'function') syncFinancialHorizon();
       pushNavHistory({trail:[{label:'Insights',tab:'analytics',cardKey:''},{label:g.label,tab:'analytics',cardKey:key}],cardKey:key,label:g.label,drawer:null});
       scrollToAnalyticsCard(key);
     }
@@ -12486,8 +12717,324 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     //     tab (visibilitychange), or prefers-reduced-motion. Full cleanup on exit.
     // ========================================================================
 
+    const MONEY_RIVER_STATE = {
+      sankeyData: null,
+      totalFlow: 0,
+      maxLinkValue: 0,
+      linkShares: {},
+      nodeWeights: {},
+      importantNodes: {},
+      hover: null
+    };
+
+    function computeMoneyRiverFlowSummary(sankeyData) {
+      const links = (sankeyData && Array.isArray(sankeyData.links)) ? sankeyData.links : [];
+      const nodes = (sankeyData && Array.isArray(sankeyData.nodes)) ? sankeyData.nodes : [];
+      let sumLinks = 0;
+      let maxLinkValue = 0;
+      const nodeFlow = {};
+      const linkShares = {};
+      links.forEach(l => {
+        if (!l) return;
+        const val = Math.max(0, Number(l.value) || 0);
+        if (val <= 0) return;
+        sumLinks += val;
+        if (val > maxLinkValue) maxLinkValue = val;
+        if (l.source) nodeFlow[l.source] = (nodeFlow[l.source] || 0) + val;
+        if (l.target) nodeFlow[l.target] = (nodeFlow[l.target] || 0) + val;
+      });
+      const totalFlow = Math.max(0, Number(sankeyData && sankeyData.totalIn) || sumLinks);
+      const normDenom = Math.max(1, sumLinks || totalFlow || 1);
+      links.forEach(l => {
+        if (!l || !l.source || !l.target) return;
+        const val = Math.max(0, Number(l.value) || 0);
+        linkShares[l.source + '->' + l.target] = val / normDenom;
+      });
+      const nodeWeights = {};
+      const importantNodes = {};
+      const weightDenom = Math.max(1, totalFlow || sumLinks || 1);
+      nodes.forEach(n => {
+        if (!n || !n.name) return;
+        const flow = nodeFlow[n.name] || 0;
+        const share = Math.min(1, flow / weightDenom);
+        const important = share >= 0.22;
+        nodeWeights[n.name] = { flow, share, important };
+        if (important) importantNodes[n.name] = share;
+      });
+      return { totalFlow, maxLinkValue, linkShares, nodeWeights, importantNodes };
+    }
+
+    function syncMoneyRiverFlowState(sankeyData) {
+      const summary = computeMoneyRiverFlowSummary(sankeyData);
+      MONEY_RIVER_STATE.sankeyData = sankeyData || null;
+      MONEY_RIVER_STATE.totalFlow = summary.totalFlow;
+      MONEY_RIVER_STATE.maxLinkValue = summary.maxLinkValue;
+      MONEY_RIVER_STATE.linkShares = summary.linkShares;
+      MONEY_RIVER_STATE.nodeWeights = summary.nodeWeights;
+      MONEY_RIVER_STATE.importantNodes = summary.importantNodes;
+      Object.keys(LIVING_SANKEY_OVERLAYS).forEach(k => {
+        try {
+          if (LIVING_SANKEY_OVERLAYS[k] && typeof LIVING_SANKEY_OVERLAYS[k].syncFlowState === 'function') {
+            LIVING_SANKEY_OVERLAYS[k].syncFlowState();
+          }
+        } catch (e) {}
+      });
+      return {
+        totalFlow: MONEY_RIVER_STATE.totalFlow,
+        maxLinkValue: MONEY_RIVER_STATE.maxLinkValue,
+        importantNodes: Object.assign({}, MONEY_RIVER_STATE.importantNodes),
+        hover: MONEY_RIVER_STATE.hover ? Object.assign({}, MONEY_RIVER_STATE.hover) : null
+      };
+    }
+
+    function normalizeMoneyRiverHover(nodeOrEdge) {
+      if (!nodeOrEdge) return null;
+      if (typeof nodeOrEdge === 'string') {
+        const nm = nodeOrEdge.trim();
+        return nm ? { kind: 'node', name: nm, source: '', target: '' } : null;
+      }
+      if (typeof nodeOrEdge !== 'object') return null;
+      const isEdge = nodeOrEdge.dataType === 'edge' || nodeOrEdge.kind === 'edge' || (nodeOrEdge.source && nodeOrEdge.target);
+      if (isEdge) {
+        const d = nodeOrEdge.data || nodeOrEdge;
+        const source = d && d.source ? String(d.source) : '';
+        const target = d && d.target ? String(d.target) : '';
+        return (source && target) ? { kind: 'edge', name: '', source, target } : null;
+      }
+      const name = nodeOrEdge.name ? String(nodeOrEdge.name) : (nodeOrEdge.data && nodeOrEdge.data.name ? String(nodeOrEdge.data.name) : '');
+      return name ? { kind: 'node', name, source: '', target: '' } : null;
+    }
+
+    function isMoneyRiverPathActive(pathOrLink, hoverState) {
+      if (!hoverState) return true;
+      if (!pathOrLink) return false;
+      const src = pathOrLink.source ? String(pathOrLink.source) : '';
+      const tgt = pathOrLink.target ? String(pathOrLink.target) : '';
+      if (hoverState.kind === 'edge') {
+        return src === hoverState.source && tgt === hoverState.target;
+      }
+      if (hoverState.kind === 'node') {
+        return src === hoverState.name || tgt === hoverState.name;
+      }
+      return true;
+    }
+
+    function setMoneyRiverHoverState(nodeOrEdge) {
+      const normalized = normalizeMoneyRiverHover(nodeOrEdge);
+      MONEY_RIVER_STATE.hover = normalized;
+      if (typeof state !== 'undefined' && state) {
+        state.riverHoverBoost = Boolean(normalized);
+      }
+      Object.keys(LIVING_SANKEY_OVERLAYS).forEach(k => {
+        try {
+          if (LIVING_SANKEY_OVERLAYS[k] && typeof LIVING_SANKEY_OVERLAYS[k].setHover === 'function') {
+            LIVING_SANKEY_OVERLAYS[k].setHover(normalized);
+          }
+        } catch (e) {}
+      });
+      return normalized ? Object.assign({}, normalized) : null;
+    }
+
+    function renderMoneyRiverParticles(canvas, sankeyData, hoverState, opts) {
+      if (!canvas || typeof canvas.getContext !== 'function') {
+        return { animated: false, hasHover: false, activePathCount: 0, particlesDrawn: 0, dimmedPathCount: 0 };
+      }
+      const ctx = (opts && opts.ctx) || canvas.getContext('2d');
+      if (!ctx) {
+        return { animated: false, hasHover: false, activePathCount: 0, particlesDrawn: 0, dimmedPathCount: 0 };
+      }
+      const dpr = (opts && opts.dpr) || 1;
+      const widthCss = (opts && opts.widthCss) || (canvas.width ? canvas.width / dpr : 300);
+      const heightCss = (opts && opts.heightCss) || (canvas.height ? canvas.height / dpr : 200);
+
+      if (!isLiveMotionEnabled()) {
+        if (typeof ctx.setTransform === 'function') ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, canvas.width || widthCss, canvas.height || heightCss);
+        return { animated: false, hasHover: Boolean(hoverState), activePathCount: 0, particlesDrawn: 0, dimmedPathCount: 0 };
+      }
+
+      const activeHover = hoverState === undefined ? MONEY_RIVER_STATE.hover : normalizeMoneyRiverHover(hoverState);
+      const hasHover = Boolean(activeHover);
+      const summary = computeMoneyRiverFlowSummary(sankeyData || MONEY_RIVER_STATE.sankeyData);
+      const links = (sankeyData && Array.isArray(sankeyData.links)) ? sankeyData.links : ((MONEY_RIVER_STATE.sankeyData && MONEY_RIVER_STATE.sankeyData.links) || []);
+      let paths = (opts && Array.isArray(opts.paths)) ? opts.paths : null;
+      let particles = (opts && Array.isArray(opts.particles)) ? opts.particles : null;
+
+      if (!paths) {
+        paths = links.map((l, idx) => {
+          const yBase = ((idx + 1) / (links.length + 1)) * heightCss;
+          const val = Math.max(1, Number(l && l.value) || 1);
+          return {
+            source: l && l.source ? String(l.source) : '',
+            target: l && l.target ? String(l.target) : '',
+            x0: widthCss * 0.14, y0: yBase,
+            cx1: widthCss * 0.42, cy1: yBase,
+            cx2: widthCss * 0.58, cy2: yBase,
+            x3: widthCss * 0.86, y3: yBase,
+            extent: Math.max(3, Math.min(22, Math.sqrt(val / Math.max(1, summary.maxLinkValue || val)) * 18)),
+            value: val,
+            palette: ['#35D6B0', '#22D3EE', '#38BDF8']
+          };
+        });
+      }
+      if (!particles) {
+        particles = [];
+        const totalWeight = paths.reduce((s, p) => s + Math.sqrt(Math.max(1, p.value)), 0) || 1;
+        paths.forEach((p, pIdx) => {
+          const share = Math.sqrt(Math.max(1, p.value)) / totalWeight;
+          const cnt = Math.max(1, Math.min(7, Math.round(share * 32)));
+          for (let k = 0; k < cnt; k++) {
+            particles.push({
+              pathIdx: pIdx,
+              t: (k + 0.35) / cnt,
+              lane: 0.25 + ((k + 0.5) / cnt) * 0.5,
+              r: p.extent >= 12 ? 1.8 : 1.4,
+              color: (p.palette && p.palette[k % p.palette.length]) || '#22D3EE',
+              trailSpan: 0.06
+            });
+          }
+        });
+      }
+
+      function bezierPoint(p, t, lane) {
+        const u = 1 - t;
+        const tt = t * t;
+        const uu = u * u;
+        const uuu = uu * u;
+        const ttt = tt * t;
+        const yOff = lane * p.extent;
+        return {
+          x: uuu * p.x0 + 3 * uu * t * p.cx1 + 3 * u * tt * p.cx2 + ttt * p.x3,
+          y: uuu * (p.y0 + yOff) + 3 * uu * t * (p.cy1 + yOff) + 3 * u * tt * (p.cy2 + yOff) + ttt * (p.y3 + yOff)
+        };
+      }
+
+      if (typeof ctx.setTransform === 'function') ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, widthCss, heightCss);
+      ctx.globalCompositeOperation = 'lighter';
+
+      let activePathCount = 0;
+      let dimmedPathCount = 0;
+      const activeIndices = {};
+      paths.forEach((p, idx) => {
+        const active = isMoneyRiverPathActive(p, activeHover);
+        activeIndices[idx] = active;
+        if (active) activePathCount++;
+        else dimmedPathCount++;
+      });
+
+      // When hovering, gently brighten connected stream curves with a fine center filament
+      if (hasHover) {
+        paths.forEach((p, idx) => {
+          if (!activeIndices[idx] || typeof ctx.bezierCurveTo !== 'function') return;
+          const midOff = p.extent * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(p.x0, p.y0 + midOff);
+          ctx.bezierCurveTo(p.cx1, p.cy1 + midOff, p.cx2, p.cy2 + midOff, p.x3, p.y3 + midOff);
+          ctx.strokeStyle = (p.palette && p.palette[0]) || '#35D6B0';
+          ctx.globalAlpha = 0.22;
+          ctx.lineWidth = Math.max(1.2, Math.min(3.4, p.extent * 0.16));
+          ctx.stroke();
+        });
+      }
+
+      const TRAIL_STEPS = 5;
+      let particlesDrawn = 0;
+      const drawParticleOnPath = (pt, path, tOffset, alphaBoost) => {
+        const tVal = (pt.t + tOffset) % 1;
+        const edgeAlpha = tVal < 0.12 ? (tVal / 0.12) : (tVal > 0.88 ? ((1 - tVal) / 0.12) : 1);
+        if (edgeAlpha <= 0.02) return;
+
+        let prev = bezierPoint(path, tVal, pt.lane);
+        for (let s = 1; s <= TRAIL_STEPS; s++) {
+          const tTrail = tVal - (pt.trailSpan * s) / TRAIL_STEPS;
+          if (tTrail < 0.02) break;
+          const cur = bezierPoint(path, tTrail, pt.lane);
+          const fade = (1 - s / (TRAIL_STEPS + 1)) * 0.42 * alphaBoost * edgeAlpha;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(cur.x, cur.y);
+          ctx.strokeStyle = pt.color;
+          ctx.globalAlpha = fade;
+          ctx.lineWidth = Math.max(0.45, pt.r * (1.15 - (s / TRAIL_STEPS) * 0.85));
+          ctx.lineCap = 'round';
+          ctx.stroke();
+          prev = cur;
+        }
+
+        const head = bezierPoint(path, tVal, pt.lane);
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, pt.r * (hasHover ? 3.2 : 2.9), 0, Math.PI * 2);
+        ctx.fillStyle = pt.color;
+        ctx.globalAlpha = Math.min(0.32, 0.16 * alphaBoost * edgeAlpha);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, pt.r * 1.15, 0, Math.PI * 2);
+        ctx.fillStyle = pt.color;
+        ctx.globalAlpha = Math.min(0.95, 0.86 * alphaBoost * edgeAlpha);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, Math.max(0.65, pt.r * 0.48), 0, Math.PI * 2);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.globalAlpha = Math.min(1, 0.92 * alphaBoost * edgeAlpha);
+        ctx.fill();
+        particlesDrawn++;
+      };
+
+      for (let i = 0; i < particles.length; i++) {
+        const pt = particles[i];
+        const path = paths[pt.pathIdx];
+        if (!path || !activeIndices[pt.pathIdx]) continue;
+        drawParticleOnPath(pt, path, 0, hasHover ? 1.25 : 0.95);
+        // Path-local particle boost: double flow density on hovered active streams only
+        if (hasHover) {
+          drawParticleOnPath(pt, path, 0.5, 1.05);
+        }
+      }
+
+      // Gentle breathing pulse on high-importance / active hovered nodes
+      const nodeAnchors = (opts && Array.isArray(opts.nodeAnchors)) ? opts.nodeAnchors : [];
+      const nowSec = (opts && typeof opts.nowSec === 'number') ? opts.nowSec : 0;
+      const connectedNodes = {};
+      if (activeHover) {
+        if (activeHover.kind === 'node' && activeHover.name) connectedNodes[activeHover.name] = true;
+        if (activeHover.kind === 'edge') {
+          if (activeHover.source) connectedNodes[activeHover.source] = true;
+          if (activeHover.target) connectedNodes[activeHover.target] = true;
+        }
+        paths.forEach((p, idx) => {
+          if (activeIndices[idx]) {
+            if (p.source) connectedNodes[p.source] = true;
+            if (p.target) connectedNodes[p.target] = true;
+          }
+        });
+      }
+      for (let j = 0; j < nodeAnchors.length; j++) {
+        const na = nodeAnchors[j];
+        const isImportant = Boolean(summary.importantNodes && summary.importantNodes[na.name]);
+        const isConn = Boolean(connectedNodes[na.name]);
+        if (hasHover ? !isConn : !isImportant) continue;
+        const cx = na.x + (na.dx || 8) * 0.5;
+        const cy = na.y + (na.dy || 16) * 0.5;
+        const pulse = 0.65 + 0.35 * Math.sin(nowSec * 2.1 + j * 0.9);
+        const rad = Math.max(8, Math.min(20, (na.dy || 16) * 0.32 + pulse * 4));
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fillStyle = isConn && hasHover ? '#35D6B0' : '#38BDF8';
+        ctx.globalAlpha = (isConn && hasHover ? 0.16 : 0.08) * pulse;
+        ctx.fill();
+      }
+
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      return { animated: true, hasHover, activePathCount, particlesDrawn, dimmedPathCount };
+    }
+
     function createLivingSankeyOverlay(overlayKey, chart, stageEl, canvasEl, sankeyData) {
       destroyLivingSankeyOverlay(overlayKey);
+      syncMoneyRiverFlowState(sankeyData);
       if (!isLiveMotionEnabled() || !chart || !stageEl || !canvasEl) return null;
       const ctx = canvasEl.getContext('2d');
       if (!ctx) return null;
@@ -12513,6 +13060,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       let heightCss = 10;
       let dpr = 1;
       let paths = [];
+      let nodeAnchors = [];
       let particles = [];
       let lastFrameTs = 0;
 
@@ -12534,7 +13082,25 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
        */
       function extractSankeyPaths() {
         const extracted = [];
+        nodeAnchors = [];
         const rawLinks = (sankeyData && Array.isArray(sankeyData.links)) ? sankeyData.links : [];
+
+        try {
+          const ecModel = typeof chart.getModel === 'function' ? chart.getModel() : null;
+          const seriesModel = ecModel && ecModel.getSeriesByType ? ecModel.getSeriesByType('sankey')[0] : null;
+          const graph = seriesModel && typeof seriesModel.getGraph === 'function' ? seriesModel.getGraph() : null;
+          if (graph && graph.nodes && graph.nodes.length) {
+            const opt = chart.getOption();
+            const sOpt = (opt && opt.series && opt.series[0]) || {};
+            const offX = typeof sOpt.left === 'number' ? sOpt.left : 0;
+            const offY = typeof sOpt.top === 'number' ? sOpt.top : 0;
+            graph.nodes.forEach(n => {
+              const nl = n && n.getLayout ? n.getLayout() : null;
+              if (!nl || !n.id) return;
+              nodeAnchors.push({ name: String(n.id), x: offX + nl.x, y: offY + nl.y, dx: nl.dx || 10, dy: nl.dy || 12 });
+            });
+          }
+        } catch (eNode) {}
 
         // Layer 1: ZRender rendered SankeyPath shapes (pixel-accurate!)
         try {
@@ -12570,6 +13136,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             const flowVal = linkMeta && linkMeta.value ? Number(linkMeta.value) : extent * 100;
 
             extracted.push({
+              source: linkMeta && linkMeta.source ? String(linkMeta.source) : '',
+              target: linkMeta && linkMeta.target ? String(linkMeta.target) : '',
+              flowType: linkMeta && linkMeta.flowType ? String(linkMeta.flowType) : '',
               x0: p0.x, y0: p0.y,
               cx1: p1.x, cy1: p1.y,
               cx2: p2.x, cy2: p2.y,
@@ -12608,6 +13177,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 const extent = Math.max(1.5, Math.abs(elay.dy || 3));
                 const linkMeta = rawLinks[idx] || null;
                 extracted.push({
+                  source: linkMeta && linkMeta.source ? String(linkMeta.source) : (edge.node1 && edge.node1.id ? String(edge.node1.id) : ''),
+                  target: linkMeta && linkMeta.target ? String(linkMeta.target) : (edge.node2 && edge.node2.id ? String(edge.node2.id) : ''),
+                  flowType: linkMeta && linkMeta.flowType ? String(linkMeta.flowType) : '',
                   x0: x0, y0: y0, cx1: cx1, cy1: y0, cx2: cx2, cy2: y3, x3: x3, y3: y3,
                   extent: extent,
                   value: Math.max(1, (linkMeta && linkMeta.value) ? Number(linkMeta.value) : extent * 100),
@@ -12704,66 +13276,20 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
         const dtSec = lastFrameTs ? Math.min(0.05, Math.max(0.008, (ts - lastFrameTs) / 1000)) : 0.016;
         lastFrameTs = ts;
-        const speedMult = hoverBoost ? 1.45 : 1.0;
+        const speedMult = (MONEY_RIVER_STATE.hover || hoverBoost) ? 1.5 : 1.0;
 
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, widthCss, heightCss);
-        ctx.globalCompositeOperation = 'lighter';
-
-        const TRAIL_STEPS = 5;
         for (let i = 0; i < particles.length; i++) {
           const pt = particles[i];
           const path = paths[pt.pathIdx];
           if (!path) continue;
-
-          pt.t += pt.speed * speedMult * dtSec;
+          const active = isMoneyRiverPathActive(path, MONEY_RIVER_STATE.hover);
+          pt.t += pt.speed * (active && MONEY_RIVER_STATE.hover ? 1.55 : speedMult) * dtSec;
           if (pt.t > 1) pt.t -= 1;
-
-          // Smooth fade-in leaving source node & fade-out entering target node (protects labels!)
-          const edgeAlpha = pt.t < 0.12 ? (pt.t / 0.12) : (pt.t > 0.88 ? ((1 - pt.t) / 0.12) : 1);
-          if (edgeAlpha <= 0.02) continue;
-
-          // Draw subtle curved Bezier light trail (5 tapering segments, zero muddy fillRect)
-          let prev = evalBezierAt(path, pt.t, pt.lane);
-          for (let s = 1; s <= TRAIL_STEPS; s++) {
-            const tTrail = pt.t - (pt.trailSpan * s) / TRAIL_STEPS;
-            if (tTrail < 0.02) break;
-            const cur = evalBezierAt(path, tTrail, pt.lane);
-            const fade = (1 - s / (TRAIL_STEPS + 1)) * 0.42 * edgeAlpha;
-            ctx.beginPath();
-            ctx.moveTo(prev.x, prev.y);
-            ctx.lineTo(cur.x, cur.y);
-            ctx.strokeStyle = pt.color;
-            ctx.globalAlpha = fade;
-            ctx.lineWidth = Math.max(0.45, pt.r * (1.15 - (s / TRAIL_STEPS) * 0.85));
-            ctx.lineCap = 'round';
-            ctx.stroke();
-            prev = cur;
-          }
-
-          // Soft ambient outer glow + crisp luminous core (GPU-light, no heavy shadowBlur)
-          const head = evalBezierAt(path, pt.t, pt.lane);
-          ctx.beginPath();
-          ctx.arc(head.x, head.y, pt.r * 2.9, 0, Math.PI * 2);
-          ctx.fillStyle = pt.color;
-          ctx.globalAlpha = 0.16 * edgeAlpha;
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.arc(head.x, head.y, pt.r * 1.15, 0, Math.PI * 2);
-          ctx.fillStyle = pt.color;
-          ctx.globalAlpha = 0.86 * edgeAlpha;
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.arc(head.x, head.y, Math.max(0.65, pt.r * 0.48), 0, Math.PI * 2);
-          ctx.fillStyle = '#F8FAFC';
-          ctx.globalAlpha = 0.92 * edgeAlpha;
-          ctx.fill();
         }
 
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = 'source-over';
+        renderMoneyRiverParticles(canvasEl, sankeyData, MONEY_RIVER_STATE.hover, {
+          ctx, widthCss, heightCss, dpr, paths, particles, nodeAnchors, nowSec: ts * 0.001
+        });
         rafId = requestAnimationFrame(drawFrame);
       }
 
@@ -12843,6 +13369,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         pause() { isManuallyPaused = true; pauseLoop(); },
         resume() { isManuallyPaused = false; refreshGeometry(); },
         refresh: refreshGeometry,
+        syncFlowState() { if (!destroyed && isLiveMotionEnabled() && !rafId) startLoop(); },
+        setHover(nextHover) { hoverBoost = Boolean(nextHover); if (!destroyed && isLiveMotionEnabled() && !rafId) startLoop(); },
         destroy() {
           if (destroyed) return;
           destroyed = true;
@@ -12875,6 +13403,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
 
     function stopMoneyRiverParticles() {
+      MONEY_RIVER_STATE.hover = null;
       if (state.riverParticlesRaf) {
         cancelAnimationFrame(state.riverParticlesRaf);
         state.riverParticlesRaf = null;
@@ -12946,8 +13475,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           left: isNarrow ? 10 : 84, right: isNarrow ? 10 : (isMobile ? 120 : 156), top: 14, bottom: 14,
           nodeWidth: isNarrow ? 8 : 10,
           nodeGap: isNarrow ? 10 : 12,
-          emphasis: { focus: 'adjacency', blurScope: 'coordinateSystem', lineStyle: { opacity: 0.85 } },
-          blur: { lineStyle: { opacity: 0.12 }, itemStyle: { opacity: 0.28 } },
+          emphasis: { focus: 'adjacency', blurScope: 'coordinateSystem', lineStyle: { opacity: 0.92 } },
+          blur: { lineStyle: { opacity: 0.08 }, itemStyle: { opacity: 0.24 } },
           lineStyle: { color: 'gradient', curveness: 0.55, opacity: 0.42 },
           labelLayout: { hideOverlap: true },
           label: {
@@ -13003,6 +13532,12 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const canvasEl = domId === 'fsChartCanvas'
         ? document.getElementById('fsSankeyParticles')
         : document.getElementById('sankeyRiverParticles');
+      syncMoneyRiverFlowState(sankey);
+      if (typeof chart.on === 'function') {
+        chart.on('mouseover', params => { setMoneyRiverHoverState(params); });
+        chart.on('mouseout', () => { setMoneyRiverHoverState(null); });
+        chart.on('globalout', () => { setMoneyRiverHoverState(null); });
+      }
       if (stageEl && canvasEl) {
         createLivingSankeyOverlay(storeKey, chart, stageEl, canvasEl, sankey);
       }

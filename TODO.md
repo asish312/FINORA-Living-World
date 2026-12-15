@@ -280,3 +280,22 @@ See [Intelligent Simplicity](docs/intelligent-simplicity.md).
 - Removed private ledger references from current public handover; older Git history remains public. Owner should assess exposure, including earlier commits and any test fixtures, before considering an explicitly authorized history rewrite. Never force-push as routine maintenance.
 - **Open accounting blocker:** Gemini's waterfall reconciliation gap is live balance minus a historical closing anchored to live balance, so later transactions can masquerade as variance and current-month zero is not independent reconciliation. Hide-income waterfall fields also need a full payload-level privacy review. Do not claim independent bank balance reconciliation; resolve in a separately tested server contract ticket. Income Month population for non-income rows, rule-sheet width, Config obligation parsing, cache invalidation, and reported private workbook edits require staging verification. Cross-project write safety remains unresolved.
 - Independent local execution unavailable (container network cannot clone GitHub); new test execution status must be taken from GitHub Actions for this commit. Actual device, private workbook and live provider acceptance remain open. No Gate 0 sign-off or P1 expansion.
+
+## Creative Visual Layer — Production-Safe Implementation (2026-12-15)
+
+**Base commit:** `main` @ `39060d361eacf59c53fa87b8ff577f71a1640897`  
+**Modified files:** `src/mobile-app/Index.html`, `tests/mobile-app/companion.test.js`, `TODO.md`  
+**Invariants preserved:** No workbook schema, financial calculation, ingestion contract, or production write-path changes; existing Sankey chart keys and 7 `workspaceAnalyticsGroups` unchanged.
+
+### Implemented
+- **Financial Atmosphere (`computeFinancialAtmosphereState`, `ensureFinancialAtmosphereLayer`, `applyFinancialAtmosphereState`, `syncFinancialAtmosphere`):** Data-driven ambient backdrop (`unknown | risk | watch | healthy | calm`) prioritizing privacy/partial-history safety, forecast shortfall/runway/surplus risk, reconciliation/spend stress, and healthy surplus; attenuated in light theme and frozen when `prefers-reduced-motion` or `liveMotion=false`.
+- **Living Financial Horizon (`initFinancialHorizon`, `syncFinancialHorizon`, `destroyFinancialHorizon`):** Subtle curved lower atmospheric rim responding to `data-atmosphere` and rhythm phase (`morning | afternoon | evening | night`), visible only on Overview and Analytics `Cash flow` and hidden on dense Ledger/other tabs and open modal overlays.
+- **Living Money Streams (`syncMoneyRiverFlowState`, `renderMoneyRiverParticles`, `setMoneyRiverHoverState`):** Deepened Money River overlay with value-scaled flow particles, gentle pulse on important/active nodes, and node/edge hover path-isolation (brightening connected streams + path-local particles while suppressing unrelated streams) cleanly integrated beneath the `Allocation horizon` strip.
+
+### Verification Results
+- `node scripts/sync-workspace.cjs --check`: PASS
+- `node tests/mobile-app/companion.test.js`: PASS (including `testLivingCreativeLayers`)
+- `node --test tests/transaction-engine/*.test.js`: 117/117 PASS
+- `node --test tests/demo/*.test.cjs`: 1/1 PASS
+- `node scripts/build-demo.cjs`: PASS
+- **Demo browser walk (`http://127.0.0.1:8123/`):** Desktop (`1440×900`) and Mobile (`390×844`) PASS with 0 console errors and 0 horizontal overflow across Overview, Privacy toggle (`unknown` gating), Analytics `Cash flow` (Allocation Horizon + Sankey hover), `Transactions` (Horizon hidden), and Light theme attenuation.
