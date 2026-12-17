@@ -524,3 +524,56 @@ test('Income Month optional header is populated consistently for expense rows as
   assert.ok(Object.prototype.toString.call(row[39])==='[object Date]','Budget Month populated');
   assert.ok(Object.prototype.toString.call(row[40])==='[object Date]','Income Month populated');
 });
+test('pfisSyncReviewState_, merchant cleaned sync, and self-heal keep O/T/AA and AI synchronized',()=>{
+  const w=workbook();
+  const res=w.ingest('SMS',exactCard,cardSMS);
+  assert.equal(res.status,'ACCEPTED');
+  const txId=res.transaction.transactionId;
+  const txSheet=w.tables['Transaction Log'];
+
+  // 1. Direct helper syncs Needs Review (O=15), Review Status (T=20), Validation Flag (AA=27)
+  w.ctx.pfisSyncReviewState_(txSheet,2,'APPROVED');
+  assert.equal(txSheet.rows[1][14],false);
+  assert.equal(txSheet.rows[1][19],'Approved');
+  assert.equal(txSheet.rows[1][26],'VALID');
+
+  w.ctx.pfisSyncReviewState_(txSheet,2,{status:'PENDING',flag:'SOURCE_CONFLICT'});
+  assert.equal(txSheet.rows[1][14],true);
+  assert.equal(txSheet.rows[1][19],'Pending');
+  assert.equal(txSheet.rows[1][26],'SOURCE_CONFLICT');
+
+  w.ctx.pfisSyncReviewState_(txSheet,2,'REJECTED_DUPLICATE');
+  assert.equal(txSheet.rows[1][14],false);
+  assert.equal(txSheet.rows[1][19],'Rejected - Duplicate');
+  assert.equal(txSheet.rows[1][26],'DUPLICATE_REJECTED');
+
+  // 2. Updating Merchant (Col F) syncs Merchant Cleaned (Col AI=35) and review triplet
+  w.ctx.pfisSyncReviewState_(txSheet,2,{status:'PENDING',flag:'NEEDS_REVIEW'});
+  txSheet.rows[1][20]='enrichment_required';
+  const upd=w.ctx.pfisUpdateTransaction({
+    transactionId:txId, merchant:'Blue Tokai — Roasters!', purpose:'Morning coffee',
+    category:'Transportation', actor:'user'
+  },'REQ-SYNC-MERCH');
+  assert.equal(upd.success,true);
+  assert.equal(txSheet.rows[1][5],'Blue Tokai — Roasters!');
+  assert.equal(txSheet.rows[1][34],'blue tokai roasters');
+  assert.equal(txSheet.rows[1][14],false);
+  assert.equal(txSheet.rows[1][19],'Approved');
+  assert.equal(txSheet.rows[1][26],'VALID');
+
+  // 3. External edit drift: Approved + Needs Review=false + NEEDS_REVIEW is not clean until self-healed
+  txSheet.rows[1][26]='NEEDS_REVIEW';
+  txSheet.rows[1][34]='stale merchant';
+  w.ctx.pfisInvalidateTransactionCache();
+  assert.equal(w.ctx.pfisGetPendingReview(50).some(x=>x.transactionId===txId),true,'Drifted Approved/NEEDS_REVIEW row should appear in review queue filter');
+
+  const changeCountBefore=w.tables['Change Log'].rows.length;
+  const healed=w.ctx.pfisSelfHealApprovedRowsPass_('REQ-HEAL-1','system_reconciliation');
+  assert.equal(healed,1);
+  assert.equal(txSheet.rows[1][14],false);
+  assert.equal(txSheet.rows[1][19],'Approved');
+  assert.equal(txSheet.rows[1][26],'VALID');
+  assert.equal(txSheet.rows[1][34],'blue tokai roasters');
+  assert.equal(w.tables['Change Log'].rows.length,changeCountBefore+1,'Self-heal logs one Change Log entry');
+  assert.equal(w.ctx.pfisGetPendingReview(50).some(x=>x.transactionId===txId),false,'Clean Approved/false/VALID row excluded from review queue filter');
+});

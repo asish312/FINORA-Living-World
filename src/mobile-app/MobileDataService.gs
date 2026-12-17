@@ -43,12 +43,175 @@ const PFIS_ALLOWED_REVIEW_STATUSES = {
 
 const PFIS_ALLOWED_VALIDATION_FLAGS = {
   VALID: true,
+  NEEDS_REVIEW: true,
   PROVISIONAL: true,
   DUPLICATE_CANDIDATE: true,
   SOURCE_CONFLICT: true,
   DUPLICATE: true,
+  DUPLICATE_REJECTED: true,
   REJECTED: true
 };
+
+function pfisNormalizeMerchant(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/[\s\u00A0]+/g, ' ').trim().toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function pfisResolveReviewTriplet_(state) {
+  if (typeof state === 'string') {
+    const token = String(state || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+    if (token === 'APPROVED' || token === 'VALID' || token === 'RESOLVED' || token === 'OK') {
+      return { needsReview: false, reviewStatus: 'Approved', validationFlag: 'VALID' };
+    }
+    if (token === 'REJECTED_DUPLICATE' || token === 'DUPLICATE_REJECTED' || token === 'REJECTED___DUPLICATE') {
+      return { needsReview: false, reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' };
+    }
+    if (token === 'REJECTED') {
+      return { needsReview: false, reviewStatus: 'Rejected', validationFlag: 'REJECTED' };
+    }
+    return { needsReview: true, reviewStatus: 'Pending', validationFlag: (token && token !== 'PENDING') ? token : 'NEEDS_REVIEW' };
+  }
+  const opts = state && typeof state === 'object' ? state : {};
+  const statusToken = String(opts.state || opts.status || opts.reviewStatus || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const flagToken = String(opts.flag || opts.validationFlag || '').trim().toUpperCase();
+  if (statusToken === 'REJECTED_DUPLICATE' || statusToken === 'DUPLICATE_REJECTED' || statusToken === 'REJECTED___DUPLICATE' || flagToken === 'DUPLICATE_REJECTED') {
+    return {
+      needsReview: false,
+      reviewStatus: String(opts.reviewStatus || '').trim() || 'Rejected - Duplicate',
+      validationFlag: flagToken || 'DUPLICATE_REJECTED'
+    };
+  }
+  if (statusToken === 'REJECTED' || flagToken === 'REJECTED') {
+    return {
+      needsReview: false,
+      reviewStatus: String(opts.reviewStatus || '').trim() || 'Rejected',
+      validationFlag: flagToken || 'REJECTED'
+    };
+  }
+  if (statusToken === 'APPROVED' || statusToken === 'VALID' || statusToken === 'RESOLVED' || statusToken === 'OK' || opts.needsReview === false) {
+    return { needsReview: false, reviewStatus: 'Approved', validationFlag: 'VALID' };
+  }
+  return {
+    needsReview: true,
+    reviewStatus: 'Pending',
+    validationFlag: flagToken || 'NEEDS_REVIEW'
+  };
+}
+
+function isCleanReviewRow_(rowObj) {
+  if (!rowObj) return false;
+  const revUp = String(rowObj.reviewStatus || '').trim().toUpperCase();
+  const flagUp = String(rowObj.validationFlag || '').trim().toUpperCase();
+  return revUp === 'APPROVED' && !parseBool_(rowObj.needsReview) && flagUp === 'VALID';
+}
+
+/**
+ * Centralized review-state writer: always writes Col 15 (Needs Review),
+ * Col 20 (Review Status), and Col 27 (Validation Flag) together.
+ */
+function pfisSyncReviewState_(sheet, rowNumber, state, opts) {
+  const triplet = pfisResolveReviewTriplet_(state);
+  const o = opts && typeof opts === 'object' ? opts : null;
+  if (o && Array.isArray(o.row)) {
+    const applyCol = (colIdx, val) => {
+      if (colIdx < 0 || colIdx >= o.row.length) return;
+      o.row[colIdx] = val;
+      if (o.modifiedCols) o.modifiedCols[colIdx] = true;
+    };
+    applyCol(o.cNeeds !== undefined ? o.cNeeds : 14, triplet.needsReview);
+    applyCol(o.cRev !== undefined ? o.cRev : 19, triplet.reviewStatus);
+    applyCol(o.cFlag !== undefined ? o.cFlag : 26, triplet.validationFlag);
+    return triplet;
+  }
+  if (sheet && rowNumber >= 2) {
+    sheet.getRange(rowNumber, 15).setValue(triplet.needsReview);
+    sheet.getRange(rowNumber, 20).setValue(triplet.reviewStatus);
+    sheet.getRange(rowNumber, 27).setValue(triplet.validationFlag);
+  }
+  return triplet;
+}
+
+function syncMerchantCleanedInRow_(row, txIdx, colCount, setRowCell, rawMerchant, rowFormulas) {
+  const cClean = findCol_(txIdx, ['merchant cleaned'], 34, colCount);
+  if (cClean === -1 || (rowFormulas && rowFormulas[cClean])) return '';
+  const cleaned = pfisNormalizeMerchant(rawMerchant);
+  if (!cleaned) return '';
+  const oldClean = String(row[cClean] || '').trim();
+  if (oldClean !== cleaned) {
+    setRowCell(cClean, cleaned);
+  }
+  return cleaned;
+}
+
+function selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, clientReqId, warnings) {
+  if (!txSheet || !Array.isArray(txValues) || txValues.length < 2) return 0;
+  const colCount = txValues[0].length;
+  const cId = findCol_(txIdx, ['transaction id', 'txn id', 'id'], 0, colCount);
+  const cMerch = findCol_(txIdx, ['merchant'], 5, colCount);
+  const cNeeds = findCol_(txIdx, ['needs review'], 14, colCount);
+  const cRev = findCol_(txIdx, ['review status'], 19, colCount);
+  const cFlag = findCol_(txIdx, ['validation flag'], 26, colCount);
+  const cUpd = findCol_(txIdx, ['last updated at'], 28, colCount);
+  const cClean = findCol_(txIdx, ['merchant cleaned'], 34, colCount);
+  if (cNeeds === -1 || cRev === -1 || cFlag === -1) return 0;
+
+  let formulas = null;
+  try { formulas = txSheet.getDataRange().getFormulas(); } catch (e) { formulas = null; }
+  const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+  const changeItems = [];
+  let healed = 0;
+
+  for (let r = 1; r < txValues.length; r++) {
+    const orig = txValues[r];
+    if (!orig || orig.every(c => c === '' || c === null)) continue;
+    const revUp = String(orig[cRev] || '').trim().toUpperCase();
+    const flagUp = String(orig[cFlag] || '').trim().toUpperCase();
+    const needsRev = parseBool_(orig[cNeeds]);
+    if (revUp === 'APPROVED' && !needsRev && flagUp === 'NEEDS_REVIEW') {
+      const row = orig.slice();
+      const rowNum = r + 1;
+      const rowFormulas = formulas && formulas[r] ? formulas[r] : null;
+      const modifiedCols = {};
+      const setCell = (colIdx, val) => {
+        if (colIdx < 0 || colIdx >= colCount) return;
+        row[colIdx] = val;
+        modifiedCols[colIdx] = true;
+      };
+      pfisSyncReviewState_(txSheet, rowNum, 'APPROVED', {
+        row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
+      });
+      let merchSynced = false;
+      if (cMerch !== -1 && cClean !== -1 && (!rowFormulas || !rowFormulas[cClean])) {
+        const expectedClean = pfisNormalizeMerchant(row[cMerch]);
+        if (expectedClean && String(row[cClean] || '').trim() !== expectedClean) {
+          setCell(cClean, expectedClean);
+          merchSynced = true;
+        }
+      }
+      if (cUpd !== -1 && (!rowFormulas || !rowFormulas[cUpd])) setCell(cUpd, nowIso);
+      writeChangedTxnCells_(txSheet, rowNum, orig, row, modifiedCols, cId);
+      txValues[r] = row;
+      healed++;
+      const tid = cId !== -1 ? String(row[cId] || '').trim() : ('ROW-' + rowNum);
+      changeItems.push({
+        txnId: tid,
+        targetTable: PFIS_SHEET_NAMES.transactions,
+        actor: actor || 'system_reconciliation',
+        field: 'Validation Flag',
+        oldValue: 'NEEDS_REVIEW',
+        newValue: 'VALID',
+        reason: 'Self-heal: synced Validation Flag to VALID for Approved / Needs Review=false row' +
+          (merchSynced ? ' and synced Merchant Cleaned.' : '.'),
+        requestId: clientReqId || ''
+      });
+    }
+  }
+  if (changeItems.length) {
+    appendChangeLogRows_(ss, changeItems, warnings);
+  }
+  return healed;
+}
 
 const PFIS_SHEET_NAMES = {
   transactions: 'Transaction Log',
@@ -1104,6 +1267,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
 
     const fieldMap = [
       { key: 'category', aliases: ['category'], fallback: 6, isCategory: true },
+      { key: 'merchant', aliases: ['merchant'], fallback: 5 },
       { key: 'merchantCleaned', aliases: ['merchant cleaned', 'merchant'], fallback: 34 },
       { key: 'userNotes', aliases: ['user notes', 'purpose', 'notes'], fallback: 7 },
       { key: 'accountCode', aliases: ['account', 'account code'], fallback: 10, isAccount: true },
@@ -1175,6 +1339,9 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
       if (isDifferent) {
         setRowCell(col, newVal);
         changedFields.push({ field: spec.key, oldValue: oldVal, newValue: String(newVal) });
+        if (spec.key === 'merchant' && updates.merchantCleaned === undefined) {
+          syncMerchantCleanedInRow_(row, idx, colCount, setRowCell, newVal);
+        }
 
         if (spec.isType) {
           applyTypeFlagsToRowArray_(row, idx, newVal, colCount, setRowCell, changedFields, updates.isInternalTransfer !== undefined);
@@ -1199,14 +1366,35 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
       if (cUpdated !== -1) setRowCell(cUpdated, nowIso);
 
       if (reviewTouched) {
+        const cNeedsCol = findCol_(idx, ['needs review'], 14, colCount);
+        const cRevCol = findCol_(idx, ['review status'], 19, colCount);
+        const cFlagCol = findCol_(idx, ['validation flag'], 26, colCount);
+        const preSyncNeeds = cNeedsCol !== -1 ? parseBool_(row[cNeedsCol]) : false;
+        const preSyncRev = cRevCol !== -1 ? formatRawCellForAudit_(row[cRevCol]) : '';
+        const preSyncFlag = cFlagCol !== -1 ? formatRawCellForAudit_(row[cFlagCol]).toUpperCase() : '';
+        const syncedTriplet = pfisSyncReviewState_(sheet, rowNum, {
+          reviewStatus: updates.reviewStatus !== undefined ? (PFIS_ALLOWED_REVIEW_STATUSES[String(updates.reviewStatus).trim().toUpperCase()] || row[cRevCol]) : row[cRevCol],
+          validationFlag: updates.validationFlag !== undefined ? String(updates.validationFlag).trim().toUpperCase() : row[cFlagCol],
+          needsReview: updates.needsReview !== undefined ? parseBool_(updates.needsReview) : (cNeedsCol !== -1 ? row[cNeedsCol] : undefined)
+        }, {
+          row: row, modifiedCols: modifiedCols, cNeeds: cNeedsCol, cRev: cRevCol, cFlag: cFlagCol
+        });
+        if (preSyncNeeds !== syncedTriplet.needsReview && !changedFields.some(f => f.field === 'needsReview')) {
+          changedFields.push({ field: 'needsReview', oldValue: String(preSyncNeeds), newValue: String(syncedTriplet.needsReview) });
+        }
+        if (preSyncRev !== syncedTriplet.reviewStatus && !changedFields.some(f => f.field === 'reviewStatus')) {
+          changedFields.push({ field: 'reviewStatus', oldValue: preSyncRev, newValue: syncedTriplet.reviewStatus });
+        }
+        if (preSyncFlag !== syncedTriplet.validationFlag && !changedFields.some(f => f.field === 'validationFlag')) {
+          changedFields.push({ field: 'validationFlag', oldValue: preSyncFlag, newValue: syncedTriplet.validationFlag });
+        }
         const cRevBy = findCol_(idx, ['reviewed by'], 21, colCount);
         const cRevAt = findCol_(idx, ['reviewed at'], 22, colCount);
         const cRevReason = findCol_(idx, ['review reason'], 20, colCount);
         const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
-        if (cRevBy !== -1) setRowCell(cRevBy, actor);
-        if (cRevAt !== -1) setRowCell(cRevAt, nowIso);
-        const finalRevVal = updates.reviewStatus !== undefined ? PFIS_ALLOWED_REVIEW_STATUSES[String(updates.reviewStatus).trim().toUpperCase()] : '';
-        if (finalRevVal === 'Approved' && updates.reviewReason === undefined && cRevReason !== -1) {
+        if (cRevBy !== -1) setRowCell(cRevBy, syncedTriplet.needsReview ? '' : actor);
+        if (cRevAt !== -1) setRowCell(cRevAt, syncedTriplet.needsReview ? '' : nowIso);
+        if (syncedTriplet.reviewStatus === 'Approved' && updates.reviewReason === undefined && cRevReason !== -1) {
           const oldReason = formatRawCellForAudit_(row[cRevReason]);
           if (oldReason) {
             setRowCell(cRevReason, '');
@@ -1342,9 +1530,9 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
       modifiedCols[colIdx] = true;
     };
 
-    setArchiveCell(cRev, 'Rejected - Duplicate');
-    setArchiveCell(cFlag, 'REJECTED');
-    setArchiveCell(cNeeds, false);
+    const syncedArchive = pfisSyncReviewState_(sheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'REJECTED' }, {
+      row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
+    });
     setArchiveCell(cRevReason, reason);
     setArchiveCell(cRevBy, actor);
     setArchiveCell(cRevAt, nowIso);
@@ -1465,9 +1653,9 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
       modifiedCols[colIdx] = true;
     };
 
-    setRestoreCell(cRev, 'Approved');
-    setRestoreCell(cFlag, 'VALID');
-    setRestoreCell(cNeeds, false);
+    pfisSyncReviewState_(sheet, rowNum, 'APPROVED', {
+      row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
+    });
     setRestoreCell(cRevReason, '');
     setRestoreCell(cRevBy, actor);
     setRestoreCell(cRevAt, nowIso);
@@ -4563,20 +4751,23 @@ function buildReviewCases_(transactions, sources, categoryMap, hideIncome) {
     const statusUpper = String(t.reviewStatus || '').toUpperCase();
     const flagUpper = String(t.validationFlag || '').toUpperCase();
     const reasonUpper = String(t.reviewReason || '').toUpperCase();
-    const explicitlyPending = Boolean(
+    const isCleanRow = isCleanReviewRow_(t);
+    const explicitlyPending = Boolean(!isCleanRow && (
       t.needsReview ||
       flagUpper === 'NEEDS_REVIEW' ||
       flagUpper === 'FLAGGED' ||
-      (statusUpper !== 'APPROVED' && (statusUpper.indexOf('PENDING') !== -1 || statusUpper.indexOf('REVIEW') !== -1))
-    );
-    if (statusUpper.indexOf('REJECTED') === 0 || statusUpper === 'ARCHIVED' || flagUpper === 'REJECTED') return;
+      statusUpper.indexOf('PENDING') !== -1 ||
+      statusUpper.indexOf('REVIEW') !== -1 ||
+      (statusUpper === 'APPROVED' && flagUpper !== 'VALID')
+    ));
+    if (statusUpper.indexOf('REJECTED') === 0 || statusUpper === 'ARCHIVED' || flagUpper === 'REJECTED' || flagUpper === 'DUPLICATE_REJECTED') return;
     if (flagUpper === 'DUPLICATE' && !explicitlyPending) return;
 
     const isConflict = flagUpper === 'SOURCE_CONFLICT' || statusUpper.indexOf('CONFLICT') !== -1;
     const isDup = flagUpper === 'DUPLICATE_CANDIDATE' || statusUpper.indexOf('DUPLICATE') !== -1 || (t.needsReview && reasonUpper.indexOf('DUPLICATE') !== -1);
     const isProv = flagUpper === 'PROVISIONAL';
     const isPending = explicitlyPending;
-    const isApprovedRow = statusUpper === 'APPROVED' || statusUpper === 'OK' || statusUpper === 'RESOLVED';
+    const isApprovedRow = isCleanRow;
     const isKnownRefundCat = t.txnType === 'refund' && (t.categoryKey === 'refunds' || t.categoryKey === 'refund');
     const missingCat = !isApprovedRow && !isKnownRefundCat && (!t.category || t.category === 'Uncategorized' || !categoryMap[t.categoryKey]);
 
@@ -4620,9 +4811,9 @@ function buildReviewCases_(transactions, sources, categoryMap, hideIncome) {
   transactions.forEach(t => {
     const stUp = String(t.reviewStatus || '').toUpperCase();
     const flUp = String(t.validationFlag || '').toUpperCase();
-    const isRejected = stUp.indexOf('REJECTED') === 0 || stUp === 'ARCHIVED' || flUp === 'REJECTED';
+    const isRejected = stUp.indexOf('REJECTED') === 0 || stUp === 'ARCHIVED' || flUp === 'REJECTED' || flUp === 'DUPLICATE_REJECTED';
     if (isRejected) return;
-    const isResolvedValid = !t.needsReview && (stUp === 'APPROVED' || stUp === 'OK' || stUp === 'RESOLVED' || flUp === 'VALID');
+    const isResolvedValid = isCleanReviewRow_(t);
     if (isResolvedValid) {
       if (t.sourceId) validTxnBySourceId[String(t.sourceId).trim()] = t.transactionId;
       if (t.transactionId) validTxnIds[String(t.transactionId).trim()] = true;
@@ -5678,7 +5869,7 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
       const tid = String(values[r][cId] || '').trim();
       if (!idSet[tid]) continue;
       // Archived/rejected rows must use the explicit restore workflow.
-      if (String(values[r][cRev] || '').toUpperCase().startsWith('REJECTED') || ['REJECTED','DUPLICATE'].includes(String(values[r][cFlag] || '').toUpperCase())) { warnings.push('Skipped archived transaction '+tid); continue; }
+      if (String(values[r][cRev] || '').toUpperCase().startsWith('REJECTED') || ['REJECTED','DUPLICATE','DUPLICATE_REJECTED'].includes(String(values[r][cFlag] || '').toUpperCase())) { warnings.push('Skipped archived transaction '+tid); continue; }
       const rowNum = r + 1;
       const row = values[r].slice();
       const rowFormulas = formulas[r] || [];
@@ -5703,9 +5894,9 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
       }
       if (approveAll) {
         const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
-        setBulkCell(cRev, 'Approved');
-        setBulkCell(cNeeds, false);
-        setBulkCell(cFlag, 'VALID');
+        pfisSyncReviewState_(sheet, rowNum, 'APPROVED', {
+          row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
+        });
         setBulkCell(cRevReason, '');
         setBulkCell(cRevBy, actor);
         setBulkCell(cRevAt, nowIso);
@@ -5998,8 +6189,8 @@ function readTransactions_(ss, warnings, strictEvidence) {
 
     const isExcluded = rawType === 'void' || rawType === 'ignored' ||
       revUpper.indexOf('REJECTED') === 0 || valFlagUpper === 'DUPLICATE' ||
-      valFlagUpper === 'DUPLICATE_CANDIDATE' || valFlagUpper === 'PROVISIONAL' ||
-      valFlagUpper === 'SOURCE_CONFLICT' || valFlagUpper === 'REJECTED';
+      valFlagUpper === 'DUPLICATE_REJECTED' || valFlagUpper === 'DUPLICATE_CANDIDATE' ||
+      valFlagUpper === 'PROVISIONAL' || valFlagUpper === 'SOURCE_CONFLICT' || valFlagUpper === 'REJECTED';
 
     if(strictEvidence) {
       const id=String(row[cId]||'').trim(),rawAmount=row[cAmt];
@@ -6381,6 +6572,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     const cQid = findCol_(qIdx, ['queue id', 'id'], 0, qColCount);
     const cType = findCol_(qIdx, ['action type', 'type'], 3, qColCount);
     const cTxnId = findCol_(qIdx, ['transaction id', 'txn id'], 4, qColCount);
+    const cCanonId = findCol_(qIdx, ['canonical txn id', 'canonical transaction id', 'survivor id'], 5, qColCount);
     const cField = findCol_(qIdx, ['field', 'column'], 6, qColCount);
     const cOld = findCol_(qIdx, ['old value'], 7, qColCount);
     const cNew = findCol_(qIdx, ['new value'], 8, qColCount);
@@ -6405,6 +6597,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     const qRowNum = qRowIdx + 1;
     const actionType = String(cType !== -1 ? qRow[cType] : '').trim().toUpperCase();
     const txnId = String(cTxnId !== -1 ? qRow[cTxnId] : '').trim();
+    const canonicalTxnId = String(cCanonId !== -1 ? qRow[cCanonId] : '').trim();
     const qField = String(cField !== -1 ? qRow[cField] : '').trim();
     const qNewVal = formatRawCellForAudit_(cNew !== -1 ? qRow[cNew] : '');
     const qOldVal = formatRawCellForAudit_(cOld !== -1 ? qRow[cOld] : '');
@@ -6435,6 +6628,8 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
       const txIdx = buildHeaderIndex_(txValues[0]);
       const cTxId = findCol_(txIdx, ['transaction id', 'txn id', 'id'], 0, txColCount);
 
+      selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, clientReqId, warnings);
+
       let txRowIdx = -1;
       for (let r = 1; r < txValues.length; r++) {
         if (String(txValues[r][cTxId] || '').trim() === txnId) {
@@ -6444,11 +6639,24 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
       }
 
       if (txRowIdx === -1) return buildResponse_(false,404,null,reqId,warnings,'Queued transaction not found.');
-      if (!['ARCHIVE_DUPLICATE','FIELD_UPDATE'].includes(actionType)) return buildResponse_(false,400,null,reqId,warnings,'Unsupported queue proposal type.');
+      if (!['ARCHIVE_DUPLICATE','FIELD_UPDATE','ENRICH_NOTE'].includes(actionType)) return buildResponse_(false,400,null,reqId,warnings,'Unsupported queue proposal type.');
       const liveReviewCol = findCol_(txIdx, ['review status'], 19, txColCount);
       const liveFlagCol = findCol_(txIdx, ['validation flag'], 26, txColCount);
-      if (String(txValues[txRowIdx][liveReviewCol] || '').toUpperCase().startsWith('REJECTED') || ['DUPLICATE','REJECTED'].includes(String(txValues[txRowIdx][liveFlagCol] || '').toUpperCase())) return buildResponse_(false,409,null,reqId,warnings,'Transaction is archived or rejected. Use the explicit restore workflow.');
+      if (String(txValues[txRowIdx][liveReviewCol] || '').toUpperCase().startsWith('REJECTED') || ['DUPLICATE','DUPLICATE_REJECTED','REJECTED'].includes(String(txValues[txRowIdx][liveFlagCol] || '').toUpperCase())) return buildResponse_(false,409,null,reqId,warnings,'Transaction is archived or rejected. Use the explicit restore workflow.');
       if (actionType === 'ARCHIVE_DUPLICATE') {
+        if (canonicalTxnId) {
+          if (canonicalTxnId === txnId) return buildResponse_(false,400,null,reqId,warnings,'Canonical Txn ID must differ from the duplicate Transaction ID.');
+          let canonIdx = -1;
+          for (let r = 1; r < txValues.length; r++) {
+            if (String(txValues[r][cTxId] || '').trim() === canonicalTxnId) { canonIdx = r; break; }
+          }
+          if (canonIdx === -1) return buildResponse_(false,404,null,reqId,warnings,'Canonical surviving transaction not found: ' + canonicalTxnId);
+          const canonRev = String(txValues[canonIdx][liveReviewCol] || '').toUpperCase();
+          const canonFlag = String(txValues[canonIdx][liveFlagCol] || '').toUpperCase();
+          if (canonRev.startsWith('REJECTED') || ['DUPLICATE','DUPLICATE_REJECTED','DUPLICATE_CANDIDATE','REJECTED'].includes(canonFlag)) {
+            return buildResponse_(false,409,null,reqId,warnings,'Canonical Txn ID cannot be another duplicate candidate or rejected row.');
+          }
+        }
         if (txRowIdx !== -1) {
           const row = txValues[txRowIdx].slice();
           const rowNum = txRowIdx + 1;
@@ -6466,16 +6674,20 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           const cRevAt = findCol_(txIdx, ['reviewed at'], 22, txColCount);
           const cUpd = findCol_(txIdx, ['last updated at'], 28, txColCount);
           const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
-          setTxCell(cRev, 'Rejected - Duplicate');
-          setTxCell(cFlag, 'REJECTED');
-          setTxCell(cNeeds, false);
-          setTxCell(cRevReason, reason);
+          pfisSyncReviewState_(txSheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' }, {
+            row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
+          });
+          setTxCell(cRevReason, canonicalTxnId ? ('confirmed_duplicate_of:' + canonicalTxnId + ' | ' + reason) : reason);
           setTxCell(cRevBy, actor);
           setTxCell(cRevAt, nowIso);
           setTxCell(cUpd, nowIso);
           writeChangedTxnCells_(txSheet,rowNum,txValues[txRowIdx],row,modifiedCols,cTxId);
           appendRejectedArchiveFullRow_(ss, txValues[0], row, warnings);
-          syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', true, actor, reason, clientReqId, warnings);
+          if (canonicalTxnId) {
+            relinkDuplicateSourcesToSurvivor_(ss, txnId, canonicalTxnId, actor, reason, clientReqId, warnings);
+          } else {
+            syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', true, actor, reason, clientReqId, warnings);
+          }
           changeItems.push({
             txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
             field: 'reviewStatus', oldValue: oldRev, newValue: 'Rejected - Duplicate', reason: reason, requestId: clientReqId
@@ -6492,9 +6704,9 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           modifiedCols[colIdx] = true;
         };
 
-        const normField = normalizeHeaderKey_(qField);
+        const normField = actionType === 'ENRICH_NOTE' ? (normalizeHeaderKey_(qField) || 'user notes') : normalizeHeaderKey_(qField);
         const fieldAliases = {
-          'merchant': { aliases: ['merchant cleaned', 'merchant'], fallback: 5 },
+          'merchant': { aliases: ['merchant'], fallback: 5 },
           'merchant cleaned': { aliases: ['merchant cleaned'], fallback: 34 },
           'category': { aliases: ['category'], fallback: 6, isCategory: true },
           'user notes': { aliases: ['user notes', 'purpose', 'notes'], fallback: 7 },
@@ -6530,10 +6742,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
             });
           }
           if (normField === 'merchant') {
-            const cClean = findCol_(txIdx, ['merchant cleaned'], 34, txColCount);
-            if (cClean !== -1 && (!String(row[cClean] || '').trim() || String(row[cClean] || '').trim().toLowerCase() === 'unspecified')) {
-              setTxCell(cClean, finalVal);
-            }
+            syncMerchantCleanedInRow_(row, txIdx, txColCount, setTxCell, finalVal, rowFormulas);
           }
         }
 
@@ -6559,18 +6768,25 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           const cRevReason = findCol_(txIdx, ['review reason'], 20, txColCount);
           const cRevBy = findCol_(txIdx, ['reviewed by'], 21, txColCount);
           const cRevAt = findCol_(txIdx, ['reviewed at'], 22, txColCount);
-          if (cRev !== -1 && String(row[cRev] || '').trim() !== 'Approved') {
+          const alreadyClean = isCleanReviewRow_({
+            reviewStatus: cRev !== -1 ? row[cRev] : '',
+            needsReview: cNeeds !== -1 ? row[cNeeds] : false,
+            validationFlag: cFlag !== -1 ? row[cFlag] : ''
+          });
+          if (!alreadyClean) {
+            const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
+            const oldFlag = cFlag !== -1 ? String(row[cFlag] || '') : '';
+            pfisSyncReviewState_(txSheet, rowNum, 'APPROVED', {
+              row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
+            });
             changeItems.push({
               txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
-              field: 'reviewStatus', oldValue: String(row[cRev] || ''), newValue: 'Approved', reason: reason, requestId: clientReqId
+              field: 'reviewStatus', oldValue: oldRev || oldFlag, newValue: 'Approved', reason: reason, requestId: clientReqId
             });
-            setTxCell(cRev, 'Approved');
+            if (cRevReason !== -1 && row[cRevReason]) setTxCell(cRevReason, '');
+            if (cRevBy !== -1) setTxCell(cRevBy, actor);
+            if (cRevAt !== -1) setTxCell(cRevAt, nowIso);
           }
-          if (cFlag !== -1 && String(row[cFlag] || '').trim().toUpperCase() !== 'VALID') setTxCell(cFlag, 'VALID');
-          if (cNeeds !== -1) setTxCell(cNeeds, false);
-          if (cRevReason !== -1 && row[cRevReason]) setTxCell(cRevReason, '');
-          if (cRevBy !== -1) setTxCell(cRevBy, actor);
-          if (cRevAt !== -1) setTxCell(cRevAt, nowIso);
         }
 
         const cUpd = findCol_(txIdx, ['last updated at'], 28, txColCount);
@@ -7764,6 +7980,63 @@ function appendRejectedArchiveFullRow_(ss, sourceHeaders, sourceRow, warnings) {
  * Synchronizes any linked Source Log CONFLICT / DUPLICATE_CANDIDATE rows when the
  * associated canonical Transaction Log row is resolved or archived via the Queue.
  */
+function relinkDuplicateSourcesToSurvivor_(ss, duplicateTxnId, canonicalTxnId, actor, reason, clientReqId, warnings) {
+  try {
+    const srcSheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    if (!srcSheet || srcSheet.getLastRow() < 2) return;
+    const values = srcSheet.getDataRange().getValues();
+    const colCount = values[0].length;
+    const idx = buildHeaderIndex_(values[0]);
+    const cSrcId = findCol_(idx, ['source id', 'id'], 0, colCount);
+    const cSrcType = findCol_(idx, ['source type', 'channel'], 2, colCount);
+    const cStatus = findCol_(idx, ['parse status', 'status'], 8, colCount);
+    const cLinked = findCol_(idx, ['linked txn id', 'linked transaction id', 'transaction id', 'txn id', 'matched transaction id', 'matched txn id'], 15, colCount);
+    const cErr = findCol_(idx, ['processing error'], 17, colCount);
+    const cArch = findCol_(idx, ['archived flag', 'archived', 'is archived', 'archive', 'archive status'], 18, colCount);
+    if (cLinked === -1 || cStatus === -1) return;
+
+    const survivorChannels = {};
+    for (let r = 1; r < values.length; r++) {
+      if (String(values[r][cLinked] || '').trim() !== canonicalTxnId) continue;
+      const st = String(values[r][cStatus] || '').trim().toUpperCase();
+      if (['ACCEPTED', 'RECONCILED', 'DUPLICATE_SUPPRESSED'].includes(st) && cSrcType !== -1) {
+        survivorChannels[normalizeSourceChannel_(values[r][cSrcType]).toUpperCase()] = true;
+      }
+    }
+
+    const changeItems = [];
+    for (let r = 1; r < values.length; r++) {
+      if (String(values[r][cLinked] || '').trim() !== duplicateTxnId) continue;
+      const rowNum = r + 1;
+      const srcId = cSrcId !== -1 ? String(values[r][cSrcId] || '').trim() : ('SRC-ROW-' + rowNum);
+      const curStatus = String(values[r][cStatus] || '').trim().toUpperCase();
+      const channel = cSrcType !== -1 ? normalizeSourceChannel_(values[r][cSrcType]).toUpperCase() : '';
+      const eligible = ['ACCEPTED', 'RECONCILED', 'DUPLICATE_SUPPRESSED', 'DUPLICATE_CANDIDATE', 'CONFLICT'].includes(curStatus);
+      const nextStatus = !eligible ? curStatus :
+        ((channel === 'SMS' || channel === 'EMAIL') && !survivorChannels[channel] ? 'RECONCILED' : 'DUPLICATE_SUPPRESSED');
+      if (eligible && (channel === 'SMS' || channel === 'EMAIL')) survivorChannels[channel] = true;
+      srcSheet.getRange(rowNum, cLinked + 1).setValue(canonicalTxnId);
+      srcSheet.getRange(rowNum, cStatus + 1).setValue(nextStatus);
+      if (eligible && cErr !== -1) srcSheet.getRange(rowNum, cErr + 1).setValue('');
+      if (cArch !== -1) srcSheet.getRange(rowNum, cArch + 1).setValue(nextStatus !== 'RECONCILED');
+      changeItems.push({
+        txnId: canonicalTxnId,
+        targetTable: PFIS_SHEET_NAMES.sources,
+        actor: actor,
+        field: 'Linked Txn ID / Parse Status',
+        oldValue: duplicateTxnId + ' / ' + curStatus,
+        newValue: canonicalTxnId + ' / ' + nextStatus,
+        reason: 'Duplicate ' + duplicateTxnId + ' archived; evidence relinked (' + srcId + '): ' + reason,
+        requestId: clientReqId
+      });
+    }
+    if (changeItems.length) appendChangeLogRows_(ss, changeItems, warnings);
+  } catch (err) {
+    pfisLog_('WARN', 'relinkDuplicateSourcesToSurvivor_', '', 'Failed relinking duplicate sources', { duplicateTxnId, canonicalTxnId, err: err.message });
+    if (warnings) warnings.push('Duplicate Source Log relink warning: ' + safeErrorMessage_(err));
+  }
+}
+
 function syncLinkedConflictSourcesBatch_(ss, txnIds, newStatus, archiveFlag, actor, reason, clientReqId, warnings) {
   try {
     const idList = Array.isArray(txnIds) ? txnIds.map(x => String(x || '').trim()).filter(Boolean) : [];

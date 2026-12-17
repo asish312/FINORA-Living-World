@@ -14005,11 +14005,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (!t) return false;
       const flag = String(t.validationFlag || '').toUpperCase();
       const rev = String(t.reviewStatus || '').toUpperCase();
-      if (rev.indexOf('REJECTED') === 0 || rev === 'ARCHIVED' || flag === 'REJECTED') return false;
+      if (rev.indexOf('REJECTED') === 0 || rev === 'ARCHIVED' || flag === 'REJECTED' || flag === 'DUPLICATE_REJECTED') return false;
+      if (rev === 'APPROVED' && !t.needsReview && flag === 'VALID') return false;
       return Boolean(
         t.needsReview ||
         flag === 'NEEDS_REVIEW' || flag === 'FLAGGED' ||
         flag === 'PROVISIONAL' || flag === 'DUPLICATE_CANDIDATE' || flag === 'SOURCE_CONFLICT' ||
+        (rev === 'APPROVED' && flag && flag !== 'VALID') ||
         (rev !== 'APPROVED' && (rev.indexOf('PENDING') !== -1 || rev.indexOf('REVIEW') !== -1 || rev.indexOf('CONFLICT') !== -1))
       );
     }
@@ -14018,7 +14020,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (!t) return false;
       const flag = String(t.validationFlag || '').toUpperCase();
       const rev = String(t.reviewStatus || '').toUpperCase();
-      if (rev.indexOf('REJECTED') === 0 || rev === 'ARCHIVED' || flag === 'REJECTED') return true;
+      if (rev.indexOf('REJECTED') === 0 || rev === 'ARCHIVED' || flag === 'REJECTED' || flag === 'DUPLICATE_REJECTED') return true;
       if (flag === 'DUPLICATE' && !isPendingReviewTxn(t)) return true;
       return false;
     }

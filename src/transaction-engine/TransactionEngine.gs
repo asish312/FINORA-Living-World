@@ -2490,9 +2490,13 @@ function pfisSourceRowsForTransaction(transactionId) {
 function pfisGetPendingReview(limitInput) {
   const limit = pfisClampLimit(limitInput, 50);
   const txns = pfisReadTransactions().filter(function (txn) {
+    if (pfisIsRejectedTransaction_(txn)) return false;
+    if (pfisIsCleanReviewRow_(txn)) return false;
     const flag = pfisString(txn.validationFlag).toUpperCase();
-    return pfisTruthy(txn.needsReview) || pfisString(txn.reviewStatus).toUpperCase() === 'PENDING' ||
-      ['DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT', 'NEEDS_REVIEW'].indexOf(flag) >= 0;
+    const revUp = pfisString(txn.reviewStatus).toUpperCase();
+    return pfisTruthy(txn.needsReview) || revUp === 'PENDING' ||
+      ['DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT', 'NEEDS_REVIEW', 'PROVISIONAL'].indexOf(flag) >= 0 ||
+      (revUp === 'APPROVED' && flag !== 'VALID');
   }).map(function (txn) {
     const verification = pfisGetVerificationState(txn.transactionId, txn.validationFlag);
     return {
@@ -3207,11 +3211,11 @@ function pfisResolveTransactionException(params, requestId) {
 
   // Set only system-owned review columns. Financial facts and source evidence are
   // immutable in this action. A user must resolve each conflicting row explicitly.
-  const updates = [
-    [15, needsReview], [20, reviewStatus], [21, remainingReason],
-    [22, needsReview ? '' : actor], [23, needsReview ? '' : now], [27, newFlag], [29, now]
-  ];
-  updates.forEach(function (item) { sheet.getRange(rowNumber, item[0]).setValue(pfisLiteralSheetValue_(item[1])); });
+  pfisSyncReviewState_(sheet, rowNumber, needsReview ? { status: 'PENDING', flag: newFlag } : 'APPROVED');
+  [
+    [21, remainingReason], [22, needsReview ? '' : actor],
+    [23, needsReview ? '' : now], [29, now]
+  ].forEach(function (item) { sheet.getRange(rowNumber, item[0]).setValue(pfisLiteralSheetValue_(item[1])); });
   const auditReason = 'Human confirmed distinct transaction: ' + reason + (remainingReason ? '. Remaining review: ' + remainingReason : '');
   pfisAppendChangeOnceBatch([
     { field: 'Validation Flag', oldValue: currentFlag, newValue: newFlag },
@@ -3365,8 +3369,12 @@ function pfisReclassifyTransactionFromEvidence(params, requestId) {
   }
 
   changed.forEach(function (field) {
+    if (reviewCleared && ['needsReview', 'reviewStatus', 'validationFlag'].indexOf(field) >= 0) return;
     sheet.getRange(rowNumber, PFIS_TX_FIELDS.indexOf(field) + 1).setValue(pfisLiteralSheetValue_(next[field]));
   });
+  if (reviewCleared) {
+    pfisSyncReviewState_(sheet, rowNumber, 'APPROVED');
+  }
   const auditEvents = changed.map(function (field) {
     const oldValue = current[field] instanceof Date ? current[field].toISOString() : pfisString(current[field]);
     const newValue = next[field] instanceof Date ? next[field].toISOString() : pfisString(next[field]);
@@ -3565,7 +3573,7 @@ function pfisUpdateTransaction(params, requestId) {
     sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
   const flag = pfisString(latest.validationFlag).toUpperCase();
   const unresolvedFlag = ['DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT'].indexOf(flag) >= 0;
-  if (!unresolvedFlag) {
+    if (!unresolvedFlag) {
     let stillNeedsReview = false;
     let reviewReason = pfisString(latest.reviewReason);
 
@@ -3594,12 +3602,13 @@ function pfisUpdateTransaction(params, requestId) {
       }
     }
 
-    sheet.getRange(rowNumber, 15).setValue(stillNeedsReview);
-    sheet.getRange(rowNumber, 20).setValue(stillNeedsReview ? 'Pending' : 'Approved');
+    pfisSyncReviewState_(sheet, rowNumber, stillNeedsReview ? { status: 'PENDING', flag: 'NEEDS_REVIEW' } : 'APPROVED');
     sheet.getRange(rowNumber, 21).setValue(reviewReason);
     sheet.getRange(rowNumber, 22).setValue(stillNeedsReview ? '' : (pfisString(params.actor) || 'user'));
     sheet.getRange(rowNumber, 23).setValue(stillNeedsReview ? '' : new Date());
-    sheet.getRange(rowNumber, 27).setValue(stillNeedsReview ? 'NEEDS_REVIEW' : 'VALID');
+  }
+  if (changed.indexOf('merchant') >= 0) {
+    pfisSyncMerchantCleaned_(sheet, rowNumber, latest.merchant);
   }
   sheet.getRange(rowNumber, 29).setValue(new Date());
   pfisInvalidateTransactionCache();
@@ -3640,6 +3649,7 @@ function PFIS_APPLY_APPROVED_PURPOSE_SUGGESTIONS() {
     if (badHeaders.length) {
       return { success: false, status: 'PURPOSE_QUEUE_SCHEMA_MISMATCH', message: 'Purpose Review Queue headers do not match the documented layout.', badHeaders: badHeaders, applied: 0 };
     }
+    summary.selfHealed = pfisSelfHealApprovedRowsPass_(Utilities.getUuid().slice(0, 8), 'system_reconciliation');
     if (queue.getLastRow() < 2) return summary;
 
     const sourceSheet = pfisGetRequiredSheet(PFIS_SHEETS.sources);
@@ -3841,6 +3851,9 @@ function pfisEnrichBlankTransactionFields(transactionId, parsed, ruleResult, con
     write(field, value);
   });
   if (changes.length) {
+    if (changes.some(function (ch) { return ch && ch.change && ch.change.field === 'merchant'; })) {
+      pfisSyncMerchantCleaned_(sheet, rowNumber, existing.merchant);
+    }
     sheet.getRange(rowNumber, 29).setValue(new Date());
     pfisAppendChangeOnceBatch(changes);
     pfisInvalidateTransactionCache();
@@ -3872,6 +3885,129 @@ function pfisIsPersistentReviewReason(reason) {
   ].indexOf(pfisReviewReasonCode_(reason)) >= 0;
 }
 
+function pfisResolveReviewTriplet_(state) {
+  if (typeof state === 'string') {
+    const token = pfisString(state).toUpperCase().replace(/[\s-]+/g, '_');
+    if (token === 'APPROVED' || token === 'VALID' || token === 'RESOLVED' || token === 'OK') {
+      return { needsReview: false, reviewStatus: 'Approved', validationFlag: 'VALID' };
+    }
+    if (token === 'REJECTED_DUPLICATE' || token === 'DUPLICATE_REJECTED' || token === 'REJECTED___DUPLICATE') {
+      return { needsReview: false, reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' };
+    }
+    if (token === 'REJECTED') {
+      return { needsReview: false, reviewStatus: 'Rejected', validationFlag: 'REJECTED' };
+    }
+    return { needsReview: true, reviewStatus: 'Pending', validationFlag: (token && token !== 'PENDING') ? token : 'NEEDS_REVIEW' };
+  }
+  const opts = state && typeof state === 'object' ? state : {};
+  const statusToken = pfisString(opts.state || opts.status || opts.reviewStatus).toUpperCase().replace(/[\s-]+/g, '_');
+  const flagToken = pfisString(opts.flag || opts.validationFlag).toUpperCase();
+  if (statusToken === 'REJECTED_DUPLICATE' || statusToken === 'DUPLICATE_REJECTED' || statusToken === 'REJECTED___DUPLICATE' || flagToken === 'DUPLICATE_REJECTED') {
+    return {
+      needsReview: false,
+      reviewStatus: pfisString(opts.reviewStatus) || 'Rejected - Duplicate',
+      validationFlag: flagToken || 'DUPLICATE_REJECTED'
+    };
+  }
+  if (statusToken === 'REJECTED' || flagToken === 'REJECTED') {
+    return {
+      needsReview: false,
+      reviewStatus: pfisString(opts.reviewStatus) || 'Rejected',
+      validationFlag: flagToken || 'REJECTED'
+    };
+  }
+  if (statusToken === 'APPROVED' || statusToken === 'VALID' || statusToken === 'RESOLVED' || opts.needsReview === false) {
+    return { needsReview: false, reviewStatus: 'Approved', validationFlag: 'VALID' };
+  }
+  return {
+    needsReview: true,
+    reviewStatus: 'Pending',
+    validationFlag: flagToken || 'NEEDS_REVIEW'
+  };
+}
+
+/**
+ * Centralized review-state writer: always writes Col 15 (Needs Review),
+ * Col 20 (Review Status), and Col 27 (Validation Flag) together.
+ */
+function pfisSyncReviewState_(sheet, rowNumber, state) {
+  const triplet = pfisResolveReviewTriplet_(state);
+  if (sheet && rowNumber >= 2) {
+    sheet.getRange(rowNumber, 15).setValue(triplet.needsReview);
+    sheet.getRange(rowNumber, 20).setValue(triplet.reviewStatus);
+    sheet.getRange(rowNumber, 27).setValue(triplet.validationFlag);
+  }
+  return triplet;
+}
+
+function pfisSyncMerchantCleaned_(sheet, rowNumber, newMerchant) {
+  if (!sheet || rowNumber < 2) return false;
+  const cleanVal = pfisNormalizeMerchant(newMerchant);
+  if (!cleanVal) return false;
+  const cleanCol = 35; // AI: Merchant Cleaned
+  if (sheet.getMaxColumns() < cleanCol || sheet.getLastColumn() < cleanCol) return false;
+  const header = pfisHeaderToken(sheet.getRange(1, cleanCol).getDisplayValue());
+  if (header !== pfisHeaderToken('Merchant Cleaned')) return false;
+  const cellRange = sheet.getRange(rowNumber, cleanCol);
+  const formula = typeof cellRange.getFormulas === 'function' ? cellRange.getFormulas()[0][0] : '';
+  if (formula) return false;
+  const curVal = pfisString(cellRange.getValue());
+  if (curVal === cleanVal) return false;
+  cellRange.setValue(pfisLiteralSheetValue_(cleanVal));
+  return true;
+}
+
+function pfisIsCleanReviewRow_(txn) {
+  if (!txn) return false;
+  return pfisString(txn.reviewStatus).toUpperCase() === 'APPROVED' &&
+    !pfisTruthy(txn.needsReview) &&
+    pfisString(txn.validationFlag).toUpperCase() === 'VALID';
+}
+
+function pfisIsDriftedApprovedRow_(txn) {
+  if (!txn) return false;
+  return pfisString(txn.reviewStatus).toUpperCase() === 'APPROVED' &&
+    !pfisTruthy(txn.needsReview) &&
+    pfisString(txn.validationFlag).toUpperCase() === 'NEEDS_REVIEW';
+}
+
+function pfisSelfHealApprovedRow_(sheet, rowNumber, rowObj, requestId, actor) {
+  if (!sheet || rowNumber < 2 || !pfisIsDriftedApprovedRow_(rowObj)) return false;
+  pfisSyncReviewState_(sheet, rowNumber, 'APPROVED');
+  const merchSynced = pfisSyncMerchantCleaned_(sheet, rowNumber, rowObj.merchant);
+  sheet.getRange(rowNumber, 29).setValue(new Date());
+  pfisAppendChangeOnce('self-heal-review:' + rowObj.transactionId + ':' + (requestId || 'auto'), {
+    transactionId: rowObj.transactionId,
+    targetTable: PFIS_SHEETS.transactions,
+    actor: actor || 'system_reconciliation',
+    field: 'Validation Flag',
+    oldValue: 'NEEDS_REVIEW',
+    newValue: 'VALID',
+    reason: 'Self-heal: synced Validation Flag to VALID for Approved / Needs Review=false row' +
+      (merchSynced ? ' and synced Merchant Cleaned.' : '.'),
+    requestId: requestId || ''
+  });
+  pfisInvalidateTransactionCache();
+  return true;
+}
+
+function pfisSelfHealApprovedRowsPass_(requestId, actor) {
+  const sheet = pfisGetRequiredSheet(PFIS_SHEETS.transactions);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+  const width = Math.max(PFIS_TX_FIELDS.length, Math.min(sheet.getLastColumn(), 35));
+  const values = sheet.getRange(2, 1, lastRow - 1, width).getValues();
+  let healed = 0;
+  for (let i = 0; i < values.length; i++) {
+    const rowObj = pfisObjectFromRow(values[i].slice(0, PFIS_TX_FIELDS.length), PFIS_TX_FIELDS);
+    if (!rowObj.transactionId) continue;
+    if (pfisIsDriftedApprovedRow_(rowObj)) {
+      if (pfisSelfHealApprovedRow_(sheet, i + 2, rowObj, requestId, actor)) healed++;
+    }
+  }
+  return healed;
+}
+
 /** Keep legacy Needs Review/Review Status columns synchronized after rule-based
  * reconciliation enrichment. Never clear duplicate, conflict, configuration,
  * or time-precision review states automatically. */
@@ -3883,8 +4019,10 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionRe
   if (flag === 'DUPLICATE_CANDIDATE' || (flag === 'SOURCE_CONFLICT' && !conflictResolved)) return;
 
   const oldNeedsReview = pfisTruthy(row.needsReview);
-  // Reconciliation enrichment must not reopen a valid, already approved row.
-  if (!oldNeedsReview && flag === 'VALID' && pfisString(row.reviewStatus).toUpperCase() === 'APPROVED') return;
+  // Reconciliation enrichment must not reopen a valid, already approved row;
+  // if an Approved + Needs Review=false row drifted to NEEDS_REVIEW, self-heal it.
+  if (pfisSelfHealApprovedRow_(sheet, rowNumber, row, requestId, 'system_reconciliation')) return;
+  if (pfisIsCleanReviewRow_(row)) return;
   const oldReason = pfisString(row.reviewReason);
   let needsReview = oldNeedsReview;
   let reason = oldReason;
@@ -3914,12 +4052,10 @@ function pfisRefreshReviewStateAfterEnrichment(rowNumber, requestId, precisionRe
   }
 
   if (needsReview === oldNeedsReview && reason === oldReason && !resolvedSourceConflict) return;
-  sheet.getRange(rowNumber, 15).setValue(needsReview);
-  sheet.getRange(rowNumber, 20).setValue(needsReview ? 'Pending' : 'Approved');
+  const nextTriplet = pfisSyncReviewState_(sheet, rowNumber, needsReview ? { status: 'PENDING', flag: 'NEEDS_REVIEW' } : 'APPROVED');
   sheet.getRange(rowNumber, 21).setValue(reason);
-  sheet.getRange(rowNumber, 22).setValue(needsReview ? '' : 'SYSTEM_RECONCILIATION');
-  sheet.getRange(rowNumber, 23).setValue(needsReview ? '' : new Date());
-  sheet.getRange(rowNumber, 27).setValue(needsReview ? 'NEEDS_REVIEW' : 'VALID');
+  sheet.getRange(rowNumber, 22).setValue(nextTriplet.needsReview ? '' : 'SYSTEM_RECONCILIATION');
+  sheet.getRange(rowNumber, 23).setValue(nextTriplet.needsReview ? '' : new Date());
   sheet.getRange(rowNumber, 29).setValue(new Date());
   pfisInvalidateTransactionCache();
   pfisAppendChangeOnce('reconcile-review-state:' + row.transactionId + ':' + requestId, {
@@ -3943,19 +4079,17 @@ function pfisFlagTransactionsForReview(transactionIds, reason, validationFlag, r
     const sheet = pfisGetRequiredSheet(PFIS_SHEETS.transactions);
     const oldFlag = pfisString(sheet.getRange(rowNumber, 27).getValue()).toUpperCase();
     if (validationFlag === 'NEEDS_REVIEW' && ['DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT'].indexOf(oldFlag) >= 0) return;
-    sheet.getRange(rowNumber, 15).setValue(true);
-    sheet.getRange(rowNumber, 20).setValue('Pending');
+    const nextTriplet = pfisSyncReviewState_(sheet, rowNumber, { status: 'PENDING', flag: validationFlag || 'NEEDS_REVIEW' });
     sheet.getRange(rowNumber, 21).setValue(reason);
     sheet.getRange(rowNumber, 22).setValue('');
     sheet.getRange(rowNumber, 23).setValue('');
-    sheet.getRange(rowNumber, 27).setValue(validationFlag || 'NEEDS_REVIEW');
     sheet.getRange(rowNumber, 29).setValue(new Date());
     pfisWriteLegacyTransactionAux(rowNumber, pfisObjectFromRow(
       sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS),
       'Flagged for review: ' + reason);
     pfisAppendChangeOnce('flag:' + (sourceId || requestId) + ':' + transactionId + ':' + reason, {
       transactionId: transactionId, targetTable: PFIS_SHEETS.transactions, actor: 'system_matching',
-      field: 'Validation Flag', oldValue: oldFlag, newValue: validationFlag || 'NEEDS_REVIEW',
+      field: 'Validation Flag', oldValue: oldFlag, newValue: nextTriplet.validationFlag,
       reason: detail || reason, requestId: requestId
     });
   });
@@ -6002,12 +6136,10 @@ function pfisMarkTransactionForClientReview(transactionId, sourceId, requestId) 
 
   // Touch only review-owned columns. Do not rewrite A:AC from a previously
   // read row, because a manual edit to financial facts must never be clobbered.
-  sheet.getRange(rowNumber, 15).setValue(true);       // O: Needs Review
-  sheet.getRange(rowNumber, 20).setValue('Pending');  // T: Review Status
+  pfisSyncReviewState_(sheet, rowNumber, { status: 'PENDING', flag: nextFlag });
   sheet.getRange(rowNumber, 21).setValue(reviewReason); // U: Review Reason
   sheet.getRange(rowNumber, 22).setValue('');         // V: Reviewed By
   sheet.getRange(rowNumber, 23).setValue('');         // W: Reviewed At
-  sheet.getRange(rowNumber, 27).setValue(nextFlag);   // AA: Validation Flag
   sheet.getRange(rowNumber, 29).setValue(now);        // AC: Last Updated At
 
   const auditEvents = [
@@ -6081,12 +6213,10 @@ function pfisAcknowledgeClientReview(transactionId, reason, actor, requestId) {
   const now = new Date();
   // Touch only review-owned columns; financial and source facts are never
   // rewritten during acknowledgement.
-  sheet.getRange(rowNumber, 15).setValue(false);      // O: Needs Review
-  sheet.getRange(rowNumber, 20).setValue('Approved'); // T: Review Status
+  pfisSyncReviewState_(sheet, rowNumber, 'APPROVED');
   sheet.getRange(rowNumber, 21).setValue('');         // U: Review Reason
   sheet.getRange(rowNumber, 22).setValue(actor);      // V: Reviewed By
   sheet.getRange(rowNumber, 23).setValue(now);        // W: Reviewed At
-  sheet.getRange(rowNumber, 27).setValue('VALID');    // AA: Validation Flag
   sheet.getRange(rowNumber, 29).setValue(now);        // AC: Last Updated At
 
   pfisAppendChangeOnceBatch([

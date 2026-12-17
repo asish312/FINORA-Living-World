@@ -2345,3 +2345,207 @@ function testLivingCreativeLayers() {
   console.log('[PASS] Living creative layers: Financial Atmosphere, Horizon, Money Streams hover isolation, privacy & reduced-motion tests');
 }
 testLivingCreativeLayers();
+
+function testReviewStateSyncAndQueueSelfHeal() {
+  const mdsCode = read('src/mobile-app/MobileDataService.gs');
+  const aiCode = read('src/mobile-app/AIAdvisor.gs');
+  const propStore = {};
+  const cacheStore = {};
+  const sandbox = {
+    console, JSON, Math, Date, Object, Array, String, Number, Boolean, RegExp, Error, Set, Map,
+    Utilities: {
+      getUuid: () => 'sync-uuid-12345678',
+      formatDate: (d, tz, fmt) => {
+        const dt = d instanceof Date ? d : new Date(d);
+        const ist = new Date(dt.getTime() + 330 * 60000).toISOString();
+        if (fmt === 'yyyy-MM-dd HH:mm:ss') return ist.slice(0, 10) + ' ' + ist.slice(11, 19);
+        if (fmt && fmt.indexOf("yyyy-MM-dd'T'") === 0) return ist.slice(0, 19) + '+05:30';
+        return ist.slice(0, 10);
+      }
+    },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: k => (Object.prototype.hasOwnProperty.call(propStore, k) ? propStore[k] : null),
+        setProperty: (k, v) => { propStore[k] = String(v); }
+      })
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: k => (Object.prototype.hasOwnProperty.call(cacheStore, k) ? cacheStore[k] : null),
+        put: (k, v) => { cacheStore[k] = String(v); },
+        remove: k => { delete cacheStore[k]; }
+      }),
+      getUserCache: () => ({
+        get: k => (Object.prototype.hasOwnProperty.call(cacheStore, k) ? cacheStore[k] : null),
+        put: (k, v) => { cacheStore[k] = String(v); },
+        remove: k => { delete cacheStore[k]; }
+      })
+    },
+    LockService: { getScriptLock: () => ({ waitLock: () => {}, hasLock: () => true, releaseLock: () => {} }) },
+    Session: {
+      getActiveUser: () => ({ getEmail: () => 'owner@example.com' }),
+      getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' })
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(mdsCode + '\n' + aiCode, sandbox);
+
+  const txHeaders = [
+    'Transaction ID', 'DateTime', 'Amount', 'Bank', 'Account Type', 'Merchant', 'Category',
+    'User Notes', 'Type', 'Instrument', 'Account', 'Card Name', 'Is Recurring', 'Is Internal Transfer',
+    'Needs Review', 'Counterparty', 'Ref No', 'Balance After', 'Schema Version', 'Review Status',
+    'Review Reason', 'Reviewed By', 'Reviewed At', 'Rule Applied', 'Rule Type', 'Category Confidence',
+    'Validation Flag', 'Created At', 'Last Updated At', 'Original Text', 'Source ID', 'Batch ID',
+    'Message Hash', 'Canonical Key', 'Merchant Cleaned', 'Is Investment', 'Is Card Payment',
+    'Flow Direction', 'Audit Trail', 'Budget Month', 'Income Month'
+  ];
+  const makeRow = (over = {}) => {
+    const row = Array(txHeaders.length).fill('');
+    row[0] = over.id || 'TXN-1';
+    row[1] = '2026-12-10 10:00:00';
+    row[2] = -350;
+    row[3] = 'Axis Bank';
+    row[5] = over.merchant || 'Old Merchant';
+    row[6] = 'Food & dining';
+    row[8] = 'expense';
+    row[14] = over.needsReview !== undefined ? over.needsReview : true;
+    row[19] = over.reviewStatus || 'Pending';
+    row[26] = over.validationFlag || 'NEEDS_REVIEW';
+    row[30] = over.sourceId || 'SRC-1';
+    row[34] = over.merchantCleaned || 'old merchant';
+    row[39] = '2026-12';
+    row[40] = '2026-12';
+    return row;
+  };
+  const txRows = [
+    txHeaders,
+    makeRow({ id: 'TXN-Q1', merchant: 'Raw Shop', needsReview: true, reviewStatus: 'Pending', validationFlag: 'NEEDS_REVIEW', merchantCleaned: 'raw shop' }),
+    makeRow({ id: 'TXN-HEAL', merchant: 'Blue Tokai!', needsReview: false, reviewStatus: 'Approved', validationFlag: 'NEEDS_REVIEW', merchantCleaned: 'stale clean', sourceId: 'SRC-HEAL' }),
+    makeRow({ id: 'TXN-DUP', merchant: 'Raw Shop', needsReview: true, reviewStatus: 'Pending', validationFlag: 'DUPLICATE_CANDIDATE', merchantCleaned: 'raw shop', sourceId: 'SRC-DUP' })
+  ];
+  const qHeaders = [
+    'Queue ID', 'Run ID', 'Queued At IST', 'Action Type', 'Transaction ID', 'Canonical Txn ID',
+    'Field', 'Old Value', 'New Value', 'Reason', 'Evidence Source Ref', 'Status', 'Executed At IST', 'Script Notes'
+  ];
+  const qRows = [
+    qHeaders,
+    ['AQ-1', 'RUN-1', '2026-12-15 10:00:00', 'FIELD_UPDATE', 'TXN-Q1', '', 'merchant', 'Raw Shop', 'Blue Tokai Coffee!', 'Clean merchant', 'SRC-1', 'PENDING', '', ''],
+    ['AQ-2', 'RUN-1', '2026-12-15 10:01:00', 'ENRICH_NOTE', 'TXN-Q1', '', '', '', '[AI] Morning brew', 'Gmail receipt match', 'SRC-1', 'PENDING', '', ''],
+    ['AQ-3', 'RUN-1', '2026-12-15 10:02:00', 'ARCHIVE_DUPLICATE', 'TXN-DUP', 'TXN-Q1', '', '', '', 'Exact UTR duplicate', 'SRC-DUP', 'PENDING', '', '']
+  ];
+  const changeRows = [['Change ID', 'Transaction ID', 'Changed At', 'Target Table', 'Actor', 'Field', 'Old Value', 'New Value', 'Reason', 'Request ID']];
+  const srcRows = [
+    ['Source ID', 'Received At', 'Source Type', 'Sender', 'Subject', 'Raw Body', 'Source Hash', 'Parser Version', 'Parse Status', 'Extracted Amount', 'Extracted Date', 'Extracted Date Precision', 'Extracted Account/Card Identifier', 'Extracted Merchant', 'Extracted Reference No', 'Linked Txn ID', 'Ingested At', 'Processing Error', 'Archived Flag', 'Notes', 'Request ID', 'Batch ID'],
+    ['SRC-1', '2026-12-10', 'SMS', '', '', 'SMS alert', 'H1', '1.0', 'ACCEPTED', -350, '2026-12-10', 'DATETIME', '', 'Raw Shop', 'UTR1', 'TXN-Q1', '2026-12-10', '', false, '', '', ''],
+    ['SRC-DUP', '2026-12-10', 'EMAIL', '', '', 'Email alert', 'H2', '1.0', 'DUPLICATE_CANDIDATE', -350, '2026-12-10', 'DATETIME', '', 'Raw Shop', 'UTR1', 'TXN-DUP', '2026-12-10', 'dup', false, '', '', '']
+  ];
+  const makeMockSheet = rows => ({
+    _rows: rows,
+    getLastRow: () => rows.length,
+    getLastColumn: () => rows[0].length,
+    getMaxRows: () => 500,
+    getMaxColumns: () => rows[0].length,
+    insertRowsAfter: () => {},
+    getDataRange: () => ({ getValues: () => rows, getFormulas: () => rows.map(r => r.map(() => '')) }),
+    getRange: (r, c, nr = 1, nc = 1) => ({
+      getValues: () => rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc)),
+      getFormulas: () => rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc).map(() => '')),
+      setValue: v => { rows[r - 1][c - 1] = v; },
+      setValues: arr => {
+        arr.forEach((rv, i) => {
+          while (rows.length < r + i) rows.push([]);
+          rv.forEach((val, j) => { rows[r - 1 + i][c - 1 + j] = val; });
+        });
+      }
+    }),
+    appendRow: r => rows.push(r)
+  });
+
+  const sheets = {
+    'Transaction Log': makeMockSheet(txRows),
+    'AI Action Queue': makeMockSheet(qRows),
+    'Change Log': makeMockSheet(changeRows),
+    'Source Log': makeMockSheet(srcRows),
+    'Rejected & Archive Log': makeMockSheet([txHeaders]),
+    'Categories': makeMockSheet([['Category Name'], ['Food & dining']])
+  };
+  propStore.PFIS_SPREADSHEET_ID = 'sync-mock';
+  cacheStore['pfis_ticket_t-sync'] = '1';
+  sandbox.SpreadsheetApp = { flush: () => {}, openById: () => ({ getSheetByName: n => sheets[n] || null }) };
+  sandbox.PFIS_MOBILE_GET_BOOTSTRAP = () => ({ success: true, data: { period: '2026-12' } });
+
+  // 1. Single consistent clean-row check in buildReviewCases_
+  const driftedCases = sandbox.buildReviewCases_(
+    [
+      { transactionId: 'T-CLEAN', sourceId: 'SRC-C', reviewStatus: 'Approved', needsReview: false, validationFlag: 'VALID', category: 'Food & dining', categoryKey: 'food & dining', txnType: 'expense', dateStr: '2026-12-10', signedAmount: -100 },
+      { transactionId: 'T-DRIFT', sourceId: 'SRC-D', reviewStatus: 'Approved', needsReview: false, validationFlag: 'NEEDS_REVIEW', category: 'Food & dining', categoryKey: 'food & dining', txnType: 'expense', dateStr: '2026-12-10', signedAmount: -100 },
+      { transactionId: 'T-ARCH', reviewStatus: 'Rejected - Duplicate', needsReview: false, validationFlag: 'DUPLICATE_REJECTED', category: 'Food & dining', categoryKey: 'food & dining', txnType: 'expense', dateStr: '2026-12-10', signedAmount: -100 }
+    ],
+    [
+      { sourceId: 'SRC-C', parseStatus: 'PARSE_FAILED', archived: false },
+      { sourceId: 'SRC-D', parseStatus: 'PARSE_FAILED', archived: false }
+    ],
+    { 'food & dining': true },
+    false
+  );
+  assert.strictEqual(driftedCases.groups.transaction_review.length, 1);
+  assert.strictEqual(driftedCases.groups.transaction_review[0].transactionId, 'T-DRIFT', 'Drifted Approved+false+NEEDS_REVIEW must appear in review queue');
+  assert.strictEqual(driftedCases.groups.source_parse_failure.length, 1);
+  assert.strictEqual(driftedCases.groups.source_parse_failure[0].sourceId, 'SRC-D', 'Only Approved+false+VALID may suppress linked source errors');
+
+  // 2. AI Action Queue execution heals TXN-HEAL, updates Merchant Col F + Cleaned Col AI, and syncs O/T/AA on TXN-Q1
+  const res = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+    sessionTicket: 't-sync',
+    requestId: 'req-ai-sync-1',
+    queueId: 'AQ-1',
+    action: 'APPROVE_APPLY',
+    confirmReview: true,
+    receiptOnly: true
+  });
+  assert.strictEqual(res.success, true, 'PFIS_MOBILE_RESOLVE_AI_ACTION failed: ' + (res && res.error));
+  assert.strictEqual(txRows[1][5], 'Blue Tokai Coffee!', 'Col F Merchant updated');
+  assert.strictEqual(txRows[1][34], 'blue tokai coffee', 'Col AI Merchant Cleaned synced via pfisNormalizeMerchant');
+  assert.strictEqual(txRows[1][14], false, 'Col O Needs Review synced false');
+  assert.strictEqual(txRows[1][19], 'Approved', 'Col T Review Status synced Approved');
+  assert.strictEqual(txRows[1][26], 'VALID', 'Col AA Validation Flag synced VALID');
+
+  assert.strictEqual(txRows[2][14], false, 'Self-healed row Needs Review remains false');
+  assert.strictEqual(txRows[2][19], 'Approved', 'Self-healed row Review Status remains Approved');
+  assert.strictEqual(txRows[2][26], 'VALID', 'Self-healed row Validation Flag corrected to VALID');
+  assert.strictEqual(txRows[2][34], 'blue tokai', 'Self-healed row Merchant Cleaned synced to pfisNormalizeMerchant');
+
+  const healLogs = changeRows.filter(r => r[1] === 'TXN-HEAL' && r[5] === 'Validation Flag' && r[6] === 'NEEDS_REVIEW' && r[7] === 'VALID');
+  assert.strictEqual(healLogs.length, 1, 'Self-heal must log one Change Log entry');
+
+  // 3. ENRICH_NOTE populates blank User Notes via AI Action Queue without 400 error
+  const enrichRes = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+    sessionTicket: 't-sync',
+    requestId: 'req-ai-enrich-1',
+    queueId: 'AQ-2',
+    action: 'APPROVE_APPLY',
+    confirmReview: true,
+    receiptOnly: true
+  });
+  assert.strictEqual(enrichRes.success, true, 'ENRICH_NOTE should succeed: ' + (enrichRes && enrichRes.error));
+  assert.strictEqual(txRows[1][7], '[AI] Morning brew', 'ENRICH_NOTE should update Col H User Notes');
+
+  // 4. ARCHIVE_DUPLICATE honors Canonical Txn ID, archives duplicate, and relinks Source Log evidence
+  const dupRes = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+    sessionTicket: 't-sync',
+    requestId: 'req-ai-dup-1',
+    queueId: 'AQ-3',
+    action: 'APPROVE_APPLY',
+    receiptOnly: true
+  });
+  assert.strictEqual(dupRes.success, true, 'ARCHIVE_DUPLICATE with Canonical Txn ID should succeed: ' + (dupRes && dupRes.error));
+  assert.strictEqual(txRows[3][14], false, 'Archived duplicate Col O Needs Review false');
+  assert.strictEqual(txRows[3][19], 'Rejected - Duplicate', 'Archived duplicate Col T Review Status');
+  assert.strictEqual(txRows[3][26], 'DUPLICATE_REJECTED', 'Archived duplicate Col AA DUPLICATE_REJECTED');
+  assert.ok(String(txRows[3][20]).includes('confirmed_duplicate_of:TXN-Q1'), 'Review Reason records survivor ID');
+  assert.strictEqual(srcRows[2][15], 'TXN-Q1', 'Source Log Linked Txn ID relinked to surviving Canonical Txn ID');
+  assert.strictEqual(srcRows[2][8], 'RECONCILED', 'Distinct channel source relinked to RECONCILED');
+  assert.strictEqual(sheets['Rejected & Archive Log']._rows.length, 2, 'Archived row copied to Rejected & Archive Log');
+
+  console.log('[PASS] Review-state triplet sync, Merchant Cleaned sync, ENRICH_NOTE, Canonical relink & self-heal checks');
+}
+testReviewStateSyncAndQueueSelfHeal();
