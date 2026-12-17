@@ -5061,6 +5061,27 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 .finora-sankey-tile strong{display:block;margin-top:3px;font-size:clamp(13px,1.5vw,18px);font-weight:700;overflow-wrap:anywhere}
 .finora-sankey-tile span{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
 @media(max-width:560px){.finora-sankey-story{grid-template-columns:minmax(0,1fr);gap:6px}}
+.finora-ideology-compass{padding:12px 14px;border:1px solid var(--border);border-radius:16px;background:radial-gradient(60% 90% at 8% 0%,rgba(53,214,176,.07),transparent 65%),radial-gradient(50% 80% at 95% 100%,rgba(168,85,247,.07),transparent 65%),var(--surface);display:flex;flex-direction:column;gap:10px}
+[data-theme="light"] .finora-ideology-compass{background:var(--surface)}
+.finora-ideology-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.finora-ideology-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ideology-lens-card{text-align:left;min-width:0;padding:10px 11px;border-radius:12px;border:1px solid var(--border);border-top:2px solid rgb(var(--lens-rgb,53,214,176));background:radial-gradient(75% 85% at 10% 0%,rgba(var(--lens-rgb,53,214,176),.10),transparent 70%),var(--surface-solid);color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit;transition:border-color 180ms var(--ease-out),transform 180ms var(--ease-out)}
+.ideology-lens-card:hover,.ideology-lens-card:focus-visible{border-color:rgba(var(--lens-rgb,53,214,176),.62);transform:translateY(-1px);outline:none}
+.ideology-lens-card[data-tone="watch"]{box-shadow:inset 0 0 0 1px rgba(245,181,68,.18)}
+.ideology-lens-top{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%}
+.ideology-lens-kicker{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:rgb(var(--lens-rgb,53,214,176))}
+.ideology-lens-metric{font-size:12.5px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.ideology-lens-q{font-size:10.5px;font-weight:600;color:var(--text);opacity:.85}
+.ideology-lens-detail{font-size:10px;color:var(--muted);line-height:1.38;overflow-wrap:anywhere}
+.ideology-lens-cta{font-size:10px;font-weight:600;color:rgb(var(--lens-rgb,53,214,176));margin-top:auto;padding-top:3px}
+.phil-ideology-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:4px}
+.phil-ideology-step{padding:7px 9px;border-radius:10px;border:1px solid var(--border);border-left:2.5px solid rgb(var(--lens-rgb,53,214,176));background:var(--surface-solid);min-width:0;display:flex;flex-direction:column;gap:2px}
+.phil-ideology-step strong{font-size:10.5px;color:rgb(var(--lens-rgb,53,214,176))}
+.phil-ideology-step span{font-size:10px;color:var(--text);overflow-wrap:anywhere}
+@media(max-width:960px){.finora-ideology-grid,.phil-ideology-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.finora-ideology-grid,.phil-ideology-row{grid-template-columns:minmax(0,1fr)}}
+[data-live-motion="false"] .ideology-lens-card{transition:none;transform:none}
+@media(prefers-reduced-motion:reduce){.ideology-lens-card{transition:none;transform:none}}
 @media(max-width:600px){.finora-assistant-visual--hero{width:64px;height:64px}#finoraAiLiveStatus{display:block;white-space:normal!important}.finora-note-editor{font-size:16px;min-height:144px}}
 :root{--finora-atmo-primary:rgba(100,116,139,.07);--finora-atmo-secondary:rgba(71,85,105,.05);--finora-atmo-opacity:.55;--finora-atmo-drift-dur:28s;--finora-horizon-rim:rgba(148,163,184,.24);--finora-horizon-glow-color:rgba(100,116,139,.14);--finora-horizon-x:50%;--finora-horizon-glow:.75}
 [data-atmosphere="healthy"]{--finora-atmo-primary:rgba(52,245,197,.15);--finora-atmo-secondary:rgba(34,211,238,.10);--finora-atmo-opacity:.92;--finora-horizon-rim:rgba(52,245,197,.42);--finora-horizon-glow-color:rgba(34,211,238,.18)}
@@ -5964,6 +5985,330 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         return 'healthy';
       }
       return 'calm';
+    }
+
+    const FINORA_IDEOLOGY_LENSES = [
+      { key: 'awareness', num: '01', label: 'Awareness', question: 'What is true right now?', domain: 'Clarity & Reality', color: '#35D6B0', rgb: '53,214,176' },
+      { key: 'pattern', num: '02', label: 'Pattern', question: 'Why does money move this way?', domain: 'Rhythm & Behavior', color: '#38BDF8', rgb: '56,189,248' },
+      { key: 'identity', num: '03', label: 'Identity', question: 'Who are my rupees voting for?', domain: 'Values & Alignment', color: '#A855F7', rgb: '168,85,247' },
+      { key: 'imagination', num: '04', label: 'Imagination', question: 'What becomes possible next?', domain: 'Futures & Freedom', color: '#F5B544', rgb: '245,181,68' }
+    ];
+
+    function computeLivingIdeologyModel(bootstrap, analytics, options) {
+      if (!analytics || typeof analytics !== 'object' || !analytics.kpis) return null;
+      const b = (bootstrap && typeof bootstrap === 'object') ? bootstrap : {};
+      const opts = options || {};
+      const priv = b.privacy || {};
+      const isMasked = typeof opts.masked === 'boolean'
+        ? opts.masked
+        : ((typeof state !== 'undefined' && state && state.maskInitialized) ? Boolean(state.masked) : Boolean(priv.maskDefault));
+      const hideIncome = Boolean(priv.hideIncome === true || priv.masked === true);
+      const isPartialHistory = Boolean(b.isPartialHistory === true);
+      const period = opts.period || analytics.period || b.period || (typeof state !== 'undefined' ? state.period : '') || '';
+      const viewMode = opts.viewMode || analytics.viewMode || b.viewMode || (typeof state !== 'undefined' ? state.viewMode : '') || 'budget_month';
+      const filterAccount = opts.filterAccount !== undefined ? opts.filterAccount : ((typeof state !== 'undefined' ? state.filterAccount : '') || '');
+
+      const k = analytics.kpis || {};
+      const w = analytics.wealth || {};
+      const si = analytics.spendIntel || {};
+      const dq = b.dataIntegrity || {};
+      const fc = b.forecast || {};
+      const mindful = analytics.mindful || { dimensions: [] };
+      const ph = (opts.philosophy && typeof opts.philosophy === 'object')
+        ? opts.philosophy
+        : (typeof getPhilosophyState === 'function' ? getPhilosophyState() : { activePriorities: [], plannedExperiences: [] });
+
+      let scopedRows = Array.isArray(opts.scopedRows) ? opts.scopedRows : null;
+      if (!scopedRows) {
+        const txns = Array.isArray(b.transactions) ? b.transactions : [];
+        scopedRows = txns.filter(t => {
+          if (!t || t.isExcluded) return false;
+          const tPer = (typeof getTxnPeriodForView === 'function')
+            ? getTxnPeriodForView(t, viewMode)
+            : (t.budgetMonth || String(t.date || '').slice(0, 7));
+          if (period && tPer !== period) return false;
+          if (filterAccount && String(t.accountCode || '') !== String(filterAccount)) return false;
+          return true;
+        });
+      }
+      const opRows = scopedRows.filter(t => (typeof isClientOperatingConsumption === 'function')
+        ? isClientOperatingConsumption(t)
+        : (t.txnType === 'expense' && Number(t.signedAmount) < 0));
+      const operatingCount = opRows.length;
+      let notedCount = 0;
+      let notedAmount = 0;
+      let totalConsumpAmount = 0;
+      opRows.forEach(t => {
+        const amt = Math.abs(Number(t.signedAmount) || 0);
+        totalConsumpAmount += amt;
+        if (String(t.userNotes || '').trim().length > 0) {
+          notedCount += 1;
+          notedAmount += amt;
+        }
+      });
+      const purposeClarityPct = totalConsumpAmount > 0
+        ? Math.round((notedAmount / totalConsumpAmount) * 100)
+        : (operatingCount > 0 ? Math.round((notedCount / operatingCount) * 100) : null);
+
+      const safeFmt = v => {
+        if (isMasked) return '••••';
+        if (typeof fmtAmt === 'function') return fmtAmt(v);
+        return '₹' + Math.round(Number(v) || 0);
+      };
+
+      // 1. Awareness: Reconciled clarity & explicit life purpose coverage
+      const reconciled = dq.isReconciled !== false;
+      const pendingCount = Number(dq.urgentActionableCount !== undefined ? dq.urgentActionableCount : (dq.unresolvedCount || 0));
+      let awareness;
+      if (isMasked) {
+        awareness = { metric: 'Privacy masked', detail: 'Clarity & purpose tracking active while numbers stay hidden.', tone: 'neutral', statusLabel: 'Masked', action: 'integrity' };
+      } else if (!reconciled || pendingCount > 0) {
+        const awMet = (!reconciled ? 'Check reconciliation' : (pendingCount + ' item' + (pendingCount === 1 ? '' : 's') + ' pending')) + (purposeClarityPct !== null ? (' · ' + purposeClarityPct + '% noted') : '');
+        awareness = {
+          metric: awMet,
+          detail: pendingCount > 0 ? 'Close pending items to make every rupee unambiguous.' : 'Verify bank & card balances in Data Health.',
+          tone: 'watch',
+          statusLabel: 'Needs clarity',
+          action: pendingCount > 0 ? 'ledger_review' : 'integrity'
+        };
+      } else if (purposeClarityPct !== null) {
+        awareness = {
+          metric: purposeClarityPct + '% purposeful notes',
+          detail: notedCount + ' of ' + operatingCount + ' operating spends carry an explicit purpose · ₹0 gap.',
+          tone: purposeClarityPct >= 55 ? 'strong' : 'steady',
+          statusLabel: purposeClarityPct >= 55 ? 'Clear' : 'Build notes',
+          action: 'ledger'
+        };
+      } else {
+        awareness = {
+          metric: 'Reconciled · ₹0 gap',
+          detail: 'All balances and entries verified cleanly for this period.',
+          tone: 'strong',
+          statusLabel: 'Clear',
+          action: 'integrity'
+        };
+      }
+
+      // 2. Pattern: Behavioral baseline vs exceptional events & leaks
+      const recVsOne = si.recurringVsOneTime || {};
+      const oneOffs = si.oneOffExceptions || {};
+      const quiet = si.quietSpending || {};
+      const recAmt = Number(recVsOne.recurringAmount) || 0;
+      const varAmt = Number(recVsOne.oneTimeAmount) || 0;
+      const totPattern = recAmt + varAmt;
+      const recPct = totPattern > 0 ? Math.round((recAmt / totPattern) * 100) : null;
+      let pattern;
+      if (isMasked) {
+        pattern = { metric: 'Privacy masked', detail: 'Habit baseline vs intentional spikes stay separated.', tone: 'neutral', statusLabel: 'Masked', action: 'analytics_dna' };
+      } else if (totPattern > 0) {
+        const oneOffCount = Number(oneOffs.count) || 0;
+        const quietAmt = Number(quiet.monthlyTotal) || 0;
+        const parts = [];
+        if (oneOffCount > 0) parts.push(oneOffCount + ' exceptional event' + (oneOffCount === 1 ? '' : 's') + ' separated');
+        else parts.push('Steady rhythm');
+        if (quietAmt > 0) parts.push('Small repeats ' + safeFmt(quietAmt));
+        else if (varAmt > 0) parts.push('Variable ' + safeFmt(varAmt));
+        pattern = {
+          metric: recPct + '% steady baseline',
+          detail: parts.join(' · '),
+          tone: (oneOffCount > 0 && varAmt > recAmt * 1.6) ? 'watch' : 'strong',
+          statusLabel: (oneOffCount > 0 && varAmt > recAmt * 1.6) ? 'Event spike' : 'Grounded',
+          action: 'analytics_dna'
+        };
+      } else {
+        pattern = {
+          metric: 'Quiet baseline',
+          detail: 'Explore Spending DNA for recurring habits vs one-off shifts.',
+          tone: 'steady',
+          statusLabel: 'Observing',
+          action: 'analytics_dna'
+        };
+      }
+
+      // 3. Identity: Money voting for Security / Growth / Living / Giving & Active Priorities
+      const dims = Array.isArray(mindful.dimensions) ? mindful.dimensions.slice() : [];
+      const pris = Array.isArray(ph.activePriorities) ? ph.activePriorities.slice(0, 3) : [];
+      const positiveDims = dims.filter(d => (Number(d.amount) || 0) > 0).sort((a, b) => (Number(b.amount) || 0) - (Number(a.amount) || 0));
+      let identity;
+      if (hideIncome || isMasked) {
+        identity = {
+          metric: 'Income private',
+          detail: pris.length + ' quarterly priorities active · full allocation hidden.',
+          tone: 'neutral',
+          statusLabel: 'Private',
+          action: 'philosophy'
+        };
+      } else if (positiveDims.length > 0) {
+        const top = positiveDims[0];
+        const second = positiveDims[1];
+        const matchedPri = pris.some(p => p && String(p.dimension || '').toLowerCase() === String(top.label || '').toLowerCase());
+        identity = {
+          metric: 'Led by ' + top.label + ' (' + top.sharePct + '%)',
+          detail: (matchedPri ? 'Matches priority focus · ' : (pris.length + ' priorities set · ')) + (second ? (second.label + ' ' + second.sharePct + '% next') : top.protects),
+          tone: matchedPri ? 'strong' : 'steady',
+          statusLabel: matchedPri ? 'Aligned' : 'Balanced',
+          action: 'philosophy'
+        };
+      } else {
+        identity = {
+          metric: pris.length + ' priorities saved',
+          detail: 'Open Money Compass to align Security, Growth, Living & Giving.',
+          tone: 'steady',
+          statusLabel: 'Anchor',
+          action: 'philosophy'
+        };
+      }
+
+      // 4. Imagination: Grounded forward runway & Empty Box build timelines
+      const surplus = (typeof k.operatingSurplus === 'number' && Number.isFinite(k.operatingSurplus)) ? k.operatingSurplus : null;
+      const invest = (typeof k.eligibleInvestments === 'number' && Number.isFinite(k.eligibleInvestments)) ? k.eligibleInvestments : 0;
+      const runwayMo = (w.emergencyReserveMonthsCommitted !== null && w.emergencyReserveMonthsCommitted !== undefined && Number.isFinite(Number(w.emergencyReserveMonthsCommitted)))
+        ? Number(w.emergencyReserveMonthsCommitted)
+        : null;
+      const boxes = (Array.isArray(ph.plannedExperiences) ? ph.plannedExperiences : []).filter(x => Number(x && x.targetAmount) > 0);
+      const nextBox = boxes[0] || null;
+      let imagination;
+      if (hideIncome || isMasked) {
+        imagination = {
+          metric: 'Privacy gated',
+          detail: 'Show income to project buffer & planned life boxes.',
+          tone: 'neutral',
+          statusLabel: 'Private',
+          action: 'planning'
+        };
+      } else if (isPartialHistory) {
+        imagination = {
+          metric: 'Full history pending',
+          detail: 'Projections wait until full ledger history completes sync.',
+          tone: 'neutral',
+          statusLabel: 'Syncing',
+          action: 'planning'
+        };
+      } else if (surplus !== null && surplus < 0) {
+        imagination = {
+          metric: 'Protect buffer first',
+          detail: 'Operating shortfall this period — run Plan simulator before new goals.',
+          tone: 'watch',
+          statusLabel: 'Shortfall',
+          action: 'planning'
+        };
+      } else if (fc.shortfallRisk === true) {
+        imagination = {
+          metric: '30d timing dip ahead',
+          detail: 'Projected cash trough crosses min buffer — check upcoming dates in Plan.',
+          tone: 'watch',
+          statusLabel: 'Watch cash',
+          action: 'planning'
+        };
+      } else if (nextBox && surplus !== null && surplus > 0) {
+        const estMonths = Math.max(1, Math.ceil(Number(nextBox.targetAmount) / surplus));
+        imagination = {
+          metric: estMonths + ' mo → ' + String(nextBox.title || 'Next Box'),
+          detail: safeFmt(surplus) + ' surplus' + (invest > 0 ? (' + ' + safeFmt(invest) + ' SIPs') : '') + (runwayMo !== null ? (' · ' + runwayMo + 'm safety runway') : ''),
+          tone: 'strong',
+          statusLabel: 'Building',
+          action: 'planning'
+        };
+      } else {
+        imagination = {
+          metric: runwayMo !== null ? (runwayMo + ' mo safety runway') : ('Surplus ' + safeFmt(surplus || 0)),
+          detail: (invest > 0 ? (safeFmt(invest) + ' invested this period · ') : '') + 'Test what-ifs in Decision Theatre.',
+          tone: (runwayMo !== null && runwayMo < 1) ? 'watch' : 'strong',
+          statusLabel: (runwayMo !== null && runwayMo < 1) ? 'Thin buffer' : 'On track',
+          action: 'planning'
+        };
+      }
+
+      const byKey = { awareness, pattern, identity, imagination };
+      const lenses = FINORA_IDEOLOGY_LENSES.map(meta => ({ ...meta, ...byKey[meta.key] }));
+      const watchCount = lenses.filter(l => l.tone === 'watch').length;
+      const neutralCount = lenses.filter(l => l.tone === 'neutral').length;
+      let stance;
+      if (neutralCount >= 2) {
+        stance = {
+          tone: 'neutral',
+          badgeClass: 'sky',
+          label: neutralCount === 4 ? 'Privacy / Sync Gated' : 'Partial Lenses Active',
+          summary: 'Privacy mode or incomplete history hides sensitive projections rather than guessing.'
+        };
+      } else if (watchCount === 0) {
+        stance = {
+          tone: 'strong',
+          badgeClass: 'ok',
+          label: 'Calm & Aligned Stewardship',
+          summary: 'Ledger clarity, behavioral rhythm, life priorities, and future runway are moving together.'
+        };
+      } else if (watchCount === 1) {
+        const focusLens = lenses.find(l => l.tone === 'watch');
+        stance = {
+          tone: 'watch',
+          badgeClass: 'warn',
+          label: 'Steady · 1 Lens in Focus (' + focusLens.label + ')',
+          summary: 'Three lenses are grounded; tap ' + focusLens.label + ' to keep money management effortless.'
+        };
+      } else {
+        stance = {
+          tone: 'watch',
+          badgeClass: 'warn',
+          label: watchCount + ' Lenses Need Attention',
+          summary: 'Review highlighted clarity, spending rhythm, or liquidity lenses before adding commitments.'
+        };
+      }
+
+      return { lenses, stance, meta: { purposeClarityPct, operatingCount, notedCount } };
+    }
+
+    function handleIdeologyLensAction(action) {
+      if (action === 'philosophy') { openPhilosophyPrioritiesSheet(); return; }
+      if (action === 'integrity') { switchTab('integrity', true); return; }
+      if (action === 'ledger_review') {
+        state.ledgerQuickChip = 'review';
+        state.ledgerScope = 'all';
+        switchTab('ledger', true);
+        return;
+      }
+      if (action === 'ledger') { switchTab('ledger', true); return; }
+      if (action === 'analytics_dna') { navigateFromChart('analytics', 'Overview · Behavioral Pattern', 'flow_spending_dna'); return; }
+      if (action === 'planning') { switchTab('planning', true); return; }
+    }
+
+    function renderLivingIdeologyCompass(bootstrap, analytics) {
+      const model = computeLivingIdeologyModel(bootstrap, analytics);
+      if (!model) return '';
+      const cards = model.lenses.map(l => `
+        <button type="button" class="ideology-lens-card" data-lens="${escAttr(l.key)}" data-tone="${escAttr(l.tone)}" style="--lens-rgb:${escAttr(l.rgb)};" onclick="handleIdeologyLensAction('${escJsAttr(l.action)}')">
+          <div class="ideology-lens-top">
+            <span class="ideology-lens-kicker"><span>${esc(l.num)}</span><span>${esc(l.label)}</span></span>
+            <span class="badge ${l.tone === 'watch' ? 'warn' : (l.tone === 'strong' ? 'teal' : 'sky')}" style="font-size:9px;padding:1px 6px;">${esc(l.statusLabel)}</span>
+          </div>
+          <div class="ideology-lens-metric num">${esc(l.metric)}</div>
+          <div class="ideology-lens-q">${esc(l.question)}</div>
+          <div class="ideology-lens-detail">${esc(l.detail)}</div>
+          <span class="ideology-lens-cta">${esc(l.domain)} →</span>
+        </button>
+      `).join('');
+
+      return `
+        <section class="finora-ideology-compass" id="finoraIdeologyCompass" aria-label="Meaningful Money Ideology Compass">
+          <div class="finora-ideology-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+              <strong style="font-family:var(--font-display);font-size:13.5px;">Four Lenses · Meaningful Money</strong>
+              <span class="badge ${escAttr(model.stance.badgeClass)}" style="font-size:9.5px;">${esc(model.stance.label)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="pill" style="padding:3px 10px;font-size:10.5px;" onclick="openPhilosophyPrioritiesSheet()">Money Compass →</button>
+            </div>
+          </div>
+          <div class="c-muted" style="font-size:11px;line-height:1.4;">${esc(model.stance.summary)}</div>
+          <div class="finora-ideology-grid">${cards}</div>
+          <details class="phase2-equation">
+            <summary>How Awareness, Pattern, Identity &amp; Imagination measure management</summary>
+            <div class="calc-trail" style="margin-top:4px;">
+              <span><strong>01 Awareness</strong> checks reconciled clarity &amp; purposeful notes · <strong>02 Pattern</strong> separates steady habits from spikes · <strong>03 Identity</strong> aligns spending with Security/Growth/Living/Giving · <strong>04 Imagination</strong> projects real timelines from surplus without fake goals.</span>
+            </div>
+          </details>
+        </section>
+      `;
     }
 
     function ensureFinancialAtmosphereLayer() {
@@ -9610,18 +9955,31 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         </div>
       `).join('');
 
+      const phIdeology = computeLivingIdeologyModel(state.bootstrap, a, { philosophy: ph });
+      const phIdeologyStripHtml = phIdeology ? `
+        <div class="phil-ideology-row" aria-label="Four Thinking Lenses">
+          ${phIdeology.lenses.map(l => `
+            <div class="phil-ideology-step" style="--lens-rgb:${escAttr(l.rgb)};">
+              <strong>${esc(l.num)} · ${esc(l.label)}</strong>
+              <span>${esc(l.metric)}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : '';
+
       openSheet(
         'Your Money Compass — Philosophy & Priorities',
         `
           <div style="display:flex;flex-direction:column;gap:12px;">
             <div class="guide-hero-card" style="padding:12px 14px;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-                <span class="chapter-chip what">Build Security · Create Freedom · Live Meaningfully</span>
+                <span class="chapter-chip what">Awareness · Pattern · Identity · Imagination</span>
                 <span class="c-muted" style="font-size:10.5px;">Active Period: ${esc(formatPeriodLongLabel(state.period))}</span>
               </div>
               <div style="font-size:12px;color:var(--text);line-height:1.45;">
-                Money works best when all four pillars stay in balance—never sacrificing tomorrow's safety for today, nor sacrificing today's joy purely to hoard cash.
+                Meaningful money connects clarity today with your deepest priorities—turning raw numbers into calm habits, intentional living, and grounded futures.
               </div>
+              ${phIdeologyStripHtml}
               ${liveDims.length ? `
                 <div class="dim-bar-track" style="margin-top:2px;">
                   ${liveDims.map(d => '<div style="width:' + Math.max(d.amount > 0 ? 4 : 0, d.sharePct) + '%;background:' + (dimColors[dimKeyToName[d.key]] || '#34F5C5') + ';height:100%;"></div>').join('')}
@@ -12002,6 +12360,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           ${buildVisualOverviewHeroHtml(a, fc, dq, hideInc)}
 
           ${buildOverviewDailyPulsePreviewHtml(a)}
+          ${renderLivingIdeologyCompass(state.bootstrap, a)}
           <div id="workspaceOverviewExtras">${renderWorkspaceOverviewExtras(a)}</div>
           <div class="workspace-overview-tools"><button class="pill" type="button" onclick="openFinoraBrief()">Morning brief</button><button class="pill" type="button" onclick="openFinoraCheckup()">Financial checkup</button><button class="pill" type="button" onclick="openWorkspaceWatchlist()">Watchlist</button><button class="pill" type="button" onclick="openWorkspaceCustomize()">Customize overview</button><button class="pill" type="button" onclick="openWorkspaceQuickStart()">Start here</button></div>
           <details class="workspace-overview-story" id="workspaceOverviewStory"><summary>Explore the full financial story</summary><div>

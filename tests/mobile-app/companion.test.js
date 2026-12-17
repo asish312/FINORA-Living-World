@@ -2342,6 +2342,49 @@ function testLivingCreativeLayers() {
   vm.runInContext(`destroyFinancialHorizon();`, box);
   assert.strictEqual(elCache.finoraHorizonRoot.getAttribute('data-visible'), 'false');
 
+  // 6. Living Ideology 4-lens derivation, privacy gating, partial history & HTML render checks
+  const ideologyChecks = vm.runInContext(`(() => {
+    const ph = {
+      activePriorities: [{ id: 'p1', title: 'Growth SIPs', dimension: 'Growth', detail: '' }],
+      plannedExperiences: [{ id: 'e1', title: 'Family Trip', dimension: 'Living', targetAmount: 40000, timeline: '6m' }]
+    };
+    const fullBoot = ${JSON.stringify(makeBoot({
+      transactions: [
+        { transactionId: 'T1', date: '2026-12-05', budgetMonth: '2026-12', txnType: 'expense', signedAmount: -3000, userNotes: 'Groceries for home', category: 'Groceries' },
+        { transactionId: 'T2', date: '2026-12-06', budgetMonth: '2026-12', txnType: 'expense', signedAmount: -1000, userNotes: '', category: 'Food' }
+      ]
+    }))};
+    const fullAna = ${JSON.stringify(makeAna({
+      period: '2026-12',
+      spendIntel: { recurringVsOneTime: { recurringAmount: 30000, oneTimeAmount: 10000 }, oneOffExceptions: { count: 0, total: 0 }, quietSpending: { monthlyTotal: 0 } },
+      mindful: { dimensions: [{ key: 'growth', label: 'Growth', amount: 45000, sharePct: 45 }, { key: 'living', label: 'Living', amount: 30000, sharePct: 30 }] }
+    }))};
+    const healthy = computeLivingIdeologyModel(fullBoot, fullAna, { philosophy: ph, masked: false });
+    const html = renderLivingIdeologyCompass(fullBoot, fullAna);
+    const maskedModel = computeLivingIdeologyModel(fullBoot, fullAna, { philosophy: ph, masked: true });
+    const partialModel = computeLivingIdeologyModel(${JSON.stringify(makeBoot({ isPartialHistory: true }))}, fullAna, { philosophy: ph, masked: false });
+    const hideIncModel = computeLivingIdeologyModel(${JSON.stringify(makeBoot({ privacy: { hideIncome: true, maskDefault: false } }))}, fullAna, { philosophy: ph, masked: false });
+    const riskModel = computeLivingIdeologyModel(${JSON.stringify(makeBoot({ dataIntegrity: { isReconciled: false, urgentActionableCount: 2 }, forecast: { shortfallRisk: true } }))}, ${JSON.stringify(makeAna({ kpis: { eligibleIncome: 40000, netConsumption: 50000, operatingSurplus: -10000, eligibleInvestments: 0 } }))}, { philosophy: ph, masked: false });
+    const timingDipModel = computeLivingIdeologyModel(${JSON.stringify(makeBoot({ forecast: { shortfallRisk: true } }))}, fullAna, { philosophy: ph, masked: false });
+    return { healthy, html, maskedModel, partialModel, hideIncModel, riskModel, timingDipModel };
+  })()`, box);
+
+  assert.strictEqual(ideologyChecks.healthy.meta.purposeClarityPct, 75, '3000 noted out of 4000 should equal 75% purpose clarity');
+  assert.strictEqual(ideologyChecks.healthy.lenses.length, 4);
+  assert.strictEqual(ideologyChecks.healthy.lenses[1].metric, '75% steady baseline');
+  assert.strictEqual(ideologyChecks.healthy.lenses[2].metric, 'Led by Growth (45%)');
+  assert.strictEqual(ideologyChecks.healthy.lenses[3].metric, '1 mo → Family Trip');
+  assert.strictEqual(ideologyChecks.healthy.stance.tone, 'strong');
+  assert.ok(ideologyChecks.html.includes('id="finoraIdeologyCompass"') && ideologyChecks.html.includes('data-lens="imagination"'));
+  assert.strictEqual(ideologyChecks.maskedModel.lenses[0].metric, 'Privacy masked');
+  assert.strictEqual(ideologyChecks.maskedModel.stance.tone, 'neutral');
+  assert.strictEqual(ideologyChecks.partialModel.lenses[3].metric, 'Full history pending');
+  assert.strictEqual(ideologyChecks.hideIncModel.lenses[2].metric, 'Income private');
+  assert.strictEqual(ideologyChecks.hideIncModel.lenses[3].metric, 'Privacy gated');
+  assert.strictEqual(ideologyChecks.riskModel.lenses[0].tone, 'watch');
+  assert.strictEqual(ideologyChecks.riskModel.lenses[3].metric, 'Protect buffer first');
+  assert.strictEqual(ideologyChecks.timingDipModel.lenses[3].metric, '30d timing dip ahead');
+
   console.log('[PASS] Living creative layers: Financial Atmosphere, Horizon, Money Streams hover isolation, privacy & reduced-motion tests');
 }
 testLivingCreativeLayers();
