@@ -16575,14 +16575,14 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             <div><label class="field-label">Category</label><select id="eCat">${cats.map(c => '<option value="' + esc(c) + '"' + (tLocal.category === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('')}</select></div>
           </div>
           <div class="form-row-2">
-            <div><label class="field-label">Merchant Cleaned</label><input type="text" id="eMerchant" value="${esc(tLocal.merchantCleaned || tLocal.merchant)}"></div>
-            <div><label class="field-label">Account</label><select id="eAccount"><option value="">Unmapped / Keep Blank</option>${accs.map(a => '<option value="' + esc(a.code) + '"' + (tLocal.accountCode === a.code ? ' selected' : '') + '>' + esc(a.label) + '</option>').join('')}</select></div>
+            <div><label class="field-label" for="eMerchant">Merchant</label><input type="text" id="eMerchant" value="${esc(tLocal.merchant || tLocal.merchantCleaned)}">${tLocal.merchantRaw && tLocal.merchantRaw.toLowerCase() !== String(tLocal.merchant || '').toLowerCase() ? '<small class="c-muted">Raw source: ' + esc(tLocal.merchantRaw) + '</small>' : ''}</div>
+            <div><label class="field-label" for="eAccount">Account</label><select id="eAccount"><option value="">Unmapped / Keep Blank</option>${accs.map(a => '<option value="' + esc(a.code) + '"' + (tLocal.accountCode === a.code ? ' selected' : '') + '>' + esc(a.label) + '</option>').join('')}</select></div>
           </div>
           <div class="form-row-2">
             <div><label class="field-label">Budget Month</label><input type="text" id="eBudgetMonth" value="${esc(tLocal.budgetMonth)}" pattern="\\d{4}-\\d{2}"></div>
             <div><label class="field-label">Income Month</label><input type="text" id="eIncomeMonth" value="${esc(tLocal.incomeMonth || tLocal.budgetMonth)}" pattern="\\d{4}-\\d{2}"></div>
           </div>
-          <div><label class="field-label">Validation / Review</label><select id="eValFlag">${['VALID', 'PROVISIONAL', 'DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT'].map(f => '<option value="' + f + '"' + (tLocal.validationFlag === f ? ' selected' : '') + '>' + f + '</option>').join('')}</select></div>
+          <div><label class="field-label">Validation / Review</label><select id="eValFlag">${Array.from(new Set(['VALID', 'NEEDS_REVIEW', 'PROVISIONAL', 'DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT'].concat(tLocal.validationFlag ? [String(tLocal.validationFlag).toUpperCase()] : []))).map(f => '<option value="' + f + '"' + (String(tLocal.validationFlag || '').toUpperCase() === f ? ' selected' : '') + '>' + f + '</option>').join('')}</select></div>
           <div class="finora-edit-section">Review &amp; classification</div>
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input type="checkbox" id="eRecurring" ${tLocal.isRecurring ? 'checked' : ''}> Is Recurring Commitment</label>
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input type="checkbox" id="eInternalTransfer" ${tLocal.isInternalTransfer ? 'checked' : ''}> Is Internal Transfer (Self-Transfer / Card Settlement)</label>
@@ -16591,9 +16591,11 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           <div id="editErr" class="c-expense" role="alert"></div>
           <div class="finora-edit-actions">
             <button type="button" class="pill" onclick="closeSheet()">Cancel</button>
-            <button type="submit" class="btn-primary" id="btnSaveEdit">Save Changes</button>
+            ${isDuplicateOrRejectedTxn(tLocal)
+              ? '<button type="button" class="btn-primary" onclick="restoreTransaction(\'' + escJsAttr(tLocal.transactionId) + '\'); closeSheet();">Restore to Active</button>'
+              : '<button type="submit" class="btn-primary" id="btnSaveEdit">Save Changes</button>'}
           </div>
-          <details class="finora-edit-archive"><summary>Archive or reject transaction</summary><button type="button" class="btn-danger" id="btnArchiveTxn">Archive / Reject</button></details>
+          ${isDuplicateOrRejectedTxn(tLocal) ? '' : '<details class="finora-edit-archive"><summary>Archive or reject transaction</summary><button type="button" class="btn-danger" id="btnArchiveTxn">Archive / Reject</button></details>'}
         </form>
 
         <details style="margin-top:14px;">
@@ -16642,6 +16644,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         const nextIntTransfer = document.getElementById('eInternalTransfer').checked;
         const saveRule = document.getElementById('eSaveRule').checked;
 
+        const nextMerchantTrim = String(nextMerchant || '').trim();
+        const nextFlagVal = document.getElementById('eValFlag').value;
         google.script.run
           .withSuccessHandler(res => {
             if (!res || !res.success) {
@@ -16649,7 +16653,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               document.getElementById('editErr').textContent = res && res.error ? res.error : 'Update failed.';
               return;
             }
-            if (saveRule && nextMerchant.trim()) {
+            if (saveRule && nextMerchantTrim) {
               google.script.run
                 .withSuccessHandler(ruleRes => {
                   btn.disabled = false; btn.textContent = 'Save Changes';
@@ -16665,14 +16669,14 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 })
                 .PFIS_MOBILE_UPSERT_RULE({
                   sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode,
-                  merchantContains: tLocal.merchantRaw || nextMerchant.trim(), category: nextCat,
-                  merchantOverride: nextMerchant.trim(), isRecurring: nextRec, typeOverride: nextType, priority: 50, reason: reason
+                  merchantContains: tLocal.merchantRaw || nextMerchantTrim, category: nextCat,
+                  merchantOverride: nextMerchantTrim, isRecurring: nextRec, typeOverride: nextType, priority: 50, reason: reason
                 });
             } else {
               btn.disabled = false; btn.textContent = 'Save Changes';
-              showToast('ok', 'Transaction Updated', 'Saved changes for ' + nextMerchant + '.', { duration: 3600 });
+              showToast('ok', 'Transaction Updated', 'Saved changes for ' + nextMerchantTrim + '.', { duration: 3600 });
               if (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.notifyEvent) {
-                window.FINORA_COMPANION_CTRL.notifyEvent(document.getElementById('eValFlag').value === 'DUPLICATE_CANDIDATE' ? 'duplicate_detected' : 'txn_saved');
+                window.FINORA_COMPANION_CTRL.notifyEvent(nextFlagVal === 'DUPLICATE_CANDIDATE' ? 'duplicate_detected' : 'txn_saved');
               }
               refreshBootstrapFromAction(res);
               closeSheet();
@@ -16683,17 +16687,17 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             document.getElementById('editErr').textContent = err.message || 'Server error.';
           })
           .PFIS_MOBILE_UPDATE_TXN({
-            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: !(saveRule && nextMerchant.trim()), transactionId: txnId,
+            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: !(saveRule && nextMerchantTrim), transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason,
             updates: {
-              txnType: nextType, category: nextCat, merchantCleaned: nextMerchant,
-              accountCode: document.getElementById('eAccount').value || undefined,
+              txnType: nextType, category: nextCat, merchant: nextMerchantTrim,
+              accountCode: document.getElementById('eAccount').value,
               budgetMonth: document.getElementById('eBudgetMonth').value,
               incomeMonth: document.getElementById('eIncomeMonth').value,
-              validationFlag: document.getElementById('eValFlag').value,
-              reviewStatus: document.getElementById('eValFlag').value === 'VALID' ? 'Approved' : 'Pending',
-              needsReview: document.getElementById('eValFlag').value !== 'VALID',
-              reviewReason: document.getElementById('eValFlag').value === 'VALID' ? '' : undefined,
+              validationFlag: nextFlagVal,
+              reviewStatus: nextFlagVal === 'VALID' ? 'Approved' : 'Pending',
+              needsReview: nextFlagVal !== 'VALID',
+              reviewReason: nextFlagVal === 'VALID' ? '' : undefined,
               userNotes: document.getElementById('eNotes').value,
               isRecurring: nextRec, isInternalTransfer: nextIntTransfer
             }
@@ -16707,7 +16711,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         });
       }
 
-      document.getElementById('btnArchiveTxn').addEventListener('click', ev => {
+      const archTxnBtn = document.getElementById('btnArchiveTxn');
+      if (archTxnBtn) archTxnBtn.addEventListener('click', ev => {
         ev.preventDefault();
         const reason = document.getElementById('eReason').value.trim();
         const errEl = document.getElementById('editErr');

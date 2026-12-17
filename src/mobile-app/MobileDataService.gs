@@ -1122,7 +1122,7 @@ function PFIS_MOBILE_CREATE_TXN(request) {
       batchId: batchId,
       messageHash: srcId,
       canonicalKey: txnId,
-      merchantCleaned: validated.merchant,
+      merchantCleaned: pfisNormalizeMerchant(validated.merchant) || validated.merchant,
       isInvestment: validated.txnType === 'investment',
       isCardPayment: validated.txnType === 'card_payment',
       flowDirection: signedAmt >= 0 ? 'INFLOW' : 'OUTFLOW',
@@ -1331,6 +1331,21 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         newVal = upF;
         reviewTouched = true;
         isDifferent = oldVal.toUpperCase() !== String(newVal);
+      } else if (spec.key === 'merchantCleaned') {
+        newVal = String(newVal || '').trim();
+        const normalizedClean = pfisNormalizeMerchant(newVal) || newVal;
+        isDifferent = oldVal !== normalizedClean;
+        if (updates.merchant === undefined && newVal) {
+          const cMerchCol = findCol_(idx, ['merchant'], 5, colCount);
+          if (cMerchCol !== -1) {
+            const oldMerch = formatRawCellForAudit_(row[cMerchCol]);
+            if (oldMerch !== newVal) {
+              setRowCell(cMerchCol, newVal);
+              changedFields.push({ field: 'merchant', oldValue: oldMerch, newValue: newVal });
+            }
+          }
+        }
+        newVal = normalizedClean;
       } else {
         newVal = String(newVal || '').trim();
         isDifferent = oldVal !== newVal;
@@ -1340,22 +1355,31 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         setRowCell(col, newVal);
         changedFields.push({ field: spec.key, oldValue: oldVal, newValue: String(newVal) });
         if (spec.key === 'merchant' && updates.merchantCleaned === undefined) {
-          syncMerchantCleanedInRow_(row, idx, colCount, setRowCell, newVal);
+          const cCleanCol = findCol_(idx, ['merchant cleaned'], 34, colCount);
+          const oldClean = cCleanCol !== -1 ? formatRawCellForAudit_(row[cCleanCol]) : '';
+          const nextClean = syncMerchantCleanedInRow_(row, idx, colCount, setRowCell, newVal);
+          if (nextClean && oldClean !== nextClean) {
+            changedFields.push({ field: 'merchantCleaned', oldValue: oldClean, newValue: nextClean });
+          }
         }
 
         if (spec.isType) {
           applyTypeFlagsToRowArray_(row, idx, newVal, colCount, setRowCell, changedFields, updates.isInternalTransfer !== undefined);
-        } else if (spec.isAccount && newVal && configData && configData.accountResolution) {
-          const match = configData.accountResolution.find(a =>
-            String(a.account || '').trim().toLowerCase() === newVal.toLowerCase()
-          );
-          if (match) {
-            const cBank = findCol_(idx, ['bank'], 3, colCount);
-            const cAccType = findCol_(idx, ['account type'], 4, colCount);
-            const cCardName = findCol_(idx, ['card name', 'card'], 11, colCount);
-            if (cBank !== -1 && match.bank) setRowCell(cBank, match.bank);
-            if (cAccType !== -1 && match.accountType) setRowCell(cAccType, match.accountType);
-            if (cCardName !== -1) setRowCell(cCardName, match.cardName || '');
+        } else if (spec.isAccount) {
+          const cBank = findCol_(idx, ['bank'], 3, colCount);
+          const cAccType = findCol_(idx, ['account type'], 4, colCount);
+          const cCardName = findCol_(idx, ['card name', 'card'], 11, colCount);
+          if (!newVal) {
+            if (cCardName !== -1 && formatRawCellForAudit_(row[cCardName])) setRowCell(cCardName, '');
+          } else if (configData && configData.accountResolution) {
+            const match = configData.accountResolution.find(a =>
+              String(a.account || '').trim().toLowerCase() === newVal.toLowerCase()
+            );
+            if (match) {
+              if (cBank !== -1 && match.bank) setRowCell(cBank, match.bank);
+              if (cAccType !== -1 && match.accountType) setRowCell(cAccType, match.accountType);
+              if (cCardName !== -1) setRowCell(cCardName, match.cardName || '');
+            }
           }
         }
       }
@@ -1391,7 +1415,6 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         const cRevBy = findCol_(idx, ['reviewed by'], 21, colCount);
         const cRevAt = findCol_(idx, ['reviewed at'], 22, colCount);
         const cRevReason = findCol_(idx, ['review reason'], 20, colCount);
-        const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
         if (cRevBy !== -1) setRowCell(cRevBy, syncedTriplet.needsReview ? '' : actor);
         if (cRevAt !== -1) setRowCell(cRevAt, syncedTriplet.needsReview ? '' : nowIso);
         if (syncedTriplet.reviewStatus === 'Approved' && updates.reviewReason === undefined && cRevReason !== -1) {
@@ -1401,11 +1424,12 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
             changedFields.push({ field: 'reviewReason', oldValue: oldReason, newValue: '' });
           }
         }
-        if (cAudit !== -1) {
-          const prevAudit = String(row[cAudit] || '').trim();
-          const entry = nowIso + ' | Updated ' + changedFields.map(f => f.field).join(', ') + ' by ' + actor + ' (' + reason + ')';
-          setRowCell(cAudit, prevAudit ? (prevAudit + '\n' + entry) : entry);
-        }
+      }
+      const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
+      if (cAudit !== -1) {
+        const prevAudit = String(row[cAudit] || '').trim();
+        const entry = nowIso + ' | Updated ' + changedFields.map(f => f.field).join(', ') + ' by ' + actor + ' (' + reason + ')';
+        setRowCell(cAudit, prevAudit ? (prevAudit + '\n' + entry) : entry);
       }
 
       writeChangedTxnCells_(sheet,rowNum,values[targetRowIdx],row,modifiedCols,cId);
@@ -1521,6 +1545,10 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
     const row = values[targetRowIdx].slice();
     const rowNum = targetRowIdx + 1;
     const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
+    const oldFlag = cFlag !== -1 ? String(row[cFlag] || '').trim().toUpperCase() : '';
+    if (oldStatus.toUpperCase().startsWith('REJECTED') || oldFlag === 'REJECTED' || oldFlag === 'DUPLICATE_REJECTED') {
+      return buildResponse_(false, 409, null, reqId, warnings, 'Transaction is already archived/rejected.');
+    }
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     const modifiedCols = {};
@@ -1629,6 +1657,7 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     const cRevBy = findCol_(idx, ['reviewed by'], 21, colCount);
     const cRevAt = findCol_(idx, ['reviewed at'], 22, colCount);
     const cUpdated = findCol_(idx, ['last updated at'], 28, colCount);
+    const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
 
     let targetRowIdx = -1;
     for (let r = 1; r < values.length; r++) {
@@ -1660,6 +1689,10 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     setRestoreCell(cRevBy, actor);
     setRestoreCell(cRevAt, nowIso);
     setRestoreCell(cUpdated, nowIso);
+    if (cAudit !== -1) {
+      const nextAudit = (row[cAudit] ? String(row[cAudit]) + '\n' : '') + nowIso + ' | RESTORED (' + reason + ')';
+      setRestoreCell(cAudit, nextAudit);
+    }
     writeChangedTxnCells_(sheet,rowNum,values[targetRowIdx],row,modifiedCols,cId);
 
     cleanupRejectedArchiveRow_(ss, txnId, warnings);
@@ -6179,7 +6212,11 @@ function readTransactions_(ss, warnings, strictEvidence) {
 
     const rawMerch = String(cMerch !== -1 ? row[cMerch] : '').trim();
     const cleanMerch = String(cMerchClean !== -1 ? row[cMerchClean] : '').trim();
-    const merchantDisplay = (cleanMerch && cleanMerch.toLowerCase() !== 'unspecified') ? cleanMerch : (rawMerch || 'Unknown Merchant');
+    const sameNormMerch = Boolean(rawMerch && cleanMerch && pfisNormalizeMerchant(cleanMerch) === pfisNormalizeMerchant(rawMerch));
+    const preferRawCased = sameNormMerch && cleanMerch === cleanMerch.toLowerCase() && /[A-Za-z]/.test(rawMerch);
+    const merchantDisplay = preferRawCased
+      ? rawMerch
+      : ((cleanMerch && cleanMerch.toLowerCase() !== 'unspecified') ? cleanMerch : (rawMerch || 'Unknown Merchant'));
 
     const category = String(cCat !== -1 ? row[cCat] : '').trim() || 'Uncategorized';
     const reviewStatus = String(cRev !== -1 ? row[cRev] : '').trim();

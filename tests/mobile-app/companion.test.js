@@ -2446,6 +2446,7 @@ function testReviewStateSyncAndQueueSelfHeal() {
     getMaxRows: () => 500,
     getMaxColumns: () => rows[0].length,
     insertRowsAfter: () => {},
+    deleteRow: rowNum => { rows.splice(rowNum - 1, 1); },
     getDataRange: () => ({ getValues: () => rows, getFormulas: () => rows.map(r => r.map(() => '')) }),
     getRange: (r, c, nr = 1, nc = 1) => ({
       getValues: () => rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc)),
@@ -2545,6 +2546,57 @@ function testReviewStateSyncAndQueueSelfHeal() {
   assert.strictEqual(srcRows[2][15], 'TXN-Q1', 'Source Log Linked Txn ID relinked to surviving Canonical Txn ID');
   assert.strictEqual(srcRows[2][8], 'RECONCILED', 'Distinct channel source relinked to RECONCILED');
   assert.strictEqual(sheets['Rejected & Archive Log']._rows.length, 2, 'Archived row copied to Rejected & Archive Log');
+
+  // 5. Updating merchantCleaned or merchant via PFIS_MOBILE_UPDATE_TXN keeps Col F, Col AI, Audit Trail, and readTransactions_ display in sync
+  const updCleanOnly = sandbox.PFIS_MOBILE_UPDATE_TXN({
+    sessionTicket: 't-sync',
+    requestId: 'req-upd-clean-1',
+    transactionId: 'TXN-Q1',
+    reason: 'Medplus medicines',
+    receiptOnly: true,
+    updates: { merchantCleaned: 'Medplus', accountCode: '' }
+  });
+  assert.strictEqual(updCleanOnly.success, true);
+  assert.strictEqual(txRows[1][5], 'Medplus', 'Updating merchantCleaned must also sync Col F Merchant for Sheet/Query views');
+  assert.strictEqual(txRows[1][34], 'medplus', 'Col AI Merchant Cleaned normalized');
+  assert.ok(String(txRows[1][38]).includes('Updated'), 'Audit Trail appended on edit');
+
+  const parsedBack = sandbox.readTransactions_(
+    { getSheetByName: n => sheets[n] || null },
+    [],
+    false
+  );
+  const q1Parsed = parsedBack.find(x => x.transactionId === 'TXN-Q1');
+  assert.strictEqual(q1Parsed.merchantDisplay, 'Medplus', 'UI display preserves proper case Medplus when Col AI is lowercase medplus');
+
+  // Archive + duplicate archive guard + restore with Audit Trail
+  const archRes = sandbox.PFIS_MOBILE_ARCHIVE_TXN({
+    sessionTicket: 't-sync',
+    requestId: 'req-arch-sync-1',
+    transactionId: 'TXN-Q1',
+    reason: 'Test archive'
+  });
+  assert.strictEqual(archRes.success, true);
+  const archAgain = sandbox.PFIS_MOBILE_ARCHIVE_TXN({
+    sessionTicket: 't-sync',
+    requestId: 'req-arch-sync-2',
+    transactionId: 'TXN-Q1',
+    reason: 'Duplicate archive click'
+  });
+  assert.strictEqual(archAgain.success, false);
+  assert.strictEqual(archAgain.status, 409);
+
+  const restRes = sandbox.PFIS_MOBILE_RESTORE_TXN({
+    sessionTicket: 't-sync',
+    requestId: 'req-rest-sync-1',
+    transactionId: 'TXN-Q1',
+    reason: 'Restore test'
+  });
+  assert.strictEqual(restRes.success, true);
+  assert.strictEqual(txRows[1][14], false);
+  assert.strictEqual(txRows[1][19], 'Approved');
+  assert.strictEqual(txRows[1][26], 'VALID');
+  assert.ok(String(txRows[1][38]).includes('RESTORED'), 'Restore appends Audit Trail entry');
 
   console.log('[PASS] Review-state triplet sync, Merchant Cleaned sync, ENRICH_NOTE, Canonical relink & self-heal checks');
 }
