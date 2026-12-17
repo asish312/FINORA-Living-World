@@ -3974,13 +3974,66 @@
     .boot-val-bar {
       height: 18px;
       border-radius: 7px;
-      background: linear-gradient(90deg, rgba(120, 145, 255, 0.08) 25%, rgba(53, 214, 176, 0.18) 50%, rgba(120, 145, 255, 0.08) 75%);
+      background: linear-gradient(90deg, rgba(var(--boot-accent, 53, 214, 176), 0.10) 20%, rgba(var(--boot-accent, 53, 214, 176), 0.34) 50%, rgba(var(--boot-accent, 53, 214, 176), 0.10) 80%);
       background-size: 220% 100%;
-      animation: skelSweep 1.7s ease-in-out infinite;
+      animation: skelSweep 1.65s ease-in-out infinite;
     }
     .boot-val-bar.sm { height: 10px; border-radius: 5px; }
     .boot-val-bar.md { height: 13px; border-radius: 6px; }
     .boot-val-bar.lg { height: 22px; border-radius: 8px; }
+
+    @keyframes bootFlowPulse {
+      from { stroke-dashoffset: 178; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes bootRingOrbit {
+      to { transform: rotate(360deg); }
+    }
+    @keyframes bootBarWave {
+      0%, 100% { transform: scaleY(0.72); opacity: 0.55; }
+      50% { transform: scaleY(1); opacity: 0.92; }
+    }
+    #bfMfjSvg .boot-svg-pulse {
+      stroke-dasharray: 22 156;
+      stroke-linecap: round;
+      opacity: 0.88;
+      animation: bootFlowPulse 1.9s linear infinite;
+    }
+    #bfMfjSvg .boot-svg-pulse.d1 { animation-delay: -0.35s; }
+    #bfMfjSvg .boot-svg-pulse.d2 { animation-delay: -0.75s; }
+    #bfMfjSvg .boot-svg-pulse.d3 { animation-delay: -1.15s; }
+    #bfMfjSvg .boot-svg-pulse.d4 { animation-delay: -1.55s; }
+    #finoraLoaderStage .kpi-spark-card.boot-field,
+    #finoraLoaderStage .story-chapter-card.boot-field {
+      border-top: 1px solid rgba(var(--boot-accent, 53, 214, 176), 0.34);
+      background-image: radial-gradient(56% 80% at 10% 14%, rgba(var(--boot-accent, 53, 214, 176), 0.13), transparent 68%);
+    }
+    #finoraLoaderStage .health-ring-orbit {
+      opacity: 0.94;
+      stroke-dasharray: 148 116;
+      stroke-dashoffset: 0;
+      transform-origin: 52px 52px;
+      animation: bootRingOrbit 3.6s linear infinite;
+    }
+    #finoraLoaderStage .mini-7d-bar.boot-wave {
+      transform-origin: bottom center;
+      animation: bootBarWave 1.8s ease-in-out infinite;
+      animation-delay: calc(var(--bar-i, 0) * 140ms);
+    }
+    [data-live-motion="false"] #bfMfjSvg .boot-svg-pulse,
+    [data-live-motion="false"] #finoraLoaderStage .health-ring-orbit,
+    [data-live-motion="false"] #finoraLoaderStage .mini-7d-bar.boot-wave,
+    [data-live-motion="false"] #finoraLoaderStage .boot-val-bar {
+      animation: none !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #bfMfjSvg .boot-svg-pulse,
+      #finoraLoaderStage .health-ring-orbit,
+      #finoraLoaderStage .mini-7d-bar.boot-wave,
+      #finoraLoaderStage .boot-val-bar {
+        animation: none !important;
+      }
+    }
 
     .boot-sync-pill {
       display: inline-flex;
@@ -3997,18 +4050,22 @@
       background: #FFFFFF;
     }
     .boot-progress-mini {
-      width: 84px;
-      height: 4px;
+      display: inline-block;
+      flex-shrink: 0;
+      vertical-align: middle;
+      width: 76px;
+      height: 5px;
       border-radius: 999px;
-      background: var(--surface-alt);
+      background: rgba(148, 163, 184, 0.20);
       overflow: hidden;
     }
     .boot-progress-mini-fill {
+      display: block;
       height: 100%;
-      width: 18%;
+      width: 14%;
       border-radius: 999px;
-      background: linear-gradient(90deg, var(--accent), var(--ai));
-      transition: width 480ms var(--ease-out);
+      background: linear-gradient(90deg, #35D6B0, #38BDF8, #A855F7);
+      transition: width 360ms var(--ease-out);
     }
 
     /* Static Calm Mode: zero staged hiding or delays */
@@ -4858,12 +4915,20 @@
 [data-finora-identity="compass"] #btnCopilot.presence-changed:not([data-orb-state="processing"]) .finora-compass-dock{animation:finoraCompassFocus .65s ease-out 1}
 @keyframes finoraCompassFocus{50%{transform:scale(1.10)}}
 .finora-compass-flight{position:fixed;pointer-events:none;z-index:120;transform-origin:center;color:var(--accent)}
-#finoraLoaderStage .boot-sync-pill,#finoraLoaderStage #loadStep1,#finoraLoaderStage #loadStep2,#finoraLoaderStage #loadStep3{display:none!important}
-#finoraLoaderStage .workspace-assembly{padding:9px 14px;gap:12px}
-#finoraLoaderStage .workspace-assembly svg{width:66px;height:66px;flex:0 0 66px}
+#finoraLoaderStage #loadStep1,#finoraLoaderStage #loadStep2,#finoraLoaderStage #loadStep3{display:none!important}
+#finoraLoaderStage .boot-sync-pill{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:999px;background:rgba(12,20,38,.72);border:1px solid rgba(53,214,176,.26);font-size:11px;font-weight:500}
+[data-theme="light"] #finoraLoaderStage .boot-sync-pill{background:rgba(255,255,255,.92);border-color:rgba(13,148,136,.28)}
+#finoraLoaderStage .workspace-assembly{position:relative;overflow:hidden;padding:10px 15px;gap:14px;background:radial-gradient(48% 120% at 6% 50%,rgba(53,214,176,.14),transparent 65%),radial-gradient(42% 110% at 92% 20%,rgba(168,85,247,.11),transparent 70%),var(--surface-solid)}
+[data-theme="light"] #finoraLoaderStage .workspace-assembly{background:radial-gradient(48% 120% at 6% 50%,rgba(13,148,136,.08),transparent 65%),var(--surface-solid)}
+#finoraLoaderStage .workspace-assembly svg{width:64px;height:64px;flex:0 0 64px;filter:drop-shadow(0 0 12px rgba(53,214,176,.24))}
+#finoraLoaderStage .workspace-assembly-copy{flex:1;min-width:0}
 #finoraLoaderStage .workspace-assembly-copy strong{font-size:14px}
 #finoraLoaderStage .workspace-assembly-copy p{margin:2px 0}
-#finoraLoaderStage .workspace-assembly-petal{opacity:.72}
+#finoraLoaderStage .workspace-assembly-petal{opacity:.84}
+#finoraLoaderStage .finora-boot-rail{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(148,163,184,.14);overflow:hidden}
+#finoraLoaderStage .finora-boot-rail-fill{height:100%;width:var(--boot-pct,14%);background:linear-gradient(90deg,#35D6B0,#38BDF8,#A855F7,#F5B544);transition:width 360ms var(--ease-out)}
+[data-live-motion="false"] #finoraLoaderStage .finora-boot-rail-fill{transition:none}
+@media(prefers-reduced-motion:reduce){#finoraLoaderStage .finora-boot-rail-fill{transition:none}}
 .cmd-backdrop{padding:clamp(12px,9vh,88px) 16px 16px}
 .cmd-dialog{max-width:720px;max-height:82vh;max-height:min(82dvh,780px)}
 .cmd-input-row{flex-shrink:0;gap:10px}
@@ -6964,7 +7029,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       dock.querySelectorAll('[data-dimension]').forEach(p=>p.setAttribute('fill-opacity',String(values[p.getAttribute('data-dimension')]??.18)));
     }
     function workspaceAssemblyHtml() {
-      return '<div class="workspace-assembly" id="workspaceAssembly" data-ready="false" role="status">'+finoraCompassSvg(true)+'<div class="workspace-assembly-copy"><strong>Bringing your financial world into focus</strong><p>Security · Growth · Living · Giving</p><p id="finoraAssemblyStatus">Connecting to your ledger. Financial values appear after the data response.</p></div></div>';
+      return '<div class="workspace-assembly" id="workspaceAssembly" data-ready="false" role="status">'+finoraCompassSvg(true)+'<div class="workspace-assembly-copy"><strong>Bringing your financial world into focus</strong><p>Security · Growth · Living · Giving</p><p id="finoraAssemblyStatus">Connecting to your ledger. Financial values appear after the data response.</p></div><div class="finora-boot-rail" aria-hidden="true"><div class="finora-boot-rail-fill" id="finoraBootRailFill" style="width:14%;"></div></div></div>';
     }
     function captureFinoraCompassFlight(){
       const el=document.querySelector('#workspaceAssembly svg');
@@ -7011,9 +7076,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                   <span>Your Financial Story</span>
                   <span class="boot-sync-pill">
                     <span class="live-pulse-dot"></span>
-                    <span id="loaderStatusMsg">Connecting to ledger…</span>
-                    <span class="badge teal num" id="loaderPctBadge" style="font-size:10px;padding:1px 6px;">Loading</span>
-                    <span class="boot-progress-mini"><span class="boot-progress-mini-fill" id="loaderBarFill" style="width:0%;"></span></span>
+                    <span id="loaderStatusMsg">Connecting ledger</span>
+                    <span class="badge teal num" id="loaderPctBadge" style="font-size:10px;padding:1px 7px;">14%</span>
+                    <span class="boot-progress-mini"><span class="boot-progress-mini-fill" id="loaderBarFill" style="width:14%;"></span></span>
                   </span>
                 </div>
               </div>
@@ -7026,7 +7091,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 <div class="hdr-stat-chip" style="cursor:default;">
                   <span class="dot" style="background:var(--ai);"></span>
                   <span>Safe Daily</span>
-                  <span class="boot-val-bar sm" style="width:52px;display:inline-block;"></span>
+                  <span class="boot-val-bar sm" style="width:52px;display:inline-block;--boot-accent:168,85,247;"></span>
                 </div>
                 <span id="loaderSlowRetry" style="display:none;">
                   <button type="button" class="pill active" onclick="loadBootstrap()">Retry Sync</button>
@@ -7039,15 +7104,12 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 <span class="badge teal" id="loadStep2">○ Active Month</span>
                 <span class="badge" id="loadStep3" style="opacity:0.65;">○ Full History (Async)</span>
               </div>
-              <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:10px;color:var(--muted);">
-                <span>Security</span><span>·</span><span>Growth</span><span>·</span><span>Living</span><span>·</span><span>Giving</span>
-              </div>
+              <div class="c-muted" style="font-size:11px;">✦ ${esc(principle)}</div>
             </div>
-            <div class="c-muted" style="font-size:11px;">✦ ${esc(principle)}</div>
           </div>
 
           <div class="kpi-spark-grid">
-            <div class="kpi-spark-card c-mint boot-field" id="bfKpi1" style="cursor:default;">
+            <div class="kpi-spark-card c-mint boot-field" id="bfKpi1" style="cursor:default;--boot-accent:53,214,176;">
               <div class="kpi-spark-left">
                 <span class="kpi-icon-orb mint"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></span>
                 <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:5px;">
@@ -7059,7 +7121,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <span class="boot-val-bar sm" aria-hidden="true" style="width:35px;"></span>
             </div>
 
-            <div class="kpi-spark-card c-violet boot-field" id="bfKpi2" style="cursor:default;">
+            <div class="kpi-spark-card c-violet boot-field" id="bfKpi2" style="cursor:default;--boot-accent:251,113,133;">
               <div class="kpi-spark-left">
                 <span class="kpi-icon-orb violet"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
                 <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:5px;">
@@ -7071,7 +7133,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <span class="boot-val-bar sm" aria-hidden="true" style="width:35px;"></span>
             </div>
 
-            <div class="kpi-spark-card c-green boot-field" id="bfKpi3" style="cursor:default;">
+            <div class="kpi-spark-card c-green boot-field" id="bfKpi3" style="cursor:default;--boot-accent:74,222,128;">
               <div class="kpi-spark-left">
                 <span class="kpi-icon-orb green"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg></span>
                 <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:5px;">
@@ -7083,7 +7145,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <span class="boot-val-bar sm" aria-hidden="true" style="width:35px;"></span>
             </div>
 
-            <div class="kpi-spark-card c-gold boot-field" id="bfKpi4" style="cursor:default;">
+            <div class="kpi-spark-card c-gold boot-field" id="bfKpi4" style="cursor:default;--boot-accent:245,181,68;">
               <div class="kpi-spark-left">
                 <span class="kpi-icon-orb gold"><svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>
                 <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:5px;">
@@ -7113,19 +7175,28 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
               <div class="mfj-stage" style="min-height:316px;">
                 <svg class="mfj-svg-layer" id="bfMfjSvg" viewBox="0 0 600 300" preserveAspectRatio="none" aria-hidden="true">
-                  <path class="boot-svg-draw" d="M 135,150 C 185,150 185,48 235,48" fill="none" stroke="#35D6B0" stroke-width="2.2" stroke-opacity="0.55"/>
-                  <path class="boot-svg-draw" d="M 135,150 C 185,150 185,116 235,116" fill="none" stroke="#FB7185" stroke-width="2.2" stroke-opacity="0.55"/>
-                  <path class="boot-svg-draw" d="M 135,150 C 185,150 185,184 235,184" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-opacity="0.55"/>
-                  <path class="boot-svg-draw" d="M 135,150 C 185,150 185,252 235,252" fill="none" stroke="#F5B544" stroke-width="2.2" stroke-opacity="0.55"/>
-                  <path class="boot-svg-draw" d="M 380,48 C 425,48 425,212 468,212" fill="none" stroke="#35D6B0" stroke-width="1.8" stroke-opacity="0.45"/>
-                  <path class="boot-svg-draw" d="M 380,116 C 425,116 425,212 468,212" fill="none" stroke="#FB7185" stroke-width="1.8" stroke-opacity="0.45"/>
-                  <path class="boot-svg-draw" d="M 380,184 C 425,184 425,212 468,212" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-opacity="0.45"/>
-                  <path class="boot-svg-draw" d="M 380,252 C 425,252 425,212 468,212" fill="none" stroke="#F5B544" stroke-width="1.8" stroke-opacity="0.45"/>
-                  <path class="boot-svg-draw" d="M 135,134 C 280,82 360,88 468,94" fill="none" stroke="#4ADE80" stroke-width="2.2" stroke-opacity="0.55"/>
+                  <path class="boot-svg-draw" d="M 135,150 C 185,150 185,48 235,48" fill="none" stroke="#35D6B0" stroke-width="2.2" stroke-opacity="0.38"/>
+                  <path class="boot-svg-draw" d="M 135,150 C 185,150 185,116 235,116" fill="none" stroke="#FB7185" stroke-width="2.2" stroke-opacity="0.38"/>
+                  <path class="boot-svg-draw" d="M 135,150 C 185,150 185,184 235,184" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-opacity="0.38"/>
+                  <path class="boot-svg-draw" d="M 135,150 C 185,150 185,252 235,252" fill="none" stroke="#F5B544" stroke-width="2.2" stroke-opacity="0.38"/>
+                  <path class="boot-svg-draw" d="M 380,48 C 425,48 425,212 468,212" fill="none" stroke="#35D6B0" stroke-width="1.8" stroke-opacity="0.34"/>
+                  <path class="boot-svg-draw" d="M 380,116 C 425,116 425,212 468,212" fill="none" stroke="#FB7185" stroke-width="1.8" stroke-opacity="0.34"/>
+                  <path class="boot-svg-draw" d="M 380,184 C 425,184 425,212 468,212" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-opacity="0.34"/>
+                  <path class="boot-svg-draw" d="M 380,252 C 425,252 425,212 468,212" fill="none" stroke="#F5B544" stroke-width="1.8" stroke-opacity="0.34"/>
+                  <path class="boot-svg-draw" d="M 135,134 C 280,82 360,88 468,94" fill="none" stroke="#4ADE80" stroke-width="2.2" stroke-opacity="0.42"/>
+                  <path class="boot-svg-pulse d1" d="M 135,150 C 185,150 185,48 235,48" fill="none" stroke="#35D6B0" stroke-width="2.8"/>
+                  <path class="boot-svg-pulse d2" d="M 135,150 C 185,150 185,116 235,116" fill="none" stroke="#FB7185" stroke-width="2.8"/>
+                  <path class="boot-svg-pulse d3" d="M 135,150 C 185,150 185,184 235,184" fill="none" stroke="#38BDF8" stroke-width="2.8"/>
+                  <path class="boot-svg-pulse d4" d="M 135,150 C 185,150 185,252 235,252" fill="none" stroke="#F5B544" stroke-width="2.8"/>
+                  <path class="boot-svg-pulse d2" d="M 380,48 C 425,48 425,212 468,212" fill="none" stroke="#35D6B0" stroke-width="2.4"/>
+                  <path class="boot-svg-pulse d3" d="M 380,116 C 425,116 425,212 468,212" fill="none" stroke="#FB7185" stroke-width="2.4"/>
+                  <path class="boot-svg-pulse d1" d="M 380,184 C 425,184 425,212 468,212" fill="none" stroke="#38BDF8" stroke-width="2.4"/>
+                  <path class="boot-svg-pulse d4" d="M 380,252 C 425,252 425,212 468,212" fill="none" stroke="#F5B544" stroke-width="2.4"/>
+                  <path class="boot-svg-pulse d1" d="M 135,134 C 280,82 360,88 468,94" fill="none" stroke="#4ADE80" stroke-width="2.8"/>
                 </svg>
 
                 <div class="mfj-col left">
-                  <div class="mfj-node tall boot-field" id="bfMfjIncome" style="--node-color:#38BDF8;cursor:default;">
+                  <div class="mfj-node tall boot-field" id="bfMfjIncome" style="--node-color:#38BDF8;cursor:default;--boot-accent:56,189,248;">
                     <span class="mfj-node-ico" style="--node-color:#38BDF8;"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></span>
                     <div style="width:100%;display:flex;flex-direction:column;gap:5px;">
                       <div class="mfj-node-title">Total Income</div>
@@ -7136,28 +7207,28 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 </div>
 
                 <div class="mfj-col mid">
-                  <div class="mfj-node boot-field" id="bfMfjCat1" style="--node-color:#35D6B0;cursor:default;">
+                  <div class="mfj-node boot-field" id="bfMfjCat1" style="--node-color:#35D6B0;cursor:default;--boot-accent:53,214,176;">
                     <span class="mfj-node-ico" style="--node-color:#35D6B0;"><svg viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg></span>
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
                       <div class="mfj-node-title">Top Category 1</div>
                       <div class="boot-val-bar sm" style="width:66%;"></div>
                     </div>
                   </div>
-                  <div class="mfj-node boot-field" id="bfMfjCat2" style="--node-color:#FB7185;cursor:default;">
+                  <div class="mfj-node boot-field" id="bfMfjCat2" style="--node-color:#FB7185;cursor:default;--boot-accent:251,113,133;">
                     <span class="mfj-node-ico" style="--node-color:#FB7185;"><svg viewBox="0 0 24 24"><path d="M7 3v18"/><path d="M4 3v6a3 3 0 0 0 6 0V3"/><path d="M17 3v18"/></svg></span>
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
                       <div class="mfj-node-title">Top Category 2</div>
                       <div class="boot-val-bar sm" style="width:62%;"></div>
                     </div>
                   </div>
-                  <div class="mfj-node boot-field" id="bfMfjCat3" style="--node-color:#38BDF8;cursor:default;">
+                  <div class="mfj-node boot-field" id="bfMfjCat3" style="--node-color:#38BDF8;cursor:default;--boot-accent:56,189,248;">
                     <span class="mfj-node-ico" style="--node-color:#38BDF8;"><svg viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="17" cy="20" r="1.5"/><path d="M3 4h2l2.4 11.2h10.8L21 8H6"/></svg></span>
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
                       <div class="mfj-node-title">Top Category 3</div>
                       <div class="boot-val-bar sm" style="width:58%;"></div>
                     </div>
                   </div>
-                  <div class="mfj-node boot-field" id="bfMfjCat4" style="--node-color:#F5B544;cursor:default;">
+                  <div class="mfj-node boot-field" id="bfMfjCat4" style="--node-color:#F5B544;cursor:default;--boot-accent:245,181,68;">
                     <span class="mfj-node-ico" style="--node-color:#F5B544;"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="9" y1="7" x2="15" y2="7"/></svg></span>
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
                       <div class="mfj-node-title">Bills &amp; Others</div>
@@ -7167,14 +7238,14 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 </div>
 
                 <div class="mfj-col right">
-                  <div class="mfj-node dest boot-field" id="bfMfjDest1" style="--node-color:#4ADE80;cursor:default;">
+                  <div class="mfj-node dest boot-field" id="bfMfjDest1" style="--node-color:#4ADE80;cursor:default;--boot-accent:74,222,128;">
                     <span class="mfj-node-ico" style="--node-color:#4ADE80;"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
                       <div class="mfj-node-title">Savings &amp; SIPs</div>
                       <div class="boot-val-bar md" style="width:74%;"></div>
                     </div>
                   </div>
-                  <div class="mfj-node dest boot-field" id="bfMfjDest2" style="--node-color:#A855F7;cursor:default;">
+                  <div class="mfj-node dest boot-field" id="bfMfjDest2" style="--node-color:#A855F7;cursor:default;--boot-accent:168,85,247;">
                     <span class="mfj-node-ico" style="--node-color:#A855F7;"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
                     <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;">
                       <div class="mfj-node-title">Expenses</div>
@@ -7194,17 +7265,24 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 <div class="health-gauge-body" style="cursor:default;">
                   <div class="health-ring-box">
                     <svg viewBox="0 0 104 104" aria-hidden="true">
+                      <defs>
+                        <linearGradient id="bootHealthGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stop-color="#22D3EE"/>
+                          <stop offset="52%" stop-color="#35D6B0"/>
+                          <stop offset="100%" stop-color="#A855F7"/>
+                        </linearGradient>
+                      </defs>
                       <circle cx="52" cy="52" r="42" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="8"/>
-                      <circle class="boot-svg-draw" cx="52" cy="52" r="42" fill="none" stroke="#35D6B0" stroke-width="8" stroke-linecap="round"/>
+                      <circle class="health-ring-orbit" cx="52" cy="52" r="42" fill="none" stroke="url(#bootHealthGrad)" stroke-width="8" stroke-linecap="round"/>
                     </svg>
                     <div class="health-ring-center">
-                      <div class="boot-val-bar md" style="width:36px;"></div>
+                      <div class="boot-val-bar md" style="width:36px;--boot-accent:53,214,176;"></div>
                     </div>
                   </div>
                   <div class="health-checks-list">
-                    <div class="health-check-row boot-field" id="bfHealthChk1"><span class="health-chk-dot">·</span><span>Emergency Buffer</span></div>
-                    <div class="health-check-row boot-field" id="bfHealthChk2"><span class="health-chk-dot">·</span><span>Savings &amp; SIP Pace</span></div>
-                    <div class="health-check-row boot-field" id="bfHealthChk3"><span class="health-chk-dot">·</span><span>Ledger Reconciliation</span></div>
+                    <div class="health-check-row boot-field" id="bfHealthChk1"><span class="health-chk-dot" style="background:rgba(53,214,176,0.16);color:#35D6B0;border-color:rgba(53,214,176,0.42);">•</span><span>Emergency Buffer</span></div>
+                    <div class="health-check-row boot-field" id="bfHealthChk2"><span class="health-chk-dot" style="background:rgba(74,222,128,0.16);color:#4ADE80;border-color:rgba(74,222,128,0.42);">•</span><span>Savings &amp; SIP Pace</span></div>
+                    <div class="health-check-row boot-field" id="bfHealthChk3"><span class="health-chk-dot" style="background:rgba(56,189,248,0.16);color:#38BDF8;border-color:rgba(56,189,248,0.42);">•</span><span>Ledger Reconciliation</span></div>
                   </div>
                 </div>
               </div>
@@ -7214,15 +7292,15 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                   <strong style="font-family:var(--font-display);font-size:13.5px;">Key Insights</strong>
                   <span class="badge inv">Syncing</span>
                 </div>
-                <div class="ki-row boot-field" id="bfInsight1" style="cursor:default;">
+                <div class="ki-row boot-field" id="bfInsight1" style="cursor:default;--boot-accent:53,214,176;">
                   <span class="ki-ico mint"><svg viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/></svg></span>
                   <div style="flex:1;display:flex;flex-direction:column;gap:4px;"><div class="boot-val-bar md" style="width:82%;"></div><div class="boot-val-bar sm" style="width:54%;"></div></div>
                 </div>
-                <div class="ki-row boot-field" id="bfInsight2" style="cursor:default;">
+                <div class="ki-row boot-field" id="bfInsight2" style="cursor:default;--boot-accent:168,85,247;">
                   <span class="ki-ico violet"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/></svg></span>
                   <div style="flex:1;display:flex;flex-direction:column;gap:4px;"><div class="boot-val-bar md" style="width:76%;"></div><div class="boot-val-bar sm" style="width:48%;"></div></div>
                 </div>
-                <div class="ki-row boot-field" id="bfInsight3" style="cursor:default;">
+                <div class="ki-row boot-field" id="bfInsight3" style="cursor:default;--boot-accent:56,189,248;">
                   <span class="ki-ico sky"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
                   <div style="flex:1;display:flex;flex-direction:column;gap:4px;"><div class="boot-val-bar md" style="width:72%;"></div><div class="boot-val-bar sm" style="width:52%;"></div></div>
                 </div>
@@ -7237,14 +7315,14 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             </div>
             <div class="daily-preview-body">
               <div class="daily-preview-metrics">
-                <div style="display:flex;flex-direction:column;gap:4px;"><span class="c-muted" style="font-size:10px;">Monthly Spend</span><div class="boot-val-bar md" style="width:72%;"></div></div>
-                <div style="display:flex;flex-direction:column;gap:4px;"><span class="c-muted" style="font-size:10px;">Daily Average</span><div class="boot-val-bar md" style="width:66%;"></div></div>
-                <div style="display:flex;flex-direction:column;gap:4px;"><span class="c-muted" style="font-size:10px;">Highest Day</span><div class="boot-val-bar md" style="width:68%;"></div></div>
+                <div style="display:flex;flex-direction:column;gap:4px;"><span class="c-muted" style="font-size:10px;">Monthly Spend</span><div class="boot-val-bar md" style="width:72%;--boot-accent:251,113,133;"></div></div>
+                <div style="display:flex;flex-direction:column;gap:4px;"><span class="c-muted" style="font-size:10px;">Daily Average</span><div class="boot-val-bar md" style="width:66%;--boot-accent:56,189,248;"></div></div>
+                <div style="display:flex;flex-direction:column;gap:4px;"><span class="c-muted" style="font-size:10px;">Highest Day</span><div class="boot-val-bar md" style="width:68%;--boot-accent:245,181,68;"></div></div>
               </div>
               <div class="mini-7d-bars" aria-hidden="true">
-                ${[28, 28, 28, 28, 28, 28, 28].map((h, i) => `
+                ${[42, 64, 52, 78, 58, 86, 48].map((h, i) => `
                   <div class="mini-7d-col">
-                    <div class="mini-7d-bar boot-mini-bar" style="--bar-i:${i};height:${h}%;background:var(--muted);opacity:0.25;"></div>
+                    <div class="mini-7d-bar boot-mini-bar boot-wave" style="--bar-i:${i};height:${h}%;background:${i >= 5 ? 'linear-gradient(180deg, rgba(245,181,68,0.85), rgba(251,113,133,0.45))' : 'linear-gradient(180deg, rgba(53,214,176,0.85), rgba(56,189,248,0.45))'};"></div>
                     <span class="mini-7d-lbl">D${i + 1}</span>
                   </div>
                 `).join('')}
@@ -7253,7 +7331,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           </div>
 
           <div class="story-layout">
-            <div class="story-chapter-card boot-field" id="bfCh2">
+            <div class="story-chapter-card boot-field" id="bfCh2" style="--boot-accent:168,85,247;">
               <div class="story-chapter-head">
                 <span class="chapter-num-pill v"><span class="num-tag">CH 2</span> WHY IT MOVED</span>
                 <span class="prov-badge calc">Analyzing Drivers</span>
@@ -7261,7 +7339,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <div class="boot-val-bar md" style="width:86%;"></div>
               <div class="boot-val-bar sm" style="width:62%;"></div>
             </div>
-            <div class="story-chapter-card boot-field" id="bfCh3">
+            <div class="story-chapter-card boot-field" id="bfCh3" style="--boot-accent:245,181,68;">
               <div class="story-chapter-head">
                 <span class="chapter-num-pill a"><span class="num-tag">CH 3</span> WHAT COMES NEXT</span>
                 <span class="prov-badge forecast">Projecting 30d Cash</span>
@@ -7276,6 +7354,34 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (window.FINORA_BOOT_CONSTRUCTOR) window.FINORA_BOOT_CONSTRUCTOR.start();
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.startLoadingSequence();
       startLiveStoryClock();
+
+      let bootPct = 14;
+      const bootStages = [
+        { min: 0, msg: 'Connecting ledger' },
+        { min: 34, msg: 'Reading active month' },
+        { min: 62, msg: 'Mapping cash flows' },
+        { min: 82, msg: 'Checking readiness' }
+      ];
+      state.loaderTimer = setInterval(() => {
+        if (!document.getElementById('finoraLoaderStage')) {
+          if (state.loaderTimer) { clearInterval(state.loaderTimer); state.loaderTimer = null; }
+          return;
+        }
+        const delta = bootPct < 52 ? 7 : (bootPct < 78 ? 4 : (bootPct < 92 ? 2 : 0));
+        bootPct = Math.min(93, bootPct + delta);
+        const pctEl = document.getElementById('loaderPctBadge');
+        const barEl = document.getElementById('loaderBarFill');
+        const railEl = document.getElementById('finoraBootRailFill');
+        const msgEl = document.getElementById('loaderStatusMsg');
+        if (pctEl) pctEl.textContent = bootPct + '%';
+        if (barEl) barEl.style.width = bootPct + '%';
+        if (railEl) railEl.style.width = bootPct + '%';
+        if (msgEl) {
+          for (let i = bootStages.length - 1; i >= 0; i--) {
+            if (bootPct >= bootStages[i].min) { msgEl.textContent = bootStages[i].msg; break; }
+          }
+        }
+      }, 360);
 
       state.loaderSlowTimer = setTimeout(() => {
         const sr = document.getElementById('loaderSlowRetry');
@@ -7444,8 +7550,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           const assemblyStatus=document.getElementById('finoraAssemblyStatus');if(assemblyStatus)assemblyStatus.textContent='Ledger received · calculating your overview';
           const bar = document.getElementById('loaderBarFill');
           if (bar) bar.style.width = '100%';
+          const railEl = document.getElementById('finoraBootRailFill');
+          if (railEl) railEl.style.width = '100%';
           const pctEl = document.getElementById('loaderPctBadge');
-          if (pctEl) pctEl.textContent = 'Received';
+          if (pctEl) pctEl.textContent = '100%';
           const finishBoot = () => {
             if (seq !== state.bootSeq) return;
             stopAnimatedLoader();

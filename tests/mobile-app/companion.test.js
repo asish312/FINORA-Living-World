@@ -2601,3 +2601,16 @@ function testReviewStateSyncAndQueueSelfHeal() {
   console.log('[PASS] Review-state triplet sync, Merchant Cleaned sync, ENRICH_NOTE, Canonical relink & self-heal checks');
 }
 testReviewStateSyncAndQueueSelfHeal();
+
+function testUpgradedLoadingScreenContract() {
+  const html = fs.readFileSync(path.join(ROOT, 'src/mobile-app/Index.html'), 'utf8');
+  assert.ok(html.includes('.boot-progress-mini-fill {\n      display: block;') || html.includes('.boot-progress-mini-fill {\r\n      display: block;'), 'mini boot bar fill renders as block inside span track');
+  assert.ok(html.includes('id="finoraBootRailFill"'), 'rainbow top-banner bottom boot rail present');
+  assert.ok(html.includes('id="loaderPctBadge"'), 'live percentage badge present');
+  assert.ok(html.includes('class="boot-svg-pulse'), 'Money Flow Journey loader SVG includes live pulse paths');
+  assert.ok(html.includes('<circle class="health-ring-orbit"'), 'Health ring orbit arc is visible without inheriting opacity:0 from boot-svg-draw');
+  assert.ok(html.includes('[data-live-motion="false"] #finoraLoaderStage .health-ring-orbit'), 'Calm Static Mode disables loader orbit motion');
+  assert.ok(html.includes('[data-live-motion="false"] #finoraLoaderStage .finora-boot-rail-fill'), 'Calm Static Mode disables loader rail transition');
+  console.log('[PASS] Upgraded loading screen CSS/HTML motion & progress contracts');
+}
+testUpgradedLoadingScreenContract();
