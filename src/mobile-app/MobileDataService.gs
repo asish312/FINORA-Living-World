@@ -266,6 +266,7 @@ function pfisLog_(level, fnName, reqId, message, meta) {
 
 function assertOwnerAccess_() {
   if (typeof Session === 'undefined') return;
+  requireWorldAccess_();
   let effective = '';
   let active = '';
   try {
@@ -512,6 +513,16 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
     const currentPeriod = getCurrentPeriodKolkata_();
     const requestedPeriod = normalizePeriod_(req.period) || currentPeriod;
     const data = buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, { fastOverviewOnly: false });
+    if (!warnings.length && !privacy.hideIncome && requestedPeriod === currentPeriod) {
+      worldSync_('win', () => {
+        const current = data.periodAnalytics[viewMode][currentPeriod];
+        const goal = current && current.savingsGoal;
+        if (goal && goal.targetAmount > 0 && goal.remainingAmount === 0) {
+          return [Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd')];
+        }
+        return null;
+      });
+    }
     const resp = buildResponse_(true, 200, data, reqId, warnings, null);
     resp.meta.snapshotAt = resp.meta.generatedAt;
     resp.meta.elapsedMs = Date.now() - started;
@@ -8804,3 +8815,59 @@ function testFinancialAccuracyReconciliation() {
   console.log('FINORA testFinancialAccuracyReconciliation PASSED (all 10 invariants reconciled).');
   return { success: true, verifiedMetrics: agg, sankeyIn: sankey.totalIn, sankeyOut: sankey.totalOut };
 }
+
+// BEGIN YUTORI ACCESS
+// Generated from asish312/YUTORI/universe by scripts/universe.mjs. Do not edit.
+// Additional project restriction. This never grants access to a workbook.
+function requireWorldAccess_() {
+  const raw = String(
+    PropertiesService.getScriptProperties().getProperty('WORLD_ALLOWED_USERS') || ''
+  ).trim();
+  if (!raw) return;
+  const users = raw.split(',').map((email) => email.trim().toLowerCase());
+  const active = String(Session.getActiveUser().getEmail() || '')
+    .trim()
+    .toLowerCase();
+  if (
+    !users.every((email) => /^[^\s@,;*]+@[^\s@,;*]+\.[^\s@,;*]+$/.test(email)) ||
+    !active ||
+    !users.includes(active)
+  ) {
+    throw Error('Access restricted. This account cannot open this world.');
+  }
+}
+
+// Return only destinations and opted-in dates, never identities or service credentials.
+function worldLinks_() {
+  const properties = PropertiesService.getScriptProperties();
+  return encodeURIComponent(
+    JSON.stringify({
+      sky: worldSync_(),
+      yutori: properties.getProperty('YUTORI_URL'),
+      family: properties.getProperty('GROWINGTOGETHER_URL'),
+      finora: properties.getProperty('FINORA_URL')
+    })
+  );
+}
+
+// Optional library calls are isolated from sign-in and normal business logic.
+// The account must be explicitly enabled in this app and the library.
+function worldSync_(kind, collect) {
+  try {
+    if (typeof UniverseSky === 'undefined') return {};
+    const address = String(
+      PropertiesService.getScriptProperties().getProperty('WORLD_SYNC_EMAIL') || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!address || address !== String(Session.getActiveUser().getEmail()).trim().toLowerCase())
+      return {};
+    if (!kind) return UniverseSky.snapshot();
+    const dates = collect();
+    if (Array.isArray(dates)) UniverseSky.publish(kind, dates);
+  } catch (_) {
+    console.warn('Universe sync unavailable. Check library permissions and settings.');
+  }
+  return {};
+}
+// END YUTORI ACCESS

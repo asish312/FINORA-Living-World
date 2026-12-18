@@ -15,6 +15,7 @@ function doGet(e) {
     assertOwnerAccess_();
 
     const template = HtmlService.createTemplateFromFile('Index');
+    template.worldLinks = worldLinks_();
     template.sessionTicket = issueSessionTicket_();
     template.welcomeDisplayName = getWelcomeDisplayName_();
     template.companionBootConfig = JSON.stringify(

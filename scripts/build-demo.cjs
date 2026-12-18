@@ -18,6 +18,7 @@ function buildDemo(output=path.join(ROOT,'dist','finora-demo')){
   const replacements=new Map([
     ["<?= typeof welcomeDisplayName !== 'undefined' ? welcomeDisplayName : '' ?>",'Explorer'],
     ["<?= typeof companionBootConfig !== 'undefined' ? companionBootConfig : '{}' ?>",'{&quot;enabled&quot;:false,&quot;loadingSequence&quot;:false}'],
+    ['<?= worldLinks ?>',''],
     ['<?= sessionTicket ?>','demo-only-no-auth']
   ]);
   for(const [key,value] of replacements){

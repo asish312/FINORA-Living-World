@@ -49,7 +49,7 @@ function testSyntax() {
   // Simulate Apps Script HtmlService template scriptlet parsing (all <? ... ?> blocks must be closed and valid JS)
   const scriptletRe = /<\?(!?=)?([\s\S]*?)\?>/g;
   const matchedTags = [...indexHtml.matchAll(scriptletRe)];
-  assert.strictEqual(matchedTags.length, 3, 'Expected three Apps Script template scriptlets in Index.html');
+  assert.strictEqual(matchedTags.length, 4, 'Expected four Apps Script template scriptlets in Index.html');
   for (const m of matchedTags) {
     new vm.Script('(' + m[2].trim() + ')', { filename: 'Index.html#scriptlet' });
   }
@@ -410,6 +410,15 @@ function testBackendParsers() {
   assert.throws(() => sandbox.assertOwnerAccess_(), /PFIS_ALLOWED_EMAILS/, 'Unlisted user must be rejected');
   sessionState.active = 'partner@example.com';
   assert.doesNotThrow(() => sandbox.assertOwnerAccess_(), 'Allowlisted email should be permitted');
+  propStore.WORLD_ALLOWED_USERS='owner@example.com';
+  assert.throws(()=>sandbox.assertOwnerAccess_(),/Access restricted/);
+  propStore.WORLD_ALLOWED_USERS='owner@example.com, PARTNER@example.com ';
+  assert.doesNotThrow(()=>sandbox.assertOwnerAccess_());
+  sessionState.active='';
+  propStore.PFIS_ALLOW_EMPTY_ACTIVE_USER='TRUE';
+  assert.throws(()=>sandbox.assertOwnerAccess_(),/Access restricted/);
+  delete propStore.PFIS_ALLOW_EMPTY_ACTIVE_USER;
+  delete propStore.WORLD_ALLOWED_USERS;
   delete propStore.PFIS_ALLOWED_EMAILS;
   sessionState.active = 'owner@example.com';
   assert.doesNotThrow(() => sandbox.assertOwnerAccess_(), 'Owner email should be permitted');

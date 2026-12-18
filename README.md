@@ -2,6 +2,8 @@
 
 **See Beyond Your Money.**
 
+This world belongs to YUTORI. Use the ringed planet in the top bar to switch worlds. Change destinations under **Settings → World links**. [Set up links and account restrictions](https://github.com/asish312/YUTORI/blob/main/docs/WORLDS.md).
+
 A salary arrives. A bill clears. Savings grow. Life happens in between.
 
 FINORA connects everyday financial activity to the life you want to build: **Security, Growth, Living and Giving.** It turns bank SMS and email alerts into an evidence-backed ledger, with clear accounting for spending, transfers, debt and investments.
