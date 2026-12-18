@@ -25690,8 +25690,16 @@ function surfaceMaps(art) {
   }
   return { earth, hot, dust, cloud, city, air, width, height };
 }
-// Project the rotating spherical maps through cached surface normals.
-// The canvas compositor moves the bodies independently of texture refreshes.
+function lunarLight(angle, phase) {
+  const radial = Math.abs(sin(phase));
+  return [cos(angle) * radial, sin(angle) * radial, -cos(phase)];
+}
+function nightLights(city, d, clouds) {
+  // Suppress the dark ocean floor in the night map. Bring city clusters
+  // through the twilight gradually, with no emission on the sunlit side.
+  return 190 * sqrt(clamp((city - 23) / 215)) * ease(-d * 4.2) * (1 - clouds * 0.52);
+}
+// Project rotating spherical maps through cached surface normals.
 function sphere(size, kind, maps) {
   const buf = buffer(size),
     ctx = buf.getContext('2d'),
@@ -25723,7 +25731,7 @@ function sphere(size, kind, maps) {
     if (t - stamp < (low ? 0.092 : 0.049) && Math.abs(angle - lastAngle) < 0.05) return buf;
     stamp = t;
     lastAngle = angle;
-    const daylight = kind === 1 ? -0.81 * cos((hour * TAU) / 24) : 0.42;
+    const daylight = kind === 1 ? -0.81 * cos((hour * TAU) / 24) : finoraLight;
     const radial = sqrt(1 - daylight * daylight),
       lx = cos(angle) * radial,
       ly = sin(angle) * radial;
@@ -25754,7 +25762,7 @@ function sphere(size, kind, maps) {
         const k = at * 4,
           c = cloud[v + ((u + clouds) % W)] / 255,
           f = lit * (1 - c * 0.77);
-        const a = city[at] * (1 - ease(4 * d + 0.72)) * (1 - c * 0.74);
+        const a = nightLights(city[at], d, c);
         const edge = rim * (0.32 + 1.5 * clamp(d + 0.15)),
           ocean = earth[k + 2] > earth[k + 1];
         out[p] = earth[k] * f + c * lit * 242 + edge * 153 + a;
@@ -25762,15 +25770,28 @@ function sphere(size, kind, maps) {
         out[p + 2] = (earth[k + 2] + (ocean ? 52 : 5)) * f + c * lit * 249 + edge * 298 + a * 0.27;
       } else {
         const light = 0.105 + 0.88 * sqrt(Math.max(0, d));
-        const k = at * 3;
-        out[p] = maps.air[k] * light + rim * 62;
-        out[p + 1] = maps.air[k + 1] * light + rim * 52;
-        out[p + 2] = maps.air[k + 2] * light + rim * 46 + 8 * (1 - light);
+        const k = at * 3,
+          edge = rim * ease(d * 2.2);
+        out[p] = maps.air[k] * light + edge * 62;
+        out[p + 1] = maps.air[k + 1] * light + edge * 52;
+        out[p + 2] = maps.air[k + 2] * light + edge * 46 + 8 * (1 - light);
       }
     }
     ctx.putImageData(pixels, 0, 0);
     return buf;
   };
+}
+// Project a ray from the inclined ring plane toward the same light as the
+// sphere. A soft penumbra joins the geometric shadow to the dim outer ice.
+const ringSlope = 0.285,
+  ringDepth = sqrt(1 - ringSlope ** 2),
+  finoraLight = 0.42;
+function ringShadow(x, y, lx, ly) {
+  const z = (y * ringDepth) / ringSlope;
+  const projected = x * lx + y * ly;
+  const along = Math.min(0, projected + z * finoraLight);
+  const distance2 = x * x + y * y + z * z - along * along;
+  return ease(-projected * 3) * (0.27 + 0.61 * ease((1.24 - distance2) / 0.5));
 }
 function ice(front) {
   const buf = buffer(800, 260),
@@ -25789,7 +25810,7 @@ function ice(front) {
     c.strokeStyle = j % 4 ? '#ffdaa0' : '#bd844a';
     c.lineWidth = 0.006;
     c.beginPath();
-    c.ellipse(0, 0, r, 0.285 * r, 0, begin, begin + Math.PI);
+    c.ellipse(0, 0, r, ringSlope * r, 0, begin, begin + Math.PI);
     c.stroke();
   }
   for (let j = 0; j < 3300; j++) {
@@ -25797,22 +25818,28 @@ function ice(front) {
       r = 1.24 + rand() * 1.04;
     c.globalAlpha = rand() * 0.8;
     c.fillStyle = '#fff5d6';
-    c.fillRect(r * cos(a), r * 0.285 * sin(a), 0.007, 0.007);
+    c.fillRect(r * cos(a), r * ringSlope * sin(a), 0.007, 0.007);
   }
   return buf;
 }
 
-// Separate solar tracks. A slight difference in apparent speed keeps the
-// two navigation targets on opposite sides without passing behind one another.
-function layout(w, h, a, b) {
+// User rotation is shared. Only the simulation clock changes the separation.
+function phases(seconds, rotation, portrait) {
+  const start = (portrait ? -1.24 : -0.078) + rotation;
+  const travel = seconds * 0.021;
+  return [start + Math.PI - travel * 1.7, start - travel, 3.18 + seconds * 0.147 + rotation * 0.48];
+}
+function layout(w, h, earthAngle, finoraAngle, lunarAngle, footerTop = h - 50) {
   const u = Math.min(w, h),
     cx = w / 2,
     cy = h / 2,
-    tilt = (-0.23 * u) / Math.max(w, h);
-  const ax = w * 0.268,
-    ay = h * 0.266,
-    outerX = w * 0.337,
-    outerY = h * 0.335;
+    tilt = ((h < 500 ? 0.26 : -0.23) * u) / Math.max(w, h);
+  // Reserve clearance for the controls and the projected extent of the tilted orbit.
+  const ax = w * 0.245,
+    ay = h * 0.245,
+    outerX = w * 0.38,
+    limit = h < 500 ? h * 0.338 : Math.max(h * 0.322, footerTop - cy - Math.max(26, u * 0.084)),
+    outerY = Math.min(h * 0.371, sqrt(limit ** 2 - (outerX * sin(tilt)) ** 2) / cos(tilt));
   const orbit = (rx, ry, phase) => {
     const dx = rx * Math.cos(phase),
       dy = ry * Math.sin(phase);
@@ -25821,18 +25848,30 @@ function layout(w, h, a, b) {
       y: cy + dx * Math.sin(tilt) + dy * Math.cos(tilt)
     };
   };
-  const e = orbit(ax, ay, a + Math.PI),
-    f = orbit(outerX, outerY, a + 0.14 * Math.sin(a * 2));
+  const e = orbit(ax, ay, earthAngle),
+    f = orbit(outerX, outerY, finoraAngle);
   const distance = Math.hypot(e.x - cx, e.y - cy);
-  const radius = Math.min(0.104 * u, (distance - 0.1 * u) * 0.46);
-  const moonR = radius * 0.19;
-  const moon = {
-    x: e.x + radius * 1.48 * Math.cos(b),
-    y: e.y + radius * 1.34 * Math.sin(b),
-    r: moonR
-  };
-  const sun = Math.min(0.127 * u, Math.hypot(moon.x - cx, moon.y - cy) - moonR - 0.009 * u);
-  const ring = Math.min(u * 0.078, (Math.min(f.x, w - f.x, f.y, h - f.y) - 0.008 * u) / 2.28);
+  let radius = Math.min(0.104 * u, (distance - 0.1 * u) * 0.46);
+  let ring = Math.min(
+    u * 0.078,
+    (Math.min(f.x, w - f.x) - 3) / 2.28,
+    (Math.min(f.y, h - f.y) - 3) / 1.1
+  );
+  const mx = 1.48 * cos(lunarAngle),
+    my = 1.34 * sin(lunarAngle);
+  // Perspective at conjunction. Keep the Moon and projected rings on opposite
+  // sides of a separating line, without changing either planet's angular speed.
+  const apart = Math.hypot(f.x - e.x, f.y - e.y);
+  const dx = (f.x - e.x) / apart,
+    dy = (f.y - e.y) / apart;
+  const earthExtent = Math.max(1, mx * dx + my * dy + 0.19);
+  const along = Math.min(1, Math.abs(dx * cos(0.36) - dy * sin(0.36)) + 0.045);
+  const ringExtent = Math.max(1, 2.28 * sqrt(0.285 ** 2 + (1 - 0.285 ** 2) * along ** 2));
+  const scale = Math.min(1, (apart - 3) / (radius * earthExtent + ring * ringExtent));
+  radius *= scale;
+  ring *= scale;
+  const moon = { x: e.x + radius * mx, y: e.y + radius * my, r: radius * 0.19 };
+  const sun = Math.min(0.127 * u, Math.hypot(moon.x - cx, moon.y - cy) - moon.r - 0.009 * u);
   const bodies = [
     { x: cx, y: cy, r: sun },
     { ...e, r: radius },
@@ -25847,50 +25886,80 @@ function moonPhase(ms) {
   return (age - Math.floor(age)) * 2 * Math.PI;
 }
 
-function captions(w, h, bodies, widths, moon) {
+function captions(w, h, bodies, widths, moon, { header, footer }) {
   const placed = [];
-  const gap = (x, y, r) =>
-    Math.hypot(Math.max(0, Math.abs(x - r.x) - r.w / 2), Math.max(0, Math.abs(y - r.y) - r.h / 2));
-  const overlap = (a, b) =>
-    Math.max(0, (a.w + b.w) / 2 - Math.abs(a.x - b.x)) *
-    Math.max(0, (a.h + b.h) / 2 - Math.abs(a.y - b.y));
   const controls = [
-    { x: w - 54, y: 29, w: 130, h: 56 },
-    { x: h < 500 ? w * 0.07 : w / 2, y: h - 26, w: 108, h: 52 },
-    { x: w * 0.12, y: h * 0.16, w: 44, h: 44 }
+    header,
+    footer,
+    { x: w * 0.12, y: h * 0.16, w: 44, h: 44 },
+    { ...moon, w: 36, h: 36 }
   ];
-  if (moon) controls.push({ ...moon, w: 34, h: 34 });
-  for (const index of [1, 2, 0]) {
+  const f = bodies[2];
+  // Sample the silhouette of the tilted rings as a row of overlapping discs.
+  const ice = Array.from({ length: 9 }, (_, j) => {
+    const a = (j - 4) * 0.55;
+    return {
+      x: f.x + a * 0.936 * f.r,
+      y: f.y - a * 0.352 * f.r,
+      r: f.r * (0.67 * sqrt(1 - (a / 2.28) ** 2) + 0.09)
+    };
+  });
+  for (const index of [2, 1, 0]) {
     const p = bodies[index],
       width = widths[index];
+    const dy = Math.max(23, p.r * (index === 2 ? 1.1 : 1)) + 24;
+    const dx = Math.max(22, p.r * (index === 2 ? 2.18 : 1)) + width / 2 + 5;
     let best,
       score = Infinity;
-    for (let pass = 0; pass < 3; pass++) {
-      if (score < 300) break;
-      for (const k of [0, 1, -1, 2, -2, 3, -3, 4]) {
-        const a = (k * Math.PI) / 4,
-          dx = sin(a),
-          dy = cos(a),
-          r = Math.max(22, p.r * (index === 2 ? 1.8 : 1));
-        const px = p.x + dx * (r + width / 2 + 5 + pass * 38),
-          py = p.y + dy * (r + 24 + pass * 45);
-        const box = {
-          x: clamp(px, width / 2 + 3, w - width / 2 - 3),
-          y: clamp(py, 23, h - 23),
-          w: width,
-          h: 44
-        };
-        let cost = pass * 48 + Math.abs(k) * 4 + Math.hypot(px - box.x, py - box.y);
-        for (const b of bodies)
-          cost += Math.max(0, Math.max(23, b.r) + 2 - gap(b.x, b.y, box)) * 1000;
-        for (const b of [...controls, ...placed.filter(Boolean)]) cost += overlap(box, b) * 30;
-        if (cost < score) {
-          score = cost;
-          best = box;
+    function consider(left, top) {
+      const x = clamp(left, width / 2 + 3, w - width / 2 - 3);
+      // Clamp the full touch target above the measured navigation safe area.
+      const overFooter = Math.abs(x - footer.x) < (width + footer.w) / 2 + 5;
+      const bottom = overFooter ? footer.y - footer.h / 2 - 28 : h - 23;
+      const y = clamp(top, 23, bottom);
+      const gap = (b) =>
+        Math.hypot(Math.max(0, Math.abs(x - b.x) - width / 2), Math.max(0, Math.abs(y - b.y) - 22));
+      let cost = Math.hypot(x - p.x, y - p.y) + Math.abs(x - p.x) * 0.24 + (y < p.y ? 5 : 0);
+      if (cost >= score) return;
+      for (const b of controls) {
+        const ox = (width + b.w) / 2 - Math.abs(x - b.x),
+          oy = (44 + b.h) / 2 - Math.abs(y - b.y);
+        if (ox > 0 && oy > 0) cost += 5000 + ox * oy * 10;
+      }
+      for (const b of bodies) {
+        const distance = gap(b);
+        cost += Math.max(0, Math.max(22, b.r) + 2 - distance) * 80;
+        if (distance < b.r - 7) cost += 1e6;
+      }
+      if (Math.abs(f.x - x) < width / 2 + 2.3 * f.r && Math.abs(f.y - y) < 22 + 1.1 * f.r)
+        for (const b of ice) cost += Math.max(0, b.r - gap(b)) * 16;
+      if (cost < score) {
+        score = cost;
+        best = { x, y, w: width, h: 44 };
+      }
+    }
+    consider(p.x, p.y + dy);
+    consider(p.x, p.y - dy);
+    if (score > dy + 6) {
+      // Slide the caption along the limb before resorting to lateral placement.
+      for (const sign of [-1, 1]) {
+        for (const offset of [0.28, 0.55, 0.82, 1]) {
+          consider(p.x + sign * dx * offset, p.y + dy);
+          consider(p.x + sign * dx * offset, p.y - dy);
         }
+        consider(p.x + sign * dx, p.y);
+      }
+    }
+    if (score > dx + dy) {
+      // Only crowded conjunctions need this more detailed search.
+      for (let step = 0; step < 24; step++) {
+        const a = (step * TAU) / 24;
+        for (const pad of [0, 18, 36, 54, 72, 90])
+          consider(p.x + cos(a) * (dx + pad), p.y + sin(a) * (dy + pad));
       }
     }
     placed[index] = best;
+    controls.push(best);
   }
   return placed;
 }
@@ -25903,10 +25972,31 @@ function universeRenderer(art, scene, sky) {
   const moonImage = buffer(84),
     moonCtx = moonImage.getContext('2d');
   let phaseCache = null,
+    moonAngle = -100,
     lineFade = 0,
     lastSceneTime = 0;
   const rings = [ice(false), ice(true)],
     dust = Array.from({ length: 2600 }, () => [rand(), rand(), rand(), rand()]);
+  // Cache the soft shadow independently of ring detail. The same map
+  // shades the two layers, including ice passing in front of the globe.
+  const iceLayer = buffer(800, 260),
+    iceCtx = iceLayer.getContext('2d');
+  const mask = buffer(240, 78),
+    maskCtx = mask.getContext('2d');
+  const tint = maskCtx.createImageData(240, 78);
+  let maskAngle = -100;
+  function shadeRings(angle, lx, ly) {
+    if (Math.abs(angle - maskAngle) < 0.008) return;
+    maskAngle = angle;
+    for (let i = 0; i < 240 * 78; i++) {
+      const x = ((i % 240) - 119.5) / 49.5,
+        y = (Math.floor(i / 240) - 38.5) / 49.5;
+      tint.data[4 * i + 3] = 255 * ringShadow(x, y, lx, ly);
+    }
+    maskCtx.putImageData(tint, 0, 0);
+  }
+  const vapor = buffer(64);
+  halo(vapor.getContext('2d'), 32, 32, 32, '143,203,255');
   const motes = buffer(32);
   halo(motes.getContext('2d'), 16, 16, 16, '247,223,181');
   let w, h, q, spheres;
@@ -26022,74 +26112,77 @@ function universeRenderer(art, scene, sky) {
     c.translate(x, y);
     c.rotate(tilt);
     c.globalCompositeOperation = 'lighter';
-    halo(c, 0, 0, 2.07 * r, i === 1 ? '41,145,255' : '255,158,50', 0.64 + shine * 0.36);
-    c.globalCompositeOperation = 'source-over';
-    function band(front) {
-      c.drawImage(
-        rings[front],
-        (-r * 400) / 165,
-        (-r * 130) / 165,
-        (r * 800) / 165,
-        (r * 260) / 165
+    if (i === 1) halo(c, 0, 0, 2.07 * r, '41,145,255', 0.64 + shine * 0.36);
+    else
+      halo(
+        c,
+        0.64 * r * cos(angle),
+        0.64 * r * sin(angle),
+        1.55 * r,
+        '255,158,50',
+        0.45 + shine * 0.38
       );
+    c.globalCompositeOperation = 'source-over';
+    const radial = sqrt(1 - finoraLight ** 2),
+      lx = cos(angle) * radial,
+      ly = sin(angle) * radial;
+    function band(front) {
+      iceCtx.clearRect(0, 0, 800, 260);
+      iceCtx.drawImage(rings[front], 0, 0);
+      iceCtx.globalCompositeOperation = 'source-atop';
+      iceCtx.drawImage(mask, 0, 0, 800, 260);
+      iceCtx.globalCompositeOperation = 'source-over';
+      c.drawImage(iceLayer, (-r * 400) / 165, (-r * 130) / 165, (r * 800) / 165, (r * 260) / 165);
       c.globalCompositeOperation = 'lighter';
       for (let j = 0; j < 130; j++) {
         const [a, v, k] = dust[j],
           d = 1.27 + v;
         const phase = a * TAU - (t * 0.56) / d ** 1.5;
         if (sin(phase) > 0 !== Boolean(front)) continue;
-        c.globalAlpha = 0.28 + 0.6 * k;
+        const shadow = ringShadow(d * cos(phase), d * ringSlope * sin(phase), lx, ly);
+        c.globalAlpha = (0.28 + 0.6 * k) * (1 - 0.92 * shadow);
         if (j < 4)
-          halo(c, r * d * cos(phase), r * 0.285 * d * sin(phase), 4 + shine * 5, '255,222,146');
+          halo(c, r * d * cos(phase), r * ringSlope * d * sin(phase), 4 + shine * 5, '255,222,146');
         else {
           c.fillStyle = '#ffedc9';
-          c.fillRect(r * d * cos(phase), r * 0.285 * d * sin(phase), 1, 1);
+          c.fillRect(r * d * cos(phase), r * ringSlope * d * sin(phase), 1, 1);
         }
       }
       c.globalAlpha = 1;
       c.globalCompositeOperation = 'source-over';
     }
     if (i === 2) {
+      shadeRings(angle, lx, ly);
       band(0);
-      // Project the sphere's shadow onto the far half of the ring plane.
-      // source-atop restricts the penumbra to the illuminated ice.
-      c.save();
-      c.beginPath();
-      c.rect(-2.35 * r, -r, 4.7 * r, r);
-      c.clip();
-      c.rotate(angle + Math.PI);
-      const shade = c.createLinearGradient(0, -r, 0, r);
-      for (const [pos, a] of [
-        [0, 0],
-        [0.15, 0.55],
-        [0.36, 0.76],
-        [0.68, 0.76],
-        [0.88, 0.58],
-        [1, 0]
-      ])
-        shade.addColorStop(pos, 'rgba(13,8,15,' + a + ')');
-      c.globalCompositeOperation = 'source-atop';
-      c.fillStyle = shade;
-      c.fillRect(0, -r, 2.28 * r, 2 * r);
-      c.restore();
     }
     c.drawImage(spheres[i](t, angle, hour, low), -r, -r, r * 2, r * 2);
+    if (i === 1) {
+      c.beginPath();
+      c.arc(0, 0, r, 0, TAU);
+      c.strokeStyle = '#75c5ffc4';
+      c.lineWidth = 1;
+      c.stroke();
+    }
+    // The limb fades to transparent before reaching the terminator.
+    const rim = c.createLinearGradient(0, 0, r * cos(angle), r * sin(angle));
+    rim.addColorStop(0, 'rgba(255,239,209,0)');
+    rim.addColorStop(1, i === 1 ? '#def6ff' : '#ffe4ae');
     c.beginPath();
-    c.arc(0, 0, r, 0, TAU);
-    c.strokeStyle = i === 1 ? '#75c5ffc4' : '#ffe4a4b0';
-    c.lineWidth = 1;
-    c.stroke();
-    c.beginPath();
-    c.arc(0, 0, r, angle - 1.12, angle + 1.12);
-    c.strokeStyle = i === 1 ? '#def6ff' : '#ffe4ae';
+    c.arc(0, 0, r, angle - Math.PI / 2, angle + Math.PI / 2);
+    c.strokeStyle = rim;
     c.lineWidth = 1.55;
     c.stroke();
     if (i === 2) band(1);
     c.restore();
   }
-  function silver(p, phase) {
+  function silver(p, sun, phase) {
     const { x, y, r } = p;
-    if (phaseCache !== phase) {
+    const angle = Math.atan2(sun.y - y, sun.x - x);
+    if (phaseCache !== phase || Math.abs(moonAngle - angle) > 0.009) {
+      // The date controls illuminated fraction. The projected Sun controls
+      // the orientation, including the change from waxing to waning.
+      const [lx, ly, lz] = lunarLight(angle, phase);
+      moonAngle = angle;
       const image = moonCtx.createImageData(84, 84);
       for (let i = 0; i < 84 * 84; i++) {
         const a = ((i % 84) - 41.5) / 42,
@@ -26099,9 +26192,8 @@ function universeRenderer(art, scene, sky) {
         const k =
           Math.floor((0.5 + Math.asin(b) / Math.PI) * maps.height) * maps.width +
           Math.floor((0.5 + Math.atan2(a, z) / TAU) * maps.width);
-        const v =
-          (maps.dust[k] + 50) * (0.19 + 1.13 * sqrt(Math.max(0, a * sin(phase) - z * cos(phase)))) +
-          42 * (1 - z) ** 3;
+        const lit = Math.max(0, a * lx + b * ly + z * lz);
+        const v = (maps.dust[k] + 50) * (0.15 + 1.16 * sqrt(lit)) + 36 * (1 - z) ** 3 * lit;
         image.data.set([v * 0.96, v, v * 1.06, 255], i * 4);
       }
       moonCtx.putImageData(image, 0, 0);
@@ -26137,18 +26229,24 @@ function universeRenderer(art, scene, sky) {
     c.translate(x, y);
     c.rotate(Math.atan2(y - h / 2, x - w / 2));
     c.globalCompositeOperation = 'lighter';
-    c.globalAlpha = sin(Math.PI * progress) ** 0.6;
-    const l = u * 0.165,
-      g = c.createLinearGradient(0, 0, l, 0);
-    g.addColorStop(0, '#d8f4ffbd');
-    g.addColorStop(0.25, '#a2d9ff40');
-    g.addColorStop(1, '#538fff00');
-    c.fillStyle = g;
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.lineTo(l, -l * 0.105);
-    c.lineTo(l, l * 0.105);
-    c.fill();
+    const fade = sin(Math.PI * progress) ** 0.6;
+    const length = u * 0.165;
+    // Overlapping radial wisps fade across the plume and along its length.
+    for (let j = 0; j < 48; j++) {
+      const f = j / 48,
+        width = 1.8 + length * f * 0.105;
+      c.globalAlpha = fade * 0.19 * (1 - f) ** 2;
+      c.drawImage(vapor, f * length - length * 0.12, -width, length * 0.24, width * 2);
+    }
+    for (let j = 0; j < (low ? 36 : 90); j++) {
+      const [a, b, k, v] = dust[j];
+      const f = (a + t * (0.28 + 0.15 * k)) % 1;
+      const spread = (b + v - 1) * (f * 0.14 + 0.012) * length;
+      c.globalAlpha = fade * (1 - f) ** 2 * (0.28 + 0.6 * k);
+      const size = 1.5 + 2 * k;
+      c.drawImage(vapor, f * length - size / 2, spread - size / 2, size, size);
+    }
+    c.globalAlpha = fade;
     halo(c, 0, 0, u * 0.032, '120,192,255');
     disc(c, 0, 0, 1.7, '#ffffff');
     c.restore();
@@ -26164,7 +26262,7 @@ function universeRenderer(art, scene, sky) {
     c.scale(1, 0.59);
     c.rotate(t * 0.012);
     const d = u * (portal ? 0.49 : 0.355);
-    c.globalAlpha = 0.64;
+    c.globalAlpha = 0.448;
     c.drawImage(galaxy, -d / 2, -d / 2, d, d);
     c.restore();
     c.save();
@@ -26205,28 +26303,20 @@ function universeRenderer(art, scene, sky) {
     if (shown) {
       track(s.x, s.y, ax, ay, tilt, t, false, low, history.habit);
       track(s.x, s.y, outerX, outerY, tilt, t, true, low, 0);
-      // Pass light between the solar tracks.
-      c.save();
-      c.globalCompositeOperation = 'lighter';
-      for (let j = 0; j < 125; j++) {
-        const f = (j / 125 + t * 0.087) % 1;
-        const x = s.x + (e.x - s.x) * f + (e.y - s.y) * sin(f * Math.PI) * 0.16;
-        const y = s.y + (e.y - s.y) * f - (e.x - s.x) * sin(f * Math.PI) * 0.16;
-        c.globalAlpha = 0.25 + 0.65 * cos(f * 5 - t * 0.8) ** 8;
-        c.drawImage(motes, x - 3, y - 3, 6, 6);
+      // Feather orbit trails behind the caption text only.
+      for (const label of model.labels) {
+        c.save();
+        c.translate(label.x, label.y);
+        c.scale(label.w * 0.72, 24);
+        c.globalCompositeOperation = 'destination-out';
+        const mask = c.createRadialGradient(0, 0, 0.65, 0, 0, 1);
+        mask.addColorStop(0, 'black');
+        mask.addColorStop(1, 'transparent');
+        c.fillStyle = mask;
+        c.fillRect(-1, -1, 2, 2);
+        c.restore();
       }
-      c.restore();
-      const light = (t * 0.083) % 1;
-      for (let i = 0; i < 56; i++) {
-        const f = light - i * 0.003;
-        if (f <= 0) break;
-        const x = m.x + (e.x - m.x) * f,
-          y = m.y + (e.y - m.y) * f + u * 0.23 * sin(f * Math.PI);
-        c.globalAlpha = 0.7 * (1 - i / 56);
-        c.drawImage(motes, x - 3, y - 3, 7, 7);
-      }
-      c.globalAlpha = 1;
-      silver(moon, history.phase);
+      silver(moon, s, history.phase);
       body(1, e, bodies, t, hour, low, hover === 1 ? 1 : 0);
       body(2, m, bodies, t, hour, low, hover === 2 ? 1 : history.win);
     }
@@ -26349,7 +26439,7 @@ let t = 0,
   low = false,
   slow = 0,
   spin = 0,
-  lunar = 0,
+  elapsed = 0,
   drag = null,
   hover = -1;
 let opened = false,
@@ -26363,6 +26453,7 @@ let opened = false,
   sound;
 let revealUntil = 0;
 let sizes = [],
+  ui,
   current,
   token = 0;
 const pan = { x: 0, y: 0 },
@@ -26490,6 +26581,11 @@ function resize() {
   h = dialog.clientHeight;
   if (!w || !h) return;
   sizes = anchors.map((a) => a.lastElementChild.offsetWidth);
+  const measure = (el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2, w: width, h: height };
+  };
+  ui = { footer: measure(get('footer')), header: measure(get('header')) };
   scene?.size(w, h, low);
 }
 function refresh() {
@@ -26522,8 +26618,7 @@ function render(ms) {
   if (!quiet) {
     t += dt;
     if (!drag && ms > held && !flight && !panel) {
-      spin -= dt * 0.033;
-      lunar += dt * 0.163;
+      elapsed += dt;
     }
     pan.x += (pointer.x - pan.x) * dt * 3;
     pan.y += (pointer.y - pan.y) * dt * 3;
@@ -26543,10 +26638,10 @@ function render(ms) {
   }
   sky.style.opacity = 0.045 + 0.955 * ease((intro - 0.15) / 0.52);
   sky.style.transform = 'translate(' + pan.x * 7 + 'px,' + pan.y * 6 + 'px) scale(1.03)';
-  const angle = (h > w * 1.08 ? -1.24 : -0.078) + spin;
-  current = layout(w, h, angle, 3.18 + lunar + spin * 0.48);
+  current = layout(w, h, ...phases(elapsed, spin, h > w * 1.08), ui.footer.y - ui.footer.h / 2);
   const points = current.bodies,
-    labels = captions(w, h, points, sizes, current.moon);
+    labels = captions(w, h, points, sizes, current.moon, ui);
+  current.labels = zen ? [] : labels;
   const moonButton = get('#moon');
   moonButton.style.left = current.moon.x + 'px';
   moonButton.style.top = current.moon.y + 'px';
@@ -26828,7 +26923,7 @@ async function enter() {
   last = 0;
   held = 0;
   spin = 0;
-  lunar = 0;
+  elapsed = 0;
   intro = still() || read('arrived', false) ? 1 : 0;
   if (!intro) write('arrived', true);
   space.style.transform = '';
