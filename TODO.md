@@ -281,6 +281,20 @@ See [Intelligent Simplicity](docs/intelligent-simplicity.md).
 - **Open accounting blocker:** Gemini's waterfall reconciliation gap is live balance minus a historical closing anchored to live balance, so later transactions can masquerade as variance and current-month zero is not independent reconciliation. Hide-income waterfall fields also need a full payload-level privacy review. Do not claim independent bank balance reconciliation; resolve in a separately tested server contract ticket. Income Month population for non-income rows, rule-sheet width, Config obligation parsing, cache invalidation, and reported private workbook edits require staging verification. Cross-project write safety remains unresolved.
 - Independent local execution unavailable (container network cannot clone GitHub); new test execution status must be taken from GitHub Actions for this commit. Actual device, private workbook and live provider acceptance remain open. No Gate 0 sign-off or P1 expansion.
 
+## Ecosystem Integration — Deferred Behind Gate 0 (2026-12-20)
+
+**Role in YUTORI Ecosystem:** **FUEL** — financial transactions, reserves, and resources that sustain life (never the goal itself).  
+**Constraint:** Do **not** begin until Gate 0 acceptance, the open waterfall reconciliation fix, and the `hideIncome` payload privacy review above are resolved. Zero changes to accounting, ledger, ingestion, or `v1.0.0` schema.
+
+- [ ] **Owner-only redacted `Life Pulse` signal** (extending `YUTORI/universe/bridge/Code.gs`, strictly `WORLD_SYNC_EMAIL` owner only; gated closed under `hideIncome`):
+  - Emit only `status: 'calm' | 'watch' | 'review'`, `reviewCount: number` (pending review queue count), and existing `reserveHitDates[]` (`SKY_win`).
+  - **Never** emit rupee/currency amounts, account names, balances, merchants, or notes across apps.
+- [ ] **Allowlisted read-only deep-link intents** from `YUTORI` (e.g., `?view=plan` or `?view=review` when clicking the quiet resource signal in `YUTORI` Today), strictly enforcing FINORA's own session auth and privacy masking.
+- [ ] **Shared pure-procedural `universe/` visual sync:** Pull updated Galaxy Zoom-Out hub via `node scripts/universe.mjs --siblings --write` in `YUTORI`, keeping FINORA's existing `Financial Atmosphere`, `Living Financial Horizon`, and `Money River` Sankey streams intact.
+- [ ] **Future proactive Gemini:** Remain strictly read-only/grounded and approval-gated per Phase 3A rules — no autonomous payments or unapproved ledger writes.
+
+---
+
 ## Creative Visual Layer — Production-Safe Implementation (2026-12-15)
 
 **Base commit:** `main` @ `39060d361eacf59c53fa87b8ff577f71a1640897`  
