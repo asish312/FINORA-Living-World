@@ -4,6 +4,16 @@
 
 This world belongs to YUTORI. Use the ringed planet in the top bar to switch worlds. Change destinations under **Settings → World links**. [Set up links and account restrictions](https://github.com/asish312/YUTORI/blob/main/docs/WORLDS.md).
 
+## Ecosystem map & status (2026-12-21)
+
+| Repo | Role | Status Today |
+|---|---|---|
+| **[FINORA](https://github.com/asish312/FINORA-Living-World)** | **FUEL** — ledger, budgets, transactions, integrity (`v1.0.0`) | **Frozen behind Gate 0** · Source finalized; staging acceptance open (no runtime edits) |
+| **[YUTORI](https://github.com/asish312/YUTORI)** | **HOW** — daily evidence, `First Light` Today, shared `universe/` Galaxy Hub & `tokens.css` | **Active (`main`)** · Links here via Galaxy Hub & `?intent=review` |
+| **[GrowingTogether](https://github.com/asish312/GrowingTogether)** | **WHY** — family care, `Life Threads`, `How we grow`, `Ask Lumi` | **Active (`main`)** · Child accounts never receive FINORA links or signals |
+
+**Next steps:** complete [Gate 0 release acceptance](docs/operations/release-acceptance.md) before enabling the redacted owner-only `worldPulse_('finora')` emitter or syncing `YUTORI/universe/tokens.css`.
+
 A salary arrives. A bill clears. Savings grow. Life happens in between.
 
 FINORA connects everyday financial activity to the life you want to build: **Security, Growth, Living and Giving.** It turns bank SMS and email alerts into an evidence-backed ledger, with clear accounting for spending, transfers, debt and investments.
