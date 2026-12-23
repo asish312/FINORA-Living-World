@@ -2,7 +2,7 @@
 
 **See Beyond Your Money.**
 
-This world belongs to YUTORI. Use the ringed planet in the top bar to switch worlds. Change destinations under **Settings → World links**. [Set up links and account restrictions](https://github.com/asish312/YUTORI/blob/main/docs/WORLDS.md).
+This world belongs to YUTORI. Use the orbit button in the top bar to switch between the Sun (YUTORI), Earth (Growing Together) and Saturn (FINORA). Change destinations under **Settings → World links**. [Set up links and account restrictions](https://github.com/asish312/YUTORI/blob/main/docs/WORLDS.md).
 
 ## Ecosystem map & status (2026-12-21)
 

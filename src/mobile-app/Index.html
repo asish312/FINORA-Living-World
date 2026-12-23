@@ -25403,7 +25403,22 @@ button:hover,a:hover{opacity:1;background:#abceff14}
 #worlds a:hover{background:none}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 #quick svg{width:30px;height:22px;color:#ffeac0}
-#album,#routes{z-index:5;max-height:calc(100% - 128px);overflow:auto;position:absolute;left:50%;bottom:64px;transform:translateX(-50%);padding:18px 22px;width:min(92%,370px);border:1px solid #ffffff24;border-radius:22px;background:#060a14ee;box-shadow:0 15px 50px #0009}
+#album,#routes{z-index:5;max-height:calc(100% - 128px);overflow-y:auto;overflow-x:hidden;position:absolute;left:50%;bottom:64px;transform:translateX(-50%);padding:18px 22px;width:min(92%,390px);border:1px solid #ffffff24;border-radius:22px;background:#060a14ee;box-shadow:0 15px 50px #0009}
+#album{font-size:14px;overscroll-behavior:contain}
+#album h2{font-size:24px;margin-bottom:10px}
+#day{font-size:16px;color:#ffebc2;margin:4px 0}
+#summary{margin:0 0 12px}
+#timeline{stroke:none}
+#album #date{margin-inline:0;padding-inline:0}
+#album .buttons:not(.actions){display:grid;grid-template-columns:1fr 1fr}
+#album button,#album a{min-height:42px;display:grid;place-items:center;text-align:center}
+#album button:disabled{opacity:.42;cursor:default}
+#album .steps{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+#album .steps button{padding:6px 2px;font-size:13px}
+#album .actions{margin:10px 0;border-block:1px solid #cfdeff24;padding:5px 0;justify-content:space-evenly;color:#aadaff}
+#album .actions:has(> [hidden]:first-child + [hidden]){display:none}
+#album .actions button{border:none;padding:0 4px}
+#album .buttons:not(.actions) button{flex:auto;padding:8px 10px}
 #routes{padding:8px;width:min(90%,260px)}
 #routes a{display:flex;align-items:center;gap:16px;border-radius:14px;padding:14px}
 #routes a:before{content:'';background:currentColor;box-shadow:0 0 12px;border-radius:50%;width:7px;height:7px}
@@ -25430,11 +25445,21 @@ small,output{display:block;color:#c0c9d9;margin:10px 0}
 #worlds span small{display:block;margin:0;position:absolute;top:calc(50% + .85em);font:9px/1.1 system-ui;letter-spacing:.11em;color:#b0bccb}
 #worlds a[data-lit] span,#worlds a:focus-visible span{opacity:1;pointer-events:auto;letter-spacing:.12em}
 header,footer{opacity:0;transition:opacity .4s}
-dialog[data-ready] :is(header,footer){opacity:.38}
+dialog[data-ready] :is(header,footer){opacity:.62}
 dialog[data-ready] :is(header,footer):is(:hover,:focus-within){opacity:1}
 dialog[data-ready] :is(header,footer) button{opacity:1}
 @media(max-width:550px),(max-height:499px){#worlds span{font-size:10px;letter-spacing:.12em}#worlds span small{font-size:8px}}
 @media(prefers-reduced-motion:reduce){#worlds span,header,footer{transition:none}}
+#planets button{position:absolute;transform:translate(-50%,-50%);width:max(44px,var(--d));height:max(44px,var(--d));border-radius:50%}
+#planets canvas,#planets button:after{content:'';position:absolute;inset:0;margin:auto;width:var(--d);height:var(--d);border-radius:50%;transform:rotate(-12deg)}
+#planets button:after{background:radial-gradient(circle at 12% 48%,#fff5,transparent 28%,#07091b55 47%,#010616eb 73%,#030618 90%);box-shadow:inset 1px 0 2px #fff9,0 0 12px #b9ceff25;transform:rotate(var(--angle))}
+#planets button:hover:after,#planets button:focus-visible:after{box-shadow:0 0 20px #ffedd488}
+#fact,#continue{position:absolute;color:#d3def0;font-size:12px;line-height:1.45;text-shadow:0 1px 5px #000}
+#fact{top:max(16px,env(safe-area-inset-top));left:3%;max-width:min(36vw,360px);padding:4px 8px;border-radius:8px;background:linear-gradient(100deg,#030811a8,transparent)}
+#fact strong{display:block;color:#ffda99;text-transform:uppercase;letter-spacing:.15em;font-size:10px}
+#fact span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#continue{bottom:max(12px,env(safe-area-inset-bottom));right:3%;border:1px solid #ffe5b74a;border-radius:24px;padding:8px 14px;background:#070c16c9}
+@media(max-width:640px){#fact{max-width:54vw;font-size:11px;left:2%}footer{left:3%;transform:none}#continue{font-size:11px}}
 </style>
 <dialog aria-label="YUTORI universe" autofocus>
  <div id="space">
@@ -25442,6 +25467,7 @@ dialog[data-ready] :is(header,footer) button{opacity:1}
   <canvas id="light" aria-hidden="true"></canvas>
   <canvas id="eclipse" aria-hidden="true"></canvas>
   <div id="lens"></div>
+  <div id="planets"></div>
   <button id="moon" aria-label="Moon · Rewind your memories" title="Rewind your memories"></button>
   <nav id="worlds" aria-label="Explore worlds">
    <a data-id="yutori" aria-label="YUTORI"><i></i><span>YUTORI</span></a>
@@ -25449,18 +25475,34 @@ dialog[data-ready] :is(header,footer) button{opacity:1}
    <a data-id="finora" aria-label="FINORA"><i></i><span>FINORA</span></a>
   </nav>
  </div>
+ <a id="fact" target="_blank" rel="noopener noreferrer"><strong></strong><span></span></a>
+ <button id="continue" hidden></button>
  <header>
   <button id="zen" aria-label="Zen mode" title="Zen mode"><svg viewBox="0 0 24 24"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/><circle cx="12" cy="12" r="2"/></svg></button>
-  <button id="settings" aria-label="Universe settings" title="Universe settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><ellipse cx="12" cy="12" rx="11.4" ry="3" transform="rotate(-35 12 12)"/><circle cx="18" cy="4" r="1.3"/></svg></button>
+  <button id="close" aria-label="Close Galaxy" title="Close Galaxy"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19L19 5"/></svg></button>
+  <button id="settings" aria-label="Universe settings" title="Universe settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg></button>
  </header>
  <footer>
   <button id="rewind" title="Rewind your year" aria-label="Rewind your year" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6m2-3v5l3 2"/></svg></button>
   <button id="quick" aria-label="Switch worlds" aria-expanded="false" title="Switch worlds"><svg viewBox="0 0 32 20" fill="currentColor"><circle cx="5" cy="10" r="2"/><circle cx="16" cy="10" r="2"/><circle cx="27" cy="10" r="2"/></svg></button>
  </footer>
  <nav id="routes" aria-label="Quick destinations" hidden></nav>
- <section id="album" hidden><h2>Rewind your year</h2>
-  <input type="range" id="date" min="0" aria-label="Day of year"><output id="day"></output>
-  <div class="buttons"><button id="play">Replay</button><button id="star">Add a memory</button><button id="habit">Habit</button><button id="win">Financial win</button><button id="undo">Undo</button></div>
+ <section id="album" hidden aria-label="Rewind your year"><h2>Rewind your year</h2>
+  <output for="date" id="day"></output>
+  <small id="summary"></small>
+  <input type="range" id="date" min="0" aria-label="Day of year"><svg id="timeline" viewBox="0 0 320 26" style="width:100%;height:26px;display:block;margin:6px 0 0" aria-hidden="true"></svg><div style="display:flex;gap:12px;font-size:11px;color:#b8c4d9;margin:2px 0 6px" aria-hidden="true"><span><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#f6c473;margin-right:4px;vertical-align:middle"></i>Habit</span><span><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#8de0ff;margin-right:4px;vertical-align:middle"></i>Memory</span><span><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#ffe699;margin-right:4px;vertical-align:middle"></i>Win</span></div>
+  <div class="steps">
+    <button id="earlier" aria-label="Previous recorded day">‹ Earlier</button>
+    <button id="play">Replay</button>
+    <button id="later" aria-label="Next recorded day">Later ›</button>
+  </div>
+  <div class="buttons actions">
+    <button id="open-day" hidden>Open this day</button>
+    <a id="threads" hidden rel="noopener noreferrer">Life Threads ↗︎</a>
+  </div>
+  <div class="buttons" role="group" aria-label="Mark this date in this browser">
+    <button id="star">+ Memory</button><button id="habit">+ Habit</button><button id="win">+ Win</button><button id="undo">Undo</button>
+  </div>
   <small id="privacy"></small>
  </section>
  <form hidden>
@@ -25672,7 +25714,45 @@ function surfaceMaps(art) {
     air[i * 3 + 1] = (149 + tone * 1.28) * flow;
     air[i * 3 + 2] = (92 + tone * 1.11) * flow;
   }
-  return { earth, hot, dust, cloud, city, air, width, height };
+  return { earth, hot, dust, cloud, city, air, width, height, nebula: nebulaMap(noise) };
+}
+
+// Integrate three layers of turbulent dust once, sharing the surface noise grid.
+// The renderer only moves the cached texture, including on the Canvas fallback.
+function nebulaMap(noise) {
+  const plate = buffer(320, 160);
+  const ctx = plate.getContext('2d');
+  const image = ctx.createImageData(plate.width, plate.height);
+  function fbm(x, y) {
+    let sum = 0, gain = 0.52;
+    for (let i = 0; i < 5; i++) {
+      sum += gain * noise(x, y);
+      [x, y] = [1.65 * x - 1.21 * y + 5, 1.21 * x + 1.65 * y + 13];
+      gain *= 0.5;
+    }
+    return sum;
+  }
+  for (let y = 0; y < plate.height; y++) {
+    for (let x = 0; x < plate.width; x++) {
+      const u = x / plate.width, v = y / plate.height;
+      const bend = fbm(u * 5, v * 3);
+      const axis = v - 0.5 + (bend - 0.5) * 0.42;
+      const edge = ease(5 * Math.min(u, v, 1 - u, 1 - v));
+      let intensity = 0;
+      for (let z = 0; z < 3; z++) {
+        const n = fbm(u * 11 + z * 2.7, v * 7 + bend * 2 + z * 0.35);
+        const depth = Math.exp(-((axis * 5 + (z - 1) * 0.43) ** 2));
+        intensity += (1 - intensity) * depth * ease((n - 0.35) * 2.2);
+      }
+      const i = (y * plate.width + x) * 4;
+      image.data[i] = 27 + 50 * bend;
+      image.data[i + 1] = 52 + 38 * (1 - bend);
+      image.data[i + 2] = 138;
+      image.data[i + 3] = 135 * edge * intensity ** 1.7;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  return plate;
 }
 function lunarLight(angle, phase) {
   const radial = Math.abs(sin(phase));
@@ -26593,6 +26673,13 @@ function universeRenderer(art, scene, sky, light) {
     const [s, e, m] = bodies;
     c.clearRect(0, 0, w, h);
     trace = ease((intro - 0.26) / 0.45);
+    const span = Math.hypot(w, h) * 1.14;
+    c.save();
+    c.translate(w / 2 + pan.x * 14, h / 2 + (model.motion ? sin(t * 0.03) * u * 0.018 : 0));
+    c.rotate(-0.36);
+    c.globalAlpha = trace * (low ? 0.52 : 0.8);
+    c.drawImage(maps.nebula, -span / 2, -span / 4, span, span / 2);
+    c.restore();
     const dt = clamp(t - lastSceneTime, 0, 0.12);
     for (let i = 0; i < 3; i++)
       focus[i] += ((hover === i ? 1 : 0) - focus[i]) * (model.motion ? 1 - Math.exp(-dt * 5) : 1);
@@ -26751,6 +26838,74 @@ function universeRenderer(art, scene, sky, light) {
   return { size, paint };
 }
 
+// The six discovery planets are illustrative. The three larger bodies are app destinations.
+const discoveries = [
+  ['Mercury', 'One solar day on Mercury lasts 176 Earth days.', .015, '#b6a69a', .38, 3.65],
+  ['Venus', 'Venus turns so slowly that a rotation takes longer than a year there.', .023, '#ffca82', .46, 5.3],
+  ['Mars', 'Sunsets on Mars can appear blue near the Sun.', .021, '#dc7751', .59, 2.02],
+  ['Jupiter', 'Jupiter spins once in about 10 hours, the shortest day of any planet.', .053, '#e6b992', .73, 0.73],
+  ['Uranus', 'Uranus spins on its side, with an axial tilt of about 98 degrees.', .032, '#96e8ee', .87, 4.03],
+  ['Neptune', 'Winds on Neptune can exceed 2,000 kilometres per hour.', .03, '#548bff', .95, 2.67]
+];
+
+function discoveryPlanets(container, fact) {
+  const buttons = discoveries.map(([name, note, , color], i) => {
+    const button = document.createElement('button');
+    button.title = name;
+    button.setAttribute('aria-label', name + ' · Space fact');
+    button.onclick = () => fact(name, note, 'https://science.nasa.gov/' + name.toLowerCase() + '/facts/');
+    const globe = buffer(144);
+    globe.height = 144;
+    const c = globe.getContext('2d'), rand = random(713 + i);
+    c.fillStyle = color;
+    c.fillRect(0,0,144,144);
+    for (let y = 0; y < 144; y++) {
+      const band = Math.sin(y * .4 + Math.cos(y / 8)) + Math.sin(y * .12);
+      c.fillStyle = band > 0 ? '#fff' : '#542e25';
+      c.globalAlpha = Math.abs(band) * (i === 3 ? .19 : i === 1 ? .09 : .022);
+      c.fillRect(0,y,144,1);
+      for (let x = 0; x < 144; x+=2) {
+        c.globalAlpha = rand() * (i < 3 ? .2 : .06);
+        c.fillStyle = rand() < .5 ? '#fff' : '#211629';
+        c.fillRect(x,y,2,1);
+      }
+    }
+    if (i === 3) {
+      c.globalAlpha = .7;
+      c.fillStyle = '#af573e';
+      c.beginPath();
+      c.ellipse(52,93,14,7,0,0,TAU);
+      c.fill();
+    }
+    button.append(globe);
+    container.append(button);
+    return button;
+  });
+  // Keep touch targets clear of moving worlds, labels, the Moon and controls.
+  const offsets = discoveries.map(() => 0);
+  return (w,h,model,labels,spin,time) => {
+    const occupied = [...model.bodies.map((p,i)=>({...p,r:Math.max(23,p.r*(i===2?2.2:1))})), {...model.moon,r:20}];
+    buttons.forEach((button,i) => {
+      const [, , size, , orbit, phase] = discoveries[i];
+      const r = Math.max(7, model.u * size), hit = Math.max(22,r);
+      const theta = phase + spin - time * .012 / orbit;
+      let x,y;
+      for (let k=0;k<80;k++) {
+        const a = theta + offsets[i] + k * TAU / 80;
+        x = w * (.5 + orbit * .46 * cos(a));
+        y = h * (.5 + orbit * .435 * sin(a));
+        if (x<hit || x>w-hit || y<hit+52 || y>h-hit-48) continue;
+        if (occupied.some(p=>Math.hypot(x-p.x,y-p.y)<hit+p.r+5)) continue;
+        if (labels.some(p=>Math.abs(x-p.x)<p.w/2+hit && Math.abs(y-p.y)<hit+24)) continue;
+        offsets[i] = (offsets[i] + k * TAU / 80) % TAU;
+        break;
+      }
+      occupied.push({x,y,r:hit});
+      button.style.cssText = 'left:'+x+'px;top:'+y+'px;--d:'+2*r+'px;--angle:'+Math.atan2(y-h/2,x-w/2)+'rad';
+    });
+  };
+}
+
 const host = document.getElementById('living-universe'),
   root = host.attachShadow({ mode: 'open' });
 root.append(document.getElementById('living-ui').content.cloneNode(true));
@@ -26818,27 +26973,55 @@ const valid = (s) => {
     return '';
   }
 };
+const configured = new Set();
 let linked = {};
 try {
   const links = JSON.parse(decodeURIComponent(host.dataset.links || '%7B%7D'));
   if (!demo && links.sky) linked = links.sky;
-  for (const k of keys) defaults[k] = valid(links[k]) || defaults[k];
+  if (!demo) {
+    for (const k of keys) {
+      const destination = valid(links[k]);
+      if (destination) {
+        defaults[k] = destination;
+        configured.add(k);
+      }
+    }
+  }
 } catch {}
 const saved = read('options', {});
 let options = { ...defaults, sound: false, touch: false, still: false };
 for (const k of keys) options[k] = valid(saved[k]) || defaults[k];
 for (const k of ['sound', 'touch', 'still']) options[k] = saved[k] === true;
-let repeat = false,
-  speed = 1,
-  peekUntil = 0,
-  peekTimer,
-  wakeTimer;
-function peek() {
-  peekUntil = performance.now() + 2400;
-  clearTimeout(peekTimer);
-  peekTimer = setTimeout(refresh, 2450);
-  refresh();
+let speed = 1, wakeTimer;
+const fact = get('#fact'), resume = get('#continue');
+function showFact(title, note, url) {
+  fact.firstElementChild.textContent = 'NASA · ' + title;
+  fact.lastElementChild.textContent = note;
+  fact.href = url;
 }
+const placePlanets = discoveryPlanets(get('#planets'), showFact);
+const daily = discoveries[Math.floor(Date.now()/86400000) % discoveries.length];
+showFact(daily[0], daily[1], 'https://science.nasa.gov/' + daily[0].toLowerCase() + '/facts/');
+let countdown, requested = false;
+function stay() {
+  clearInterval(countdown);
+  resume.hidden = true;
+}
+function launch() {
+  enter();
+  let remaining = 30;
+  resume.hidden = false;
+  const tick = () => resume.textContent = 'Enter YUTORI · ' + remaining + 's';
+  tick();
+  countdown = setInterval(() => {
+    if (document.hidden) return;
+    if (--remaining === 0) leave();
+    else tick();
+  }, 1000);
+}
+resume.onclick = leave;
+for (const type of ['pointerdown', 'keydown', 'wheel', 'click'])
+  dialog.addEventListener(type, e => { if (e.target !== resume) stay(); }, true);
 let t = 0,
   last = 0,
   w = 0,
@@ -26891,10 +27074,12 @@ events = events
 // Summary data is never written to local storage or a query string.
 const imported = [];
 for (const kind of ['habit', 'memory', 'win']) {
-  for (const iso of Array.isArray(linked[kind]) ? linked[kind] : []) {
+  for (const iso of new Set(Array.isArray(linked[kind]) ? linked[kind] : [])) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
     const day = (Date.parse(iso + 'T00:00:00Z') - epoch) / 86400000;
-    if (Number.isInteger(day) && day >= 0 && day <= today) imported.push({ kind, day });
+    if (Number.isInteger(day) && day >= 0 && day <= today &&
+        new Date(epoch + day * 86400000).toISOString().slice(0, 10) === iso)
+      imported.push({ kind, day });
   }
 }
 // Fictional session data makes Replay explorable on the review site alone.
@@ -26914,16 +27099,46 @@ if (preview) {
     imported.push({ kind, day: Math.floor(((i + 1) * today) / 11) });
   }
 }
-let history;
+let history, all, recordedDays;
+const earlier = get('#earlier'), later = get('#later'), replay = get('#play');
+const position = day => ((day / Math.max(1, today)) * 308 + 6).toFixed(1);
+const isoDay = day => new Date(epoch + day * 86400000).toISOString().slice(0, 10);
+// One mark per lane and date. Synced dates are evidence of activity, not record counts.
+function indexDays() {
+  const lanes = { habit: [7, '#f6c473'], memory: [13, '#8de0ff'], win: [19, '#ffe699'] };
+  const unique = new Map();
+  for (const event of [...imported, ...events]) unique.set(event.kind + event.day, event);
+  all = [...unique.values()].sort((a,b) => a.day - b.day);
+  recordedDays = [...new Set(all.map(event => event.day))];
+  const dots = all.map(({day,kind}) => {
+    const [y, color] = lanes[kind];
+    return '<circle cx="' + position(day) + '" cy="' + y + '" r="2.2" fill="' + color + '"/>';
+  });
+  get('#timeline').innerHTML =
+    '<path d="M6 7H314M6 13H314M6 19H314" stroke="#ffffff20"/>' + dots.join('') +
+    '<path id="cursor" d="M0 2V24" stroke="#ffe4a7" stroke-width="1.4"/>';
+}
+indexDays();
+function stopReplay() {
+  playing = 0;
+  replay.textContent = still() ? 'Today' : 'Replay';
+}
+function jump(day) {
+  stopReplay();
+  date.value = day;
+  selectDay();
+}
 function selectDay() {
-  const day = Number(date.value),
-    items = [...events, ...imported].filter((e) => e.day <= day).sort((a, b) => a.day - b.day);
+  const day = Number(date.value);
+  const items = all.filter(e => e.day <= day);
   const stars = items.filter((e) => e.kind === 'memory');
+  const habits = items.filter((e) => e.kind === 'habit').length;
+  const wins = items.filter((e) => e.kind === 'win').length;
   history = {
     date: epoch + day * 86400000 + 43200000,
     points: stars.map((e, i) => e.day * 7 + i),
-    habit: Math.min(1, items.filter((e) => e.kind === 'habit').length / 7),
-    win: items.some((e) => e.kind === 'win') ? 1 : 0,
+    habit: Math.min(1, habits / 7),
+    win: wins > 0 ? 1 : 0,
     activity: ['habit', 'memory', 'win'].map((kind) =>
       Math.min(1, items.filter((e) => e.kind === kind && day - e.day < 30).length / 5)
     )
@@ -26934,16 +27149,37 @@ function selectDay() {
     day: 'numeric',
     year: 'numeric'
   });
-  get('#day').textContent =
-    formatted + ' · ' + items.length + (items.length === 1 ? ' moment' : ' moments');
+  const kinds = items.filter(e => e.day === day).map(e => e.kind);
+  const detail = kinds.length ? kinds.join(' · ') : 'No marks';
+  const label = formatted + ' · ' + detail;
+  date.setAttribute('aria-valuetext', label);
+  get('#day').textContent = label;
+  get('#summary').textContent = 'Days through this date · Habit ' + habits +
+    ' · Memory ' + stars.length + ' · Win ' + wins;
+  get('#cursor').setAttribute('transform', 'translate(' + position(day) + ' 0)');
+  const previous = recordedDays.findLast(d => d < day);
+  const next = recordedDays.find(d => d > day);
+  earlier.disabled = previous === undefined;
+  later.disabled = next === undefined;
+  earlier.onclick = () => jump(previous);
+  later.onclick = () => jump(next);
+  replay.disabled = still() ? day === today : !recordedDays.length || !today;
+  get('#day').setAttribute('aria-live', playing ? 'off' : 'polite');
+  for (const kind of ['memory','habit','win']) {
+    const mark = get(kind === 'memory' ? '#star' : '#' + kind);
+    mark.disabled = kinds.includes(kind) || events.length >= 730;
+    mark.title = kinds.includes(kind) ? 'Already marked on this date' : 'Mark ' + kind + ' here';
+  }
   get('#undo').disabled = !events.length;
   refresh();
 }
 function record(kind) {
+  stopReplay();
   revealUntil = t + 4;
   if (kind === 'undo') events.pop();
   else if (events.length < 730) events.push({ day: Number(date.value), kind });
   else return;
+  indexDays();
   const persistent = write(historyKey, events) && !demo;
   get('#privacy').textContent = persistent
     ? 'Only dates and types are saved in this browser. Undo removes the last entry.'
@@ -26962,13 +27198,13 @@ get('#star').onclick = () => record('memory');
 get('#habit').onclick = () => record('habit');
 get('#win').onclick = () => record('win');
 get('#undo').onclick = () => record('undo');
-date.oninput = () => {
-  playing = 0;
-  selectDay();
-};
-get('#play').onclick = () => {
+date.oninput = () => jump(Number(date.value));
+replay.onclick = () => {
+  if (still()) return jump(today);
+  if (playing) return jump(Number(date.value));
   playing = performance.now();
-  date.value = 0;
+  replay.textContent = 'Pause';
+  date.value = recordedDays[0];
   selectDay();
 };
 function chime(i) {
@@ -27007,7 +27243,7 @@ function skip() {
   intro = 1;
   space.style.opacity = '1';
   nav.style.opacity = '1';
-  repeat = false;
+
   get('#eclipse').style.opacity = '0';
   dialog.setAttribute('data-ready', '');
   refresh();
@@ -27054,16 +27290,19 @@ function render(ms) {
   }
   if (playing) {
     const f = clamp((ms - playing) / 9000);
-    date.value = Math.round(today * f);
-    if (f === 1) playing = 0;
-    selectDay();
+    const day = Math.round(recordedDays[0] + (today - recordedDays[0]) * f);
+    if (f === 1 || quiet) jump(quiet ? Number(date.value) : today);
+    else if (day !== Number(date.value)) {
+      date.value = day;
+      selectDay();
+    }
   }
   if (quiet) intro = 1;
   if (intro < 1) intro = clamp((ms - start) / 2700);
   const shown = ease((intro - 0.255) / 0.43);
   dialog.toggleAttribute('data-ready', intro >= 0.9);
   nav.style.opacity = ease((intro - 0.71) / 0.25);
-  if (!flight) space.style.opacity = repeat && !quiet ? ease((ms - start) / 600) : 1;
+  if (!flight) space.style.opacity = 1;
   sky.style.opacity = shown;
   sky.style.transform = 'translate(' + pan.x * 6 + 'px,' + pan.y * 5 + 'px) scale(1.04)';
   const pull = (1 - clamp((intro - 0.255) / 0.46)) ** 3;
@@ -27097,7 +27336,8 @@ function render(ms) {
   current = layout(w, h, ...phases(elapsed, spin, h > w * 1.08), ui.footer.y - ui.footer.h / 2);
   const points = current.bodies,
     labels = captions(w, h, points, sizes, current.moon, ui);
-  const reveal = !zen && !panel && !flight && intro > 0.71 && (ms < peekUntil || intro < 1);
+  const reveal = !zen && !panel && !flight;
+  placePlanets(w,h,current,labels,spin,elapsed);
   current.labels = [];
 
   current.motion = quiet ? 0 : 1;
@@ -27134,7 +27374,8 @@ function render(ms) {
     const f = ease((ms - flight.start) / 790),
       p = points[flight.index];
     space.style.transformOrigin = p.x + 'px ' + p.y + 'px';
-    space.style.transform = 'scale(' + (1 + f * f * 6) + ')';
+    const x = (w / 2 - p.x) * f, y = (h / 2 - p.y) * f;
+    space.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + Math.pow(7, f) + ')';
     space.style.opacity = 1 - ease((f - 0.72) / 0.28);
     if (f >= 1) {
       const url = flight.url;
@@ -27165,7 +27406,23 @@ window.addEventListener('pageshow', (event) => {
 });
 function show(next) {
   if (flight) return;
-  playing = 0;
+  stopReplay();
+  if (next === album) {
+    const threads = get('#threads');
+    const local = here === 'family' && !standalone;
+    const link = local ? '' : worldDestination('family', 'threads');
+    threads.hidden = local ? !host.hasAttribute('data-threads') : !link;
+    threads.href = link || '#';
+    threads.target = local ? '_self' : anchors[keys.indexOf('family')].target;
+    threads.textContent = local ? 'Life Threads' : 'Life Threads ↗︎';
+    threads.onclick = local ? e => {
+      e.preventDefault();
+      show(null);
+      leave();
+      document.dispatchEvent(new Event('openthreads'));
+    } : null;
+    selectDay();
+  }
   if (panel === album && next !== album) {
     date.value = today;
     selectDay();
@@ -27173,6 +27430,8 @@ function show(next) {
   panel = next;
   for (const p of [routes, form, album]) p.hidden = next !== p;
   nav.inert = !!next;
+  get('#planets').inert = !!next;
+  fact.hidden = !!next;
   get('#moon').inert = !!next;
   quick.setAttribute('aria-expanded', String(next === routes));
   rewind.setAttribute('aria-expanded', String(next === album));
@@ -27188,8 +27447,9 @@ function show(next) {
 function setZen(value) {
   show(null);
   zen = value;
-  for (const el of [get('header'), get('footer'), nav, get('#moon')])
+  for (const el of [get('header'), get('footer'), nav, get('#moon'), fact])
     el.style.visibility = value ? 'hidden' : '';
+  get('#planets').inert = value;
   if (value) dialog.focus({ preventScroll: true });
   refresh();
 }
@@ -27197,7 +27457,7 @@ function leave() {
   flight = null;
   opened = false;
   clearTimeout(wakeTimer);
-  clearTimeout(peekTimer);
+  stay();
   token++;
   cancelAnimationFrame(frame);
   frame = 0;
@@ -27228,6 +27488,19 @@ function choose(i, event) {
   flight = { index: i, url, start: performance.now() };
   refresh();
 }
+// Only navigation intent crosses origins. Never send a selected day, record or pulse.
+// Private shortcuts must have an explicit destination, even when Galaxy offers public demos.
+function worldDestination(key, intent) {
+  const allowed = {family: ['threads', 'memories', 'care'], finora: ['review'], yutori: ['today']};
+  if (!keys.includes(key) || !allowed[key].includes(intent)) return '';
+  if (!demo && !standalone && !configured.has(key) && options[key] === defaults[key]) return '';
+  const target = anchors[keys.indexOf(key)];
+  const url = new URL(target.href);
+  url.searchParams.set(key === 'yutori' ? 'view' : 'intent', intent);
+  return url.href;
+}
+host.worldDestination = worldDestination;
+
 function updateLinks() {
   for (const [i, a] of anchors.entries()) {
     const alt = routes.children[i];
@@ -27240,9 +27513,7 @@ function updateLinks() {
           : options[key];
       if (
         key === 'yutori' &&
-        (key !== here || standalone) &&
-        !(preview || publicDemo) &&
-        options[key] === defaults[key]
+        (key !== here || standalone)
       ) {
         const dest = new URL(item.href);
         if (!dest.searchParams.has('view')) dest.searchParams.set('view', 'today');
@@ -27262,8 +27533,9 @@ for (const [i, a] of anchors.entries()) {
   detail.setAttribute('aria-hidden', 'true');
   detail.textContent = ['Personal growth', 'Family life', 'Financial life'][i];
   a.lastElementChild.append(detail);
-  a.onpointerenter = (e) => {
-    if (e.pointerType !== 'touch') {
+  // The worlds begin stacked at the origin before layout. Only real pointer motion reveals a label.
+  a.onpointermove = (e) => {
+    if (e.pointerType !== 'touch' && hover !== i) {
       hover = i;
       held = 0;
       refresh();
@@ -27305,6 +27577,7 @@ form.onsubmit = (e) => {
   for (const k of ['still', 'touch', 'sound']) values[k] = form.elements[k].checked;
   options = values;
   updateLinks();
+  host.dispatchEvent(new Event('worldlinkschange'));
   chime(1);
   const overrides = { ...options };
   for (const k of keys) if (defaults[k] === options[k]) delete overrides[k];
@@ -27313,6 +27586,18 @@ form.onsubmit = (e) => {
     return;
   }
   show(null);
+};
+get('#close').hidden = standalone;
+get('#close').onclick = () => {
+  show(null);
+  leave();
+};
+get('#open-day').hidden = here !== 'yutori' || standalone;
+get('#open-day').onclick = () => {
+  const day = isoDay(Number(date.value));
+  show(null);
+  leave();
+  document.dispatchEvent(new CustomEvent('rewindday', { detail: day }));
 };
 get('#zen').onclick = () => setZen(true);
 quick.onclick = () => show(panel === routes ? null : routes);
@@ -27370,7 +27655,7 @@ dialog.addEventListener(
 );
 space.onpointerdown = (e) => {
   if (e.target !== space || flight) return;
-  peek();
+
   drag = { x: e.clientX, y: e.clientY, spin };
   space.setPointerCapture(e.pointerId);
 };
@@ -27395,7 +27680,10 @@ document.addEventListener('visibilitychange', () => {
   last = 0;
   refresh();
 });
-reduce.addEventListener('change', refresh);
+reduce.addEventListener('change', () => {
+  if (panel === album) jump(Number(date.value));
+  else refresh();
+});
 async function enter() {
   if (opened) return;
   const id = ++token;
@@ -27405,14 +27693,15 @@ async function enter() {
   held = 0;
   spin = 0;
   elapsed = 0;
-  repeat = true;
-  try {
-    repeat = sessionStorage.getItem(prefix + 'eclipse') === '1';
-    sessionStorage.setItem(prefix + 'eclipse', '1');
-  } catch {}
   speed = 1;
-  peekUntil = 0;
-  intro = still() || repeat || document.documentElement.hasAttribute('data-skip-opening') ? 1 : 0;
+  intro = 1;
+  if (!requested && here === 'yutori' && !demo && !standalone && window.google?.script?.run?.getAstronomyFact) {
+    requested = true;
+    const link = fact.href;
+    google.script.run.withFailureHandler(() => {}).withSuccessHandler(item => {
+      if (item && link === fact.href) showFact(item.title, item.note, item.url);
+    }).getAstronomyFact();
+  }
   document.documentElement.removeAttribute('data-skip-opening');
   dialog.removeAttribute('data-ready');
   space.style.transform = '';
@@ -27456,7 +27745,9 @@ const trigger = document.querySelector('[data-worlds]');
 if (trigger) {
   trigger.title = 'Return to the universe';
   trigger.setAttribute('aria-label', 'YUTORI universe home');
-  const icon = get('#settings svg').cloneNode(true);
+  const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  icon.setAttribute('viewBox','0 0 24 24');
+  icon.innerHTML = '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" stroke-dasharray="17 4"/><circle cx="19" cy="6" r="2" fill="currentColor"/>';
   icon.setAttribute('width', '21');
   icon.setAttribute('height', '21');
   icon.setAttribute('fill', 'none');
@@ -27483,8 +27774,11 @@ document.addEventListener('click', (e) => {
   }
 });
 
-const entry = new URLSearchParams(location.search).get('view');
-if (standalone || (here === 'yutori' && demo && (!entry || entry === 'universe'))) enter();
+const query = new URLSearchParams(location.search);
+const entry = demo ? query.get('view') || (query.has('world') ? 'today' : '') : host.dataset.view;
+
+if (standalone || (here === 'yutori' && entry === 'universe')) enter();
+else if (here === 'yutori' && entry === '') launch();
 
 })();
 </script>
