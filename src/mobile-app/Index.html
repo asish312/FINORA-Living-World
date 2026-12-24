@@ -5104,6 +5104,20 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 [data-theme="light"] .finora-horizon-arc{background:radial-gradient(46% 34% at var(--finora-horizon-x,50%) 0%,var(--finora-horizon-glow-color),transparent 72%)}
 [data-live-motion="false"] .finora-atmosphere-layer::before,[data-live-motion="false"] .finora-atmosphere-layer::after,[data-atmosphere-motion="false"] .finora-atmosphere-layer::before,[data-atmosphere-motion="false"] .finora-atmosphere-layer::after,.finora-atmosphere-layer[data-motion="static"]::before,.finora-atmosphere-layer[data-motion="static"]::after,body.finora-page-hidden .finora-atmosphere-layer::before,body.finora-page-hidden .finora-atmosphere-layer::after,[data-live-motion="false"] .finora-horizon-arc,.finora-horizon-root[data-motion="static"] .finora-horizon-arc,body.finora-page-hidden .finora-horizon-arc{animation:none!important;transition:none!important;transform:none!important}
 @media(prefers-reduced-motion:reduce){.finora-atmosphere-layer::before,.finora-atmosphere-layer::after,.finora-horizon-arc{animation:none!important;transition:none!important;transform:none!important}.finora-atmosphere-layer,.finora-horizon-root{transition:none!important}}
+/* Stripe + Linear precision layer (DESIGN.md) & Apple-style scroll settle */
+.num,.kpi-spark-val,.exec-kpi-num,.mfj-node-amt,.workspace-table .workspace-amount,.trust-stage strong{font-variant-numeric:tabular-nums lining-nums}
+.card,.trust-hero-card{border-top-color:rgba(255,255,255,.14);box-shadow:0 12px 32px -20px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,255,255,.05)}
+@keyframes finoraCardSettle{from{opacity:.8;transform:translateY(10px) scale(.995)}to{opacity:1;transform:translateY(0) scale(1)}}
+@supports (animation-timeline: view()){
+  @media (prefers-reduced-motion: no-preference){
+    [data-live-motion="true"] #mainView .card,
+    [data-live-motion="true"] #mainView .trust-hero-card{
+      animation:finoraCardSettle linear both;
+      animation-timeline:view();
+      animation-range:entry 0% cover 20%;
+    }
+  }
+}
 </style>
 </head>
 <body>
