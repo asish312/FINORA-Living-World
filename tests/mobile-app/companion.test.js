@@ -2843,3 +2843,108 @@ function testDataHealthQueueUpgrades() {
   console.log('[PASS] Data Health INSERT_TXN, queue cross-dedupe, pending retention & bulk resolve upgrades');
 }
 testDataHealthQueueUpgrades();
+
+function testUpdatePerformanceHotPath() {
+  const gs = read('src/mobile-app/MobileDataService.gs');
+  for (const name of ['PFIS_MOBILE_UPDATE_TXN', 'PFIS_MOBILE_ARCHIVE_TXN', 'PFIS_MOBILE_RESTORE_TXN']) {
+    const start = gs.indexOf('function ' + name + '(');
+    const next = gs.indexOf('\nfunction ', start + 1);
+    const body = gs.slice(start, next);
+    assert.ok(body.indexOf('SpreadsheetApp.flush()') < body.indexOf('if (req.receiptOnly === true)'), name + ' must flush before compact receipt');
+    assert.ok(body.indexOf('if (req.receiptOnly === true)') < body.indexOf('const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP'), name + ' must bypass full bootstrap for receiptOnly');
+    assert.ok(body.includes('findTxnRowById_('), name + ' should use narrow findTxnRowById_ lookup');
+  }
+
+  const txHeaders = [
+    'Transaction ID', 'DateTime', 'Amount', 'Bank', 'Account Type', 'Merchant', 'Category', 'User Notes',
+    'Txn Type', 'Instrument', 'Account', 'Card Name', 'Is Recurring', 'Is Internal Transfer', 'Needs Review',
+    'Counterparty', 'Ref No', 'Schema Version', 'Batch ID', 'Review Status', 'Review Reason', 'Reviewed By',
+    'Reviewed At', 'Rule Applied', 'Rule Type', 'Category Confidence', 'Validation Flag', 'Created At',
+    'Last Updated At', 'Original Text', 'Source ID', 'Message Hash', 'Canonical Key', 'Is Investment',
+    'Merchant Cleaned', 'Is Card Payment', 'Flow Direction', 'Currency', 'Audit Trail', 'Budget Month', 'Income Month', 'DateTime Precision', 'Verified by Gemini'
+  ];
+  const txRows = [txHeaders];
+  for (let i = 1; i <= 50; i++) {
+    const r = Array(txHeaders.length).fill('');
+    r[0] = 'TXN-' + i; r[2] = -100; r[5] = 'Cafe'; r[6] = 'Food & dining'; r[8] = 'expense';
+    r[10] = 'SBI_CC'; r[14] = false; r[19] = 'Approved'; r[26] = 'VALID';
+    txRows.push(r);
+  }
+  const chgRows = [['Change ID', 'Transaction ID', 'Changed At', 'Target Table', 'Actor', 'Field', 'Old Value', 'New Value', 'Reason', 'Request ID']];
+  for (let i = 1; i <= 200; i++) chgRows.push(['CHG-' + i, 'TXN-1', '2026-12-01', 'Transaction Log', 'a', 'userNotes', '', 'x', 'r', 'q']);
+
+  const stats = { txDataRange: 0, chgBodyReads: 0, srcReads: 0, catReads: 0, cfgReads: 0 };
+  const makeSheet = (rows, tag) => ({
+    getLastRow: () => rows.length,
+    getLastColumn: () => rows[0].length,
+    getMaxRows: () => 5000,
+    insertRowsAfter: () => {},
+    getDataRange: () => {
+      if (tag === 'tx') stats.txDataRange++;
+      if (tag === 'src') stats.srcReads++;
+      if (tag === 'cat') stats.catReads++;
+      if (tag === 'cfg') stats.cfgReads++;
+      return { getValues: () => rows, getFormulas: () => rows.map(r => r.map(() => '')) };
+    },
+    getRange: (r, c, nr = 1, nc = 1) => ({
+      getValues: () => {
+        if (tag === 'chg' && r >= 2) stats.chgBodyReads++;
+        if (tag === 'src') stats.srcReads++;
+        return rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc));
+      },
+      getFormulas: () => {
+        if (tag === 'chg' && r >= 2) stats.chgBodyReads++;
+        return rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc).map(() => ''));
+      },
+      setValues: arr => {
+        arr.forEach((rv, i) => {
+          while (rows.length < r + i) rows.push([]);
+          rv.forEach((val, j) => { rows[r - 1 + i][c - 1 + j] = val; });
+        });
+      }
+    }),
+    appendRow: rv => { rows.push(rv); }
+  });
+  const sheets = {
+    'Transaction Log': makeSheet(txRows, 'tx'),
+    'Change Log': makeSheet(chgRows, 'chg'),
+    'Source Log': makeSheet([['Source ID', 'Parse Status']], 'src'),
+    'Categories': makeSheet([['Category Name']], 'cat'),
+    'Config': makeSheet([['Key', 'Value']], 'cfg')
+  };
+  const sandbox = {
+    console, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Set, Map,
+    Utilities: { getUuid: () => 'perf-12345678', formatDate: () => '2026-12-24T13:50:00+05:30' },
+    LockService: { getScriptLock: () => ({ waitLock: () => {}, hasLock: () => true, releaseLock: () => {} }) },
+    CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty: () => {} }) },
+    Session: { getActiveUser: () => ({ getEmail: () => 'owner@example.com' }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
+    SpreadsheetApp: { flush: () => {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(gs, sandbox);
+  sandbox.verifyRequestAuth_ = () => {};
+  sandbox.openPfisSpreadsheet_ = () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://example.com' });
+
+  // Routine note + review approval edit on a non-conflict row should NOT scan full Txn Log, Change Log body, Source Log, Categories, or Config
+  const res = sandbox.PFIS_MOBILE_UPDATE_TXN({
+    sessionTicket: 't-perf',
+    requestId: 'req-perf-1',
+    transactionId: 'TXN-42',
+    receiptOnly: true,
+    reason: 'Added lunch purpose',
+    updates: { userNotes: 'Team lunch', reviewStatus: 'Approved', validationFlag: 'VALID', needsReview: false }
+  });
+  assert.strictEqual(res.success, true);
+  assert.strictEqual(res.data.receiptOnly, true);
+  assert.strictEqual(txRows[42][7], 'Team lunch');
+  assert.strictEqual(chgRows.length, 202, 'Change Log row appended cleanly at tail');
+  assert.strictEqual(stats.txDataRange, 0, 'PFIS_MOBILE_UPDATE_TXN must not call full Transaction Log getDataRange()');
+  assert.strictEqual(stats.chgBodyReads, 0, 'appendChangeLogRows_ must append directly without scanning Change Log history');
+  assert.strictEqual(stats.srcReads, 0, 'Routine edit on non-conflict row must skip scanning Source Log');
+  assert.strictEqual(stats.catReads, 0, 'Edit without category change must skip reading Categories');
+  assert.strictEqual(stats.cfgReads, 0, 'Edit without account change must skip reading Config');
+
+  console.log('[PASS] Update hot-path performance (narrow row read, O(1) Change Log append, lazy sheet reads, receiptOnly)');
+}
+testUpdatePerformanceHotPath();

@@ -10255,6 +10255,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         .PFIS_MOBILE_ARCHIVE_TXN({
           sessionTicket: SESSION_TICKET,
           requestId: generateUuid(),
+          receiptOnly: true,
           transactionId: txnId,
           period: state.period,
           viewMode: state.viewMode,
@@ -15654,7 +15655,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             btn.disabled = false; btn.textContent = archiveLabel; errEl.textContent = err.message || 'Server error.';
           })
           .PFIS_MOBILE_ARCHIVE_TXN({
-            sessionTicket: SESSION_TICKET, requestId: generateUuid(), transactionId: txnId,
+            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason
           });
       });
@@ -17158,7 +17159,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             document.getElementById('editErr').textContent = err.message || 'Server error.';
           })
           .PFIS_MOBILE_UPDATE_TXN({
-            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: !(saveRule && nextMerchantTrim), transactionId: txnId,
+            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason,
             updates: {
               txnType: nextType, category: nextCat, merchant: nextMerchantTrim,
@@ -17215,7 +17216,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             showToast('err', 'Archive Failed', em);
           })
           .PFIS_MOBILE_ARCHIVE_TXN({
-            sessionTicket: SESSION_TICKET, requestId: generateUuid(), transactionId: txnId,
+            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason
           });
       });
@@ -17230,7 +17231,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         })
         .withFailureHandler(err => renderErrorBanner((err && err.message) || 'Server error while restoring transaction.'))
         .PFIS_MOBILE_RESTORE_TXN({
-          sessionTicket: SESSION_TICKET, requestId: generateUuid(), transactionId: txnId,
+          sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
           period: state.period, viewMode: state.viewMode, reason: 'Restored from Rejected & Archive Log via Web App'
         });
     }

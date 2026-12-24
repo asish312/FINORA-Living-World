@@ -1237,31 +1237,34 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
     }
 
     const ss = openPfisSpreadsheet_();
-    const categoryMap = readCategories_(ss, warnings);
-    const configData = updates.accountCode !== undefined ? readConfigSheet_(ss, warnings) : null;
     const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
     if (!sheet) throw new Error('Transaction Log sheet not found.');
 
-    const values = sheet.getDataRange().getValues();
-    if (values.length < 2) throw new Error('Transaction Log is empty.');
-
-    const colCount = values[0].length;
-    const idx = buildHeaderIndex_(values[0]);
-    const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
-
-    let targetRowIdx = -1;
-    for (let r = 1; r < values.length; r++) {
-      if (String(values[r][cId] || '').trim() === txnId) {
-        targetRowIdx = r;
-        break;
-      }
-    }
-    if (targetRowIdx === -1) {
+    const found = findTxnRowById_(sheet, txnId);
+    if (!found) {
       return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found.');
     }
+    const colCount = found.colCount;
+    const idx = found.idx;
+    const cId = found.cId;
+    const rowNum = found.rowNum;
+    const originalRow = found.originalRow;
+    const row = originalRow.slice();
 
-    const row = values[targetRowIdx].slice();
-    const rowNum = targetRowIdx + 1;
+    // Load Categories / Config lazily only when the edit actually changes them.
+    const cCatCol = findCol_(idx, ['category'], 6, colCount);
+    const oldCatLow = cCatCol !== -1 ? formatRawCellForAudit_(row[cCatCol]).toLowerCase() : '';
+    const needsCategoryLookup = updates.category !== undefined && (String(updates.category || '').trim() || 'Uncategorized').toLowerCase() !== oldCatLow;
+    const cAccCol = findCol_(idx, ['account', 'account code'], 10, colCount);
+    const oldAccVal = cAccCol !== -1 ? formatRawCellForAudit_(row[cAccCol]) : '';
+    const needsConfigLookup = updates.accountCode !== undefined && String(updates.accountCode || '').trim() !== '' && String(updates.accountCode || '').trim() !== oldAccVal;
+    const categoryMap = needsCategoryLookup ? readCategories_(ss, warnings) : null;
+    const configData = needsConfigLookup ? readConfigSheet_(ss, warnings) : null;
+
+    // Capture pre-edit conflict state so we skip scanning Source Log for routine edits.
+    const cPreFlagCol = findCol_(idx, ['validation flag'], 26, colCount);
+    const oldFlagBeforeEdit = cPreFlagCol !== -1 ? formatRawCellForAudit_(row[cPreFlagCol]).toUpperCase() : '';
+    const wasConflictOrDup = oldFlagBeforeEdit === 'SOURCE_CONFLICT' || oldFlagBeforeEdit === 'DUPLICATE_CANDIDATE' || oldFlagBeforeEdit === 'DUPLICATE';
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     const changedFields = [];
@@ -1444,7 +1447,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         setRowCell(cAudit, prevAudit ? (prevAudit + '\n' + entry) : entry);
       }
 
-      writeChangedTxnCells_(sheet,rowNum,values[targetRowIdx],row,modifiedCols,cId);
+      writeChangedTxnCells_(sheet,rowNum,originalRow,row,modifiedCols,cId);
     }
 
     appendChangeLogRows_(ss, changedFields.map(cf => ({
@@ -1460,7 +1463,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
 
     const nextFlagUp = updates.validationFlag !== undefined ? String(updates.validationFlag).trim().toUpperCase() : '';
     const nextRevUp = updates.reviewStatus !== undefined ? String(updates.reviewStatus).trim().toUpperCase() : '';
-    if (nextFlagUp === 'VALID' || nextRevUp === 'RESOLVED' || nextRevUp === 'APPROVED') {
+    if (wasConflictOrDup && (nextFlagUp === 'VALID' || nextRevUp === 'RESOLVED' || nextRevUp === 'APPROVED')) {
       syncLinkedConflictSources_(ss, txnId, 'RESOLVED', false, actor, reason, clientReqId, warnings);
     }
 
@@ -1530,10 +1533,14 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
     const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
     if (!sheet) throw new Error('Transaction Log sheet not found.');
 
-    const values = sheet.getDataRange().getValues();
-    const colCount = values[0].length;
-    const idx = buildHeaderIndex_(values[0]);
-    const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+    const found = findTxnRowById_(sheet, txnId);
+    if (!found) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found.');
+    }
+    const headers = found.headers;
+    const colCount = found.colCount;
+    const idx = found.idx;
+    const cId = found.cId;
     const cRev = findCol_(idx, ['review status'], 19, colCount);
     const cFlag = findCol_(idx, ['validation flag'], 26, colCount);
     const cNeeds = findCol_(idx, ['needs review'], 14, colCount);
@@ -1543,21 +1550,12 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
     const cUpdated = findCol_(idx, ['last updated at'], 28, colCount);
     const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
 
-    let targetRowIdx = -1;
-    for (let r = 1; r < values.length; r++) {
-      if (String(values[r][cId] || '').trim() === txnId) {
-        targetRowIdx = r;
-        break;
-      }
-    }
-    if (targetRowIdx === -1) {
-      return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found.');
-    }
-
-    const row = values[targetRowIdx].slice();
-    const rowNum = targetRowIdx + 1;
+    const originalRow = found.originalRow;
+    const row = originalRow.slice();
+    const rowNum = found.rowNum;
     const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
     const oldFlag = cFlag !== -1 ? String(row[cFlag] || '').trim().toUpperCase() : '';
+    const wasConflictOrDup = oldFlag === 'SOURCE_CONFLICT' || oldFlag === 'DUPLICATE_CANDIDATE' || oldFlag === 'DUPLICATE';
     if (oldStatus.toUpperCase().startsWith('REJECTED') || oldFlag === 'REJECTED' || oldFlag === 'DUPLICATE_REJECTED') {
       return buildResponse_(false, 409, null, reqId, warnings, 'Transaction is already archived/rejected.');
     }
@@ -1581,9 +1579,9 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
       const nextAudit = (row[cAudit] ? String(row[cAudit]) + ' | ' : '') + nowIso + ' ARCHIVED (' + reason + ')';
       setArchiveCell(cAudit, nextAudit);
     }
-    writeChangedTxnCells_(sheet,rowNum,values[targetRowIdx],row,modifiedCols,cId);
+    writeChangedTxnCells_(sheet,rowNum,originalRow,row,modifiedCols,cId);
 
-    appendRejectedArchiveFullRow_(ss, values[0], row, warnings);
+    appendRejectedArchiveFullRow_(ss, headers, row, warnings);
 
     appendChangeLogRow_(ss, {
       txnId: txnId,
@@ -1596,7 +1594,9 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
       requestId: clientReqId
     }, warnings);
 
-    syncLinkedConflictSources_(ss, txnId, 'REJECTED', true, actor, reason, clientReqId, warnings);
+    if (wasConflictOrDup) {
+      syncLinkedConflictSources_(ss, txnId, 'REJECTED', true, actor, reason, clientReqId, warnings);
+    }
 
     checkAndRecordRequestId_(clientReqId, { transactionId: txnId });
 
@@ -1604,6 +1604,15 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
     pfisLog_('INFO', 'PFIS_MOBILE_ARCHIVE_TXN', reqId, 'Archived transaction', { txnId: txnId });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
+    if (req.receiptOnly === true) {
+      return buildResponse_(true, 200, {
+        transactionId: txnId,
+        archivedRowNum: rowNum,
+        reviewStatus: 'Rejected - Duplicate',
+        validationFlag: 'REJECTED',
+        receiptOnly: true
+      }, reqId, warnings, null);
+    }
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -1658,10 +1667,13 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
     if (!sheet) throw new Error('Transaction Log sheet not found.');
 
-    const values = sheet.getDataRange().getValues();
-    const colCount = values[0].length;
-    const idx = buildHeaderIndex_(values[0]);
-    const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+    const found = findTxnRowById_(sheet, txnId);
+    if (!found) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found in Transaction Log.');
+    }
+    const colCount = found.colCount;
+    const idx = found.idx;
+    const cId = found.cId;
     const cRev = findCol_(idx, ['review status'], 19, colCount);
     const cFlag = findCol_(idx, ['validation flag'], 26, colCount);
     const cNeeds = findCol_(idx, ['needs review'], 14, colCount);
@@ -1671,19 +1683,9 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     const cUpdated = findCol_(idx, ['last updated at'], 28, colCount);
     const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
 
-    let targetRowIdx = -1;
-    for (let r = 1; r < values.length; r++) {
-      if (String(values[r][cId] || '').trim() === txnId) {
-        targetRowIdx = r;
-        break;
-      }
-    }
-    if (targetRowIdx === -1) {
-      return buildResponse_(false, 404, null, reqId, warnings, 'Transaction not found in Transaction Log.');
-    }
-
-    const row = values[targetRowIdx].slice();
-    const rowNum = targetRowIdx + 1;
+    const originalRow = found.originalRow;
+    const row = originalRow.slice();
+    const rowNum = found.rowNum;
     const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
@@ -1705,7 +1707,7 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
       const nextAudit = (row[cAudit] ? String(row[cAudit]) + '\n' : '') + nowIso + ' | RESTORED (' + reason + ')';
       setRestoreCell(cAudit, nextAudit);
     }
-    writeChangedTxnCells_(sheet,rowNum,values[targetRowIdx],row,modifiedCols,cId);
+    writeChangedTxnCells_(sheet,rowNum,originalRow,row,modifiedCols,cId);
 
     cleanupRejectedArchiveRow_(ss, txnId, warnings);
 
@@ -1726,6 +1728,9 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     pfisLog_('INFO', 'PFIS_MOBILE_RESTORE_TXN', reqId, 'Restored transaction', { txnId: txnId });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
+    if (req.receiptOnly === true) {
+      return buildResponse_(true, 200, { transactionId: txnId, receiptOnly: true }, reqId, warnings, null);
+    }
     const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
@@ -8265,6 +8270,32 @@ function writeChangedTxnCells_(sheet,rowNum,original,next,modified,idCol) {
   write();
 }
 
+/**
+ * Fast single-row lookup in Transaction Log: reads only row 1 headers + the ID column,
+ * then fetches just the matching row (avoids full 43-column getDataRange() on every edit).
+ */
+function findTxnRowById_(sheet, txnId) {
+  const lastRow = Math.max(0, Number(sheet.getLastRow()) || 0);
+  const colCount = Math.max(0, Number(sheet.getLastColumn()) || 0);
+  if (lastRow < 2 || colCount < 1) return null;
+  const headers = sheet.getRange(1, 1, 1, colCount).getValues()[0];
+  const idx = buildHeaderIndex_(headers);
+  const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
+  if (cId < 0) return null;
+  const idColVals = sheet.getRange(2, cId + 1, lastRow - 1, 1).getValues();
+  const target = String(txnId || '').trim();
+  let rowNum = -1;
+  for (let r = 0; r < idColVals.length; r++) {
+    if (String(idColVals[r][0] || '').trim() === target) {
+      rowNum = r + 2;
+      break;
+    }
+  }
+  if (rowNum === -1) return null;
+  const originalRow = sheet.getRange(rowNum, 1, 1, colCount).getValues()[0];
+  return { headers: headers, idx: idx, colCount: colCount, cId: cId, rowNum: rowNum, originalRow: originalRow };
+}
+
 function appendSafeRow_(sheet, row, keyColIndex, ignorableCheckboxCols) {
   const col = Number(keyColIndex) > 0 ? Math.floor(Number(keyColIndex)) : 1;
   const ignoreCols = Array.isArray(ignorableCheckboxCols) ? ignorableCheckboxCols : [];
@@ -8272,17 +8303,20 @@ function appendSafeRow_(sheet, row, keyColIndex, ignorableCheckboxCols) {
   let targetRow = lastUsedRow + 1;
 
   if (lastUsedRow > 1) {
-    const width = Math.max(col, row.length, Number(sheet.getLastColumn()) || col);
-    const range = sheet.getRange(2, 1, lastUsedRow - 1, width);
-    const values = range.getValues();
-    const formulas = range.getFormulas();
-    for (let r = 0; r < values.length; r++) {
-      const key = values[r][col - 1];
+    // Fast path: scan only the key column instead of reading all values + formulas across the entire sheet.
+    const keyVals = sheet.getRange(2, col, lastUsedRow - 1, 1).getValues();
+    let width = 0;
+    for (let r = 0; r < keyVals.length; r++) {
+      const key = keyVals[r][0];
       if (!(key === '' || key === null || key === undefined || (typeof key === 'string' && key.trim() === ''))) continue;
+      if (!width) width = Math.max(col, row.length, Number(sheet.getLastColumn()) || col);
+      const rowRange = sheet.getRange(r + 2, 1, 1, width);
+      const rowValues = rowRange.getValues()[0];
+      const rowFormulas = rowRange.getFormulas()[0];
       let blank = true;
       for (let c = 0; c < width; c++) {
-        if (formulas[r][c]) { blank = false; break; }
-        const val = values[r][c];
+        if (rowFormulas[c]) { blank = false; break; }
+        const val = rowValues[c];
         if (val === '' || val === null || val === undefined || (typeof val === 'string' && val.trim() === '')) continue;
         if (val === false && ignoreCols.indexOf(c + 1) >= 0) continue;
         blank = false;
@@ -8463,14 +8497,13 @@ function appendChangeLogRows_(ss, items, warnings) {
     return row;
   });
 
-  const targetRow = appendSafeRow_(sheet, rows[0], 1, []);
-  if (rows.length > 1) {
-    const endRow = targetRow + rows.length - 1;
-    if (endRow > sheet.getMaxRows()) {
-      sheet.insertRowsAfter(sheet.getMaxRows(), endRow - sheet.getMaxRows());
-    }
-    sheet.getRange(targetRow + 1, 1, rows.length - 1, lastCol).setValues(rows.slice(1).map(row=>row.map(literalSheetValue_)));
+  // Change Log is append-only (no checkbox formulas): write straight to lastRow + 1 in O(1).
+  const targetRow = Math.max(1, Number(sheet.getLastRow()) || 1) + 1;
+  const endRow = targetRow + rows.length - 1;
+  if (endRow > sheet.getMaxRows()) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), endRow - sheet.getMaxRows());
   }
+  sheet.getRange(targetRow, 1, rows.length, lastCol).setValues(rows.map(row => row.map(literalSheetValue_)));
 }
 
 /**
