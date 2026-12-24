@@ -25,6 +25,7 @@ Source:
 - `src/mobile-app/MobileDataService.gs`
 - `src/mobile-app/AIAdvisor.gs`
 - `src/mobile-app/Index.html`
+- `src/mobile-app/appsscript.json` (manifest pinned to `USER_DEPLOYING` / `MYSELF`)
 - `tests/mobile-app/VerificationSuite.gs`
 
 Procedure:

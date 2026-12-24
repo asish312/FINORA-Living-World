@@ -27,3 +27,4 @@ jobs:
         with:
           node-version: '22'
       - run: node tests/mobile-app/companion.test.js
+      - run: node --test tests/mobile-app/auth-boundary.test.js

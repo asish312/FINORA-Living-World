@@ -13,6 +13,9 @@ const PFIS_TIMEZONE = 'Asia/Kolkata';
 const PFIS_MAX_LIMIT = 50;
 const PFIS_TICKET_TTL_SEC = 21600; // 6 hours
 const PFIS_IDEMPOTENCY_TTL_SEC = 600; // 10 minutes
+const PFIS_DEFAULT_UNAUTH_REDIRECT_URL = 'https://finora.hello-ishavipanda.workers.dev/';
+const PFIS_ACCESS_LOG_SHEET = 'FINORA_ACCESS_LOG';
+const PFIS_ACCESS_LOG_MAX_ROWS = 2000;
 
 const PFIS_ALLOWED_SECTIONS = {
   spend: true,
@@ -271,9 +274,72 @@ function pfisLog_(level, fnName, reqId, message, meta) {
   }
 }
 
+function pfisAuthError_(code, detail, meta) {
+  pfisLog_('ERROR', 'assertOwnerAccess_', 'auth', '[' + code + '] ' + detail, meta);
+  const err = new Error('Unauthorized: [' + code + '] ' + detail);
+  err.authCode = code;
+  err.isAuthError = true;
+  return err;
+}
+
+/**
+ * Reads PFIS_ALLOWED_EMAILS live from Script Properties and validates syntax.
+ * Absent/blank keeps FINORA in strict owner-only mode (active === effective).
+ * Invalid or unreadable non-empty values fail closed.
+ */
+function getAllowedEmailsPolicy_(props) {
+  let raw = null;
+  try {
+    raw = props.getProperty('PFIS_ALLOWED_EMAILS');
+  } catch (e) {
+    return {
+      valid: false,
+      restricted: true,
+      users: [],
+      issue: 'Unable to read PFIS_ALLOWED_EMAILS from Script Properties.'
+    };
+  }
+  const parsed = parseWorldEmails_(raw);
+  return {
+    valid: parsed.valid,
+    restricted: parsed.restricted,
+    users: parsed.users,
+    issue: parsed.valid ? '' : 'PFIS_ALLOWED_EMAILS requires valid comma-separated Google account emails in Script Properties.'
+  };
+}
+
+/**
+ * Returns the validated HTTPS URL used to route unauthorized web-app visitors.
+ * Defaults to the configured public FINORA URL.
+ */
+function getUnauthRedirectUrl_() {
+  let legacyFallback = PFIS_DEFAULT_UNAUTH_REDIRECT_URL;
+  try {
+    const legacy = String(PropertiesService.getScriptProperties().getProperty('PFIS_UNAUTH_REDIRECT_URL') || '').trim();
+    if (legacy && /^https:\/\/[^\s"'<>`]+$/i.test(legacy)) legacyFallback = legacy;
+  } catch (e) {}
+  return worldUnauthRedirectUrl_(legacyFallback) || PFIS_DEFAULT_UNAUTH_REDIRECT_URL;
+}
+
 function assertOwnerAccess_() {
-  if (typeof Session === 'undefined') return;
+  if (typeof Session === 'undefined') return null;
+
+  let props = null;
+  try {
+    props = PropertiesService.getScriptProperties();
+  } catch (e) {
+    throw pfisAuthError_('FN-AUTH-01', 'Script Properties could not be read for authorization.', {});
+  }
+
+  const policy = getAllowedEmailsPolicy_(props);
+  if (!policy.valid) {
+    throw pfisAuthError_('FN-AUTH-01', 'PFIS_ALLOWED_EMAILS is invalid or unavailable. ' + policy.issue, {
+      issue: policy.issue
+    });
+  }
+
   requireWorldAccess_();
+
   let effective = '';
   let active = '';
   try {
@@ -287,23 +353,69 @@ function assertOwnerAccess_() {
     active = '';
   }
 
-  const props = PropertiesService.getScriptProperties();
-  const allowEmptyActive = parseBoolSetting_(props.getProperty('PFIS_ALLOW_EMPTY_ACTIVE_USER'), false);
-  const allowList = String(props.getProperty('PFIS_ALLOWED_EMAILS') || '').trim().toLowerCase();
-  const allowed = allowList ? allowList.split(',').map(s => s.trim()).filter(Boolean) : [];
-
   if (!active) {
-    if (allowEmptyActive && effective) return;
-    throw new Error('Unauthorized: Unable to verify active Google account. Ensure Web App access is restricted to "Only myself".');
+    throw pfisAuthError_(
+      'FN-AUTH-02',
+      'Unable to verify active Google account. Ensure Web App access is restricted to "Only myself".',
+      { hasEffective: Boolean(effective), restricted: policy.restricted }
+    );
   }
-  if (allowed.length) {
-    if (allowed.indexOf(active) === -1 && (!effective || active !== effective)) {
-      throw new Error('Unauthorized: Account is not in PFIS_ALLOWED_EMAILS.');
+  if (policy.restricted) {
+    if (policy.users.indexOf(active) === -1 && (!effective || active !== effective)) {
+      throw pfisAuthError_('FN-AUTH-03', 'Account is not in PFIS_ALLOWED_EMAILS.', {
+        activeDomain: active.split('@')[1] || '',
+        allowedCount: policy.users.length
+      });
     }
-    return;
+    return { email: active, role: effective && active === effective ? 'owner' : 'allowed' };
   }
   if (!effective || active !== effective) {
-    throw new Error('Unauthorized: This PFIS ledger is restricted to the workbook owner.');
+    throw pfisAuthError_('FN-AUTH-04', 'This PFIS ledger is restricted to the workbook owner.', {
+      activeDomain: active.split('@')[1] || '',
+      hasEffective: Boolean(effective)
+    });
+  }
+  return { email: active, role: 'owner' };
+}
+
+function sanitizeAccessLogCell_(value) {
+  const str = String(value === null || value === undefined ? '' : value).trim();
+  return /^[=+\-@]/.test(str) ? "'" + str : str;
+}
+
+/**
+ * Opt-in audit log for authorized web-app opens (enabled only when FINORA_ACCESS_LOG=TRUE).
+ * Never throws so logging issues cannot block authorized access.
+ */
+function logAuthorizedAccess_(accessInfo) {
+  let lock = null;
+  try {
+    if (typeof PropertiesService === 'undefined' || typeof LockService === 'undefined') return false;
+    const enabled = parseBoolSetting_(PropertiesService.getScriptProperties().getProperty('FINORA_ACCESS_LOG'), false);
+    if (!enabled) return false;
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(500)) return false;
+    const book = openPfisSpreadsheet_();
+    const sheet = book.getSheetByName(PFIS_ACCESS_LOG_SHEET) || book.insertSheet(PFIS_ACCESS_LOG_SHEET);
+    const header = ['Opened at', 'Google account', 'Access', 'Event'];
+    if (!sheet.getLastRow()) {
+      sheet.appendRow(header);
+    } else if (sheet.getRange(1, 1, 1, 4).getValues()[0].join('|') !== header.join('|')) {
+      return false;
+    }
+    const email = accessInfo && accessInfo.email ? accessInfo.email : 'Unavailable';
+    const role = accessInfo && accessInfo.role ? accessInfo.role : 'authorized';
+    sheet.appendRow([new Date(), sanitizeAccessLogCell_(email), sanitizeAccessLogCell_(role), 'App opened']);
+    if (sheet.getLastRow() > PFIS_ACCESS_LOG_MAX_ROWS + 1) {
+      sheet.deleteRows(2, sheet.getLastRow() - (PFIS_ACCESS_LOG_MAX_ROWS + 1));
+    }
+    SpreadsheetApp.flush();
+    return true;
+  } catch (e) {
+    pfisLog_('WARN', 'logAuthorizedAccess_', 'auth', 'Access log unavailable.');
+    return false;
+  } finally {
+    if (lock && typeof lock.hasLock === 'function' && lock.hasLock()) lock.releaseLock();
   }
 }
 
@@ -9361,30 +9473,137 @@ function testFinancialAccuracyReconciliation() {
 // BEGIN YUTORI ACCESS
 // Generated from asish312/YUTORI/universe by scripts/universe.mjs. Do not edit.
 // Additional project restriction. This never grants access to a workbook.
+function parseWorldEmails_(raw) {
+  const text = String(raw === null || raw === undefined ? '' : raw).trim();
+  if (!text) return { valid: true, restricted: false, users: [] };
+  const entries = text
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+  const valid =
+    entries.length > 0 &&
+    entries.every((email) => /^[^\s@,;*]+@[^\s@,;*]+\.[^\s@,;*]+$/.test(email));
+  return {
+    valid,
+    restricted: true,
+    users: valid ? entries.filter((email, i) => entries.indexOf(email) === i) : []
+  };
+}
+
 function requireWorldAccess_() {
-  const raw = String(
-    PropertiesService.getScriptProperties().getProperty('WORLD_ALLOWED_USERS') || ''
-  ).trim();
-  if (!raw) return;
-  const users = raw.split(',').map((email) => email.trim().toLowerCase());
+  let raw = '';
+  try {
+    raw = String(
+      PropertiesService.getScriptProperties().getProperty('WORLD_ALLOWED_USERS') || ''
+    ).trim();
+  } catch (_) {
+    throw Error('Access restricted. This account cannot open this world.');
+  }
+  const policy = parseWorldEmails_(raw);
+  if (!policy.restricted) return;
   const active = String(Session.getActiveUser().getEmail() || '')
     .trim()
     .toLowerCase();
-  if (
-    !users.every((email) => /^[^\s@,;*]+@[^\s@,;*]+\.[^\s@,;*]+$/.test(email)) ||
-    !active ||
-    !users.includes(active)
-  ) {
+  if (!policy.valid || !active || !policy.users.includes(active)) {
     throw Error('Access restricted. This account cannot open this world.');
   }
 }
 
-// Return only destinations and opted-in dates, never identities or service credentials.
-function worldLinks_() {
+function worldEscapeHtml_(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// Unified HTTPS-only redirect URL for unauthorized web-app visitors.
+function worldUnauthRedirectUrl_(fallbackUrl) {
+  const isHttps = (url) => /^https:\/\/[^\s"'<>`]+$/i.test(url);
+  try {
+    const raw = String(
+      PropertiesService.getScriptProperties().getProperty('UNAUTH_REDIRECT_URL') || ''
+    ).trim();
+    if (raw && isHttps(raw)) return raw;
+  } catch (_) {}
+  const fallback = String(fallbackUrl || '').trim();
+  return fallback && isHttps(fallback) ? fallback : '';
+}
+
+// Shared HtmlService-safe unauthorized redirect (or restricted) card.
+// Never pass emails, credentials, or raw exception messages into options.
+function worldUnauthorizedPage_(options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const appName = String(opts.appName || 'App').trim() || 'App';
+  const safeName = worldEscapeHtml_(appName);
+  const safeHint = worldEscapeHtml_(opts.hint || 'This account does not have access.');
+  const safeCode = worldEscapeHtml_(opts.code || 'AUTH-DENIED');
+  const safeReqId = worldEscapeHtml_(opts.reqId || '');
+  const accent = /^#[0-9a-f]{6}$/i.test(String(opts.accent || '')) ? opts.accent : '#34F5C5';
+  const redirectUrl = opts.redirectUrl
+    ? /^https:\/\/[^\s"'<>`]+$/i.test(String(opts.redirectUrl).trim())
+      ? String(opts.redirectUrl).trim()
+      : ''
+    : worldUnauthRedirectUrl_(opts.fallbackUrl);
+  const metaRefresh = redirectUrl
+    ? '<meta http-equiv="refresh" content="2;url=' + worldEscapeHtml_(redirectUrl) + '">'
+    : '';
+  const bodyAction = redirectUrl
+    ? '<p>Taking you to the public ' +
+      safeName +
+      ' experience…</p><a class="btn" href="' +
+      worldEscapeHtml_(redirectUrl) +
+      '" target="_top" rel="noopener noreferrer">' +
+      worldEscapeHtml_(opts.buttonLabel || 'Continue to ' + appName) +
+      '</a>'
+    : '<p>Sign in with an authorized Google account or contact the owner.</p>';
+  const redirectScript = redirectUrl
+    ? '<script>(function(){var target=' +
+      JSON.stringify(redirectUrl).replace(/</g, '\\u003c') +
+      ';try{if(window.top&&window.top!==window){window.top.location.replace(target);return;}}catch(_){}try{window.location.replace(target);}catch(_){}})();</script>'
+    : '';
+  const html =
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
+    metaRefresh +
+    '<title>' +
+    safeName +
+    (redirectUrl ? ' — Redirecting' : ' — Access restricted') +
+    '</title>' +
+    '<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse at top,#10203a,#070B14 70%);color:#F1F5F9;font:15px/1.6 system-ui,-apple-system,sans-serif}.card{max-width:420px;width:100%;padding:28px;border:1px solid rgba(255,255,255,.14);border-radius:18px;background:rgba(13,21,38,.92);box-shadow:0 20px 50px rgba(0,0,0,.45)}h1{margin:0 0 8px;font-size:1.35rem;color:' +
+    accent +
+    '}p{margin:8px 0;color:#CBD5E1}.btn{display:inline-block;margin-top:16px;padding:11px 18px;border-radius:10px;background:' +
+    accent +
+    ';color:#070B14;font-weight:600;text-decoration:none}.meta{margin-top:14px;font:12px ui-monospace,monospace;color:#94A3B8}</style>' +
+    '</head><body><main class="card">' +
+    '<h1>' +
+    (redirectUrl ? 'Redirecting to ' + safeName : safeName) +
+    '</h1>' +
+    '<p>' +
+    safeHint +
+    '</p>' +
+    bodyAction +
+    '<p class="meta">Ref: ' +
+    safeCode +
+    (safeReqId ? ' · ' + safeReqId : '') +
+    '</p></main>' +
+    redirectScript +
+    '</body></html>';
+  return HtmlService.createHtmlOutput(html)
+    .setTitle(safeName + (redirectUrl ? ' — Redirecting' : ' — Access restricted'))
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT)
+    .addMetaTag(
+      'viewport',
+      'width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover'
+    );
+}
+
+// Return only destinations and opted-in dates/redacted pulses, never identities or credentials.
+function worldLinks_(hideSky) {
   const properties = PropertiesService.getScriptProperties();
   return encodeURIComponent(
     JSON.stringify({
-      sky: worldSync_(),
+      sky: hideSky ? {} : worldSync_(),
       yutori: properties.getProperty('YUTORI_URL'),
       family: properties.getProperty('GROWINGTOGETHER_URL'),
       finora: properties.getProperty('FINORA_URL')
@@ -9404,12 +9623,78 @@ function worldSync_(kind, collect) {
       .toLowerCase();
     if (!address || address !== String(Session.getActiveUser().getEmail()).trim().toLowerCase())
       return {};
-    if (!kind) return UniverseSky.snapshot();
+    if (!kind) return worldSnapshot_(UniverseSky.snapshot());
     const dates = collect();
     if (Array.isArray(dates)) UniverseSky.publish(kind, dates);
   } catch (_) {
     console.warn('Universe sync unavailable. Check library permissions and settings.');
   }
   return {};
+}
+
+// Optional owner-only redacted Life Pulse publisher (status/booleans/counts only).
+function worldPulse_(world, collect) {
+  try {
+    if (typeof UniverseSky === 'undefined' || typeof UniverseSky.publishPulse !== 'function')
+      return false;
+    const address = String(
+      PropertiesService.getScriptProperties().getProperty('WORLD_SYNC_EMAIL') || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!address || address !== String(Session.getActiveUser().getEmail()).trim().toLowerCase())
+      return false;
+    const payload = collect();
+    if (payload && typeof payload === 'object') {
+      UniverseSky.publishPulse(world, payload);
+      return true;
+    }
+  } catch (_) {
+    console.warn('Universe pulse unavailable. Check library permissions and settings.');
+  }
+  return false;
+}
+
+// Check the library boundary again before any data reaches a template or guide.
+// Old or malformed library versions cannot add arbitrary fields to the page.
+function worldSnapshot_(raw) {
+  const result = {};
+  const today = new Date().toISOString().slice(0, 10);
+  function validDay(day) {
+    if (
+      typeof day !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+      day.slice(0, 4) !== today.slice(0, 4)
+    )
+      return false;
+    const date = new Date(day + 'T00:00:00Z');
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+  }
+  for (const kind of ['habit', 'memory', 'win']) {
+    if (Array.isArray(raw?.[kind])) result[kind] = [...new Set(raw[kind].filter(validDay))].sort();
+  }
+  const pulse = {};
+  const count = (n) => Number.isInteger(n) && n >= 0 && n <= 9999;
+  const { family, yutori, finora } = raw?.pulse || {};
+  if (family?.updatedAt === today && typeof family.careDueSoon === 'boolean')
+    pulse.family = { updatedAt: today, careDueSoon: family.careDueSoon };
+  if (
+    yutori?.updatedAt === today &&
+    typeof yutori.habitObservedToday === 'boolean' &&
+    count(yutori.openCount)
+  )
+    pulse.yutori = {
+      updatedAt: today,
+      habitObservedToday: yutori.habitObservedToday,
+      openCount: yutori.openCount
+    };
+  if (
+    finora?.updatedAt === today &&
+    ['calm', 'watch', 'review'].includes(finora.status) &&
+    count(finora.reviewCount)
+  )
+    pulse.finora = { updatedAt: today, status: finora.status, reviewCount: finora.reviewCount };
+  if (Object.keys(pulse).length) result.pulse = pulse;
+  return result;
 }
 // END YUTORI ACCESS

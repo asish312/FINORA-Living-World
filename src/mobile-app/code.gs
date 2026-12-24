@@ -12,7 +12,8 @@ function doGet(e) {
   if (e && e.parameter && !e.parameter.viewMode) e.parameter.viewMode = 'budget_month';
   try {
     pfisLog_('INFO', 'doGet', reqId, 'FINORA v1.0.0 GET request received.');
-    assertOwnerAccess_();
+    const accessInfo = assertOwnerAccess_();
+    if (typeof logAuthorizedAccess_ === 'function') logAuthorizedAccess_(accessInfo);
 
     const template = HtmlService.createTemplateFromFile('Index');
     template.worldLinks = worldLinks_();
@@ -30,23 +31,75 @@ function doGet(e) {
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT)
       .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover');
   } catch (err) {
+    const authCode = detectAuthErrorCode_(err);
+    if (authCode) {
+      pfisLog_('WARN', 'doGet', reqId, 'Unauthorized access redirected', { authCode: authCode });
+      return buildUnauthorizedRedirectHtml_(authCode, reqId);
+    }
     pfisLog_('ERROR', 'doGet', reqId, 'Failed to render FINORA web app', {
       error: safeErrorMessage_(err)
     });
-    const safeMsg = String(safeErrorMessage_(err))
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+    const safeMsg = typeof worldEscapeHtml_ === 'function' ? worldEscapeHtml_(safeErrorMessage_(err)) : escapeHtml_(safeErrorMessage_(err));
     return HtmlService.createHtmlOutput(
       '<!DOCTYPE html><html><body style="font-family:Inter,sans-serif;background:#070B14;color:#F1F5F9;padding:24px;">' +
-      '<h2 style="font-family:Space Grotesk,sans-serif;color:#34F5C5;">FINORA — Access or Load Error</h2>' +
+      '<h2 style="font-family:Space Grotesk,sans-serif;color:#34F5C5;">FINORA — Load Error</h2>' +
       '<p>' + safeMsg + '</p>' +
-      '<p style="color:#9AA8BA;font-size:12px;">Ref: ' + reqId + '</p>' +
+      '<p style="color:#9AA8BA;font-size:12px;">Ref: ' + escapeHtml_(reqId) + '</p>' +
       '</body></html>'
     )
       .setTitle('FINORA — Error')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
   }
+}
+
+function escapeHtml_(value) {
+  return typeof worldEscapeHtml_ === 'function'
+    ? worldEscapeHtml_(value)
+    : String(value === null || value === undefined ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function detectAuthErrorCode_(err) {
+  if (!err) return '';
+  if (err.authCode && /^FN-AUTH-0[1-5]$/.test(String(err.authCode))) {
+    return String(err.authCode);
+  }
+  const msg = String(err.message || err);
+  const match = /\[(FN-AUTH-0[1-5])\]/.exec(msg);
+  if (match) return match[1];
+  if (/cannot open this world/i.test(msg)) return 'FN-AUTH-05';
+  if (err.isAuthError === true) return 'FN-AUTH-04';
+  return '';
+}
+
+function resolveUnauthorizedRedirectUrl_() {
+  const fallback = 'https://finora.hello-ishavipanda.workers.dev/';
+  const candidate = typeof getUnauthRedirectUrl_ === 'function' ? String(getUnauthRedirectUrl_() || '').trim() : fallback;
+  return /^https:\/\/[^\s"'<>`]+$/i.test(candidate) ? candidate : fallback;
+}
+
+function buildUnauthorizedRedirectHtml_(authCode, reqId) {
+  const redirectUrl = resolveUnauthorizedRedirectUrl_();
+  const hints = {
+    'FN-AUTH-01': 'Access policy is temporarily unavailable or invalid.',
+    'FN-AUTH-02': 'Your signed-in Google account could not be verified.',
+    'FN-AUTH-03': 'This Google account does not have access to this private FINORA ledger.',
+    'FN-AUTH-04': 'This private FINORA ledger is restricted to its owner.',
+    'FN-AUTH-05': 'This Google account does not have access to this world.'
+  };
+  return worldUnauthorizedPage_({
+    appName: 'FINORA',
+    hint: hints[authCode] || hints['FN-AUTH-04'],
+    code: authCode || 'FN-AUTH-04',
+    reqId: reqId || '',
+    redirectUrl: redirectUrl,
+    accent: '#34F5C5',
+    buttonLabel: 'Continue to FINORA'
+  });
 }
 
 
