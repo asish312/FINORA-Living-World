@@ -2666,3 +2666,180 @@ function testUpgradedLoadingScreenContract() {
   console.log('[PASS] Upgraded loading screen CSS/HTML motion & progress contracts');
 }
 testUpgradedLoadingScreenContract();
+
+function testDataHealthQueueUpgrades() {
+  const gs = read('src/mobile-app/MobileDataService.gs');
+  const html = read('src/mobile-app/Index.html');
+
+  // Flush-before-receipt invariant on new bulk endpoint
+  const bulkStart = gs.indexOf('function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(');
+  const bulkNext = gs.indexOf('\nfunction ', bulkStart + 1);
+  const bulkBody = gs.slice(bulkStart, bulkNext);
+  assert.ok(bulkStart >= 0 && bulkBody.indexOf('SpreadsheetApp.flush()') < bulkBody.indexOf('if (req.receiptOnly === true)'), 'PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS must flush before compact receipt');
+  assert.ok(bulkBody.indexOf('if (req.receiptOnly === true)') < bulkBody.indexOf('const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP'), 'PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS must bypass bootstrap for receiptOnly');
+
+  const txHeaders = [
+    'Transaction ID', 'DateTime', 'Amount', 'Bank', 'Account Type', 'Merchant', 'Category', 'User Notes',
+    'Txn Type', 'Instrument', 'Account', 'Card Name', 'Is Recurring', 'Is Internal Transfer', 'Needs Review',
+    'Counterparty', 'Ref No', 'Schema Version', 'Batch ID', 'Review Status', 'Review Reason', 'Reviewed By',
+    'Reviewed At', 'Rule Applied', 'Rule Type', 'Category Confidence', 'Validation Flag', 'Created At',
+    'Last Updated At', 'Original Text', 'Source ID', 'Message Hash', 'Canonical Key', 'Is Investment',
+    'Merchant Cleaned', 'Is Card Payment', 'Flow Direction', 'Currency', 'Audit Trail', 'Budget Month', 'Income Month', 'DateTime Precision', 'Verified by Gemini'
+  ];
+  const blankRow = () => Array(txHeaders.length).fill('');
+  const makeRow = o => {
+    const r = blankRow();
+    r[0] = o.id; r[1] = o.dt || '2026-12-23 12:00:00'; r[2] = o.amount !== undefined ? o.amount : -7098;
+    r[3] = o.bank || 'SBI'; r[4] = 'Credit Card'; r[5] = o.merchant || 'R for Rabbit'; r[6] = o.category || 'Shopping';
+    r[7] = o.notes || ''; r[8] = 'expense'; r[9] = 'Credit Card'; r[10] = o.account || '';
+    r[14] = Boolean(o.needsReview); r[19] = o.reviewStatus || 'Approved'; r[26] = o.validationFlag || 'VALID';
+    r[34] = o.merchantCleaned || (o.merchant || 'r for rabbit').toLowerCase(); r[37] = 'INR'; r[39] = '2026-12'; r[40] = '2026-12';
+    return r;
+  };
+  const txRows = [
+    txHeaders,
+    makeRow({ id: '202612-089', amount: -7098, merchant: 'RFORRABBIT', account: 'SBI_CASHBACK_CC' }),
+    makeRow({ id: '202612-090', amount: -7098, merchant: 'R for Rabbit', account: '' }),
+    makeRow({ id: '202612-091', amount: -500, merchant: 'Already Done', account: 'SBI_CASHBACK_CC', reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' }),
+    makeRow({ id: '202612-092', amount: -320, merchant: 'Coffee Place', account: 'SBI_CASHBACK_CC', notes: '' })
+  ];
+  const qHeaders = [
+    'Queue ID', 'Run ID', 'Queued At IST', 'Action Type', 'Transaction ID', 'Canonical Txn ID',
+    'Field', 'Old Value', 'New Value', 'Reason', 'Evidence Source Ref', 'Status', 'Executed At IST', 'Script Notes'
+  ];
+  const qRows = [qHeaders,
+    ['AQ-OLD-PENDING', 'RUN-0', '2026-12-01 09:00:00', 'ARCHIVE_DUPLICATE', '202612-091', '202612-089', '', '', '', 'Already resolved duplicate', '', 'PENDING', '', 'stale obsolete'],
+    ['AQ-INSERT', 'RUN-1', '2026-12-24 09:53:00', 'INSERT_TXN', 'NEW', '', 'Transaction', '', '2026-12-23 18:31:56 | -1093.00 | SBI_CASHBACK_CC | FirstClub | Food & dining | Dinner', 'User confirmed unlogged SBI alert', 'Gmail 1a2a2fe7e5c7eccd', 'USER_APPROVED', '', ''],
+    ['AQ-DUP-SAFE', 'RUN-1', '2026-12-24 09:53:00', 'ARCHIVE_DUPLICATE', '202612-090', '202612-089', '', '', '', 'Confirmed Order #799884 dup', 'SRC-dup', 'USER_APPROVED', '', ''],
+    ['AQ-NOTE-SAFE', 'RUN-1', '2026-12-24 09:54:00', 'ENRICH_NOTE', '202612-092', '', 'User Notes', '', '[AI] Morning latte', 'Receipt match', 'Gmail', 'PENDING', '', '']
+  ];
+  // Append 65 newer EXECUTED rows to confirm old pending items are never dropped by 60-row cap
+  for (let i = 0; i < 65; i++) {
+    qRows.push(['AQ-HIST-' + i, 'RUN-H', '2026-12-24 10:00:00', 'ENRICH_NOTE', '202612-089', '', 'User Notes', '', '[AI] Historical', 'Closed', '', 'EXECUTED', '2026-12-24 10:01:00', '']);
+  }
+
+  const changeRows = [['Change ID', 'Transaction ID', 'Changed At', 'Target Table', 'Actor', 'Field', 'Old Value', 'New Value', 'Reason', 'Request ID']];
+  const srcRows = [['Source ID', 'Received At', 'Source Type', 'Sender', 'Subject', 'Raw Body', 'Source Hash', 'Parser Version', 'Parse Status', 'Extracted Amount', 'Extracted Date', 'Extracted Date Precision', 'Extracted Account/Card Identifier', 'Extracted Merchant', 'Extracted Reference No', 'Linked Txn ID', 'Ingested At', 'Processing Error', 'Archived Flag', 'Notes', 'Request ID', 'Batch ID']];
+  const archRows = [txHeaders.slice()];
+  const makeMockSheet = rows => ({
+    _rows: rows,
+    getLastRow: () => rows.length,
+    getLastColumn: () => rows[0].length,
+    getMaxRows: () => 500,
+    getMaxColumns: () => rows[0].length,
+    insertRowsAfter: () => {},
+    deleteRow: rowNum => { rows.splice(rowNum - 1, 1); },
+    getDataRange: () => ({ getValues: () => rows, getFormulas: () => rows.map(r => r.map(() => '')) }),
+    getRange: (r, c, nr = 1, nc = 1) => ({
+      getValues: () => rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc)),
+      getFormulas: () => rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc).map(() => '')),
+      setValue: v => { rows[r - 1][c - 1] = v; },
+      setValues: arr => {
+        arr.forEach((rv, i) => {
+          while (rows.length < r + i) rows.push([]);
+          rv.forEach((val, j) => { rows[r - 1 + i][c - 1 + j] = val; });
+        });
+      }
+    }),
+    appendRow: rv => { rows.push(rv); }
+  });
+  const sheets = {
+    'Transaction Log': makeMockSheet(txRows),
+    'AI Action Queue': makeMockSheet(qRows),
+    'Change Log': makeMockSheet(changeRows),
+    'Source Log': makeMockSheet(srcRows),
+    'Rejected & Archive Log': makeMockSheet(archRows),
+    'Categories': makeMockSheet([['Category Name', 'Expense Nature', 'Essentiality', 'Active'], ['Food & dining', 'Discretionary', 'Want', true], ['Shopping', 'Discretionary', 'Want', true]]),
+    'Config': makeMockSheet([['Key', 'Value'], ['ACCOUNT_ALIAS|SBI_CASHBACK_CC|SBI|Credit Card|SBI Cashback', 'active']])
+  };
+  const propStore = {};
+  const sandbox = {
+    console, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Set, Map,
+    Utilities: {
+      getUuid: () => 'up-uuid-' + Math.random().toString(16).slice(2, 10),
+      formatDate: (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-12-24' : (fmt === 'yyyyMMdd' ? '20261224' : (fmt === 'yyyyMMddHHmmss' ? '20261224100000' : '2026-12-24 10:00:00'))
+    },
+    LockService: { getScriptLock: () => ({ waitLock: () => {}, hasLock: () => true, releaseLock: () => {} }) },
+    CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => propStore[k] || null, setProperty: (k, v) => { propStore[k] = v; } }) },
+    Session: { getActiveUser: () => ({ getEmail: () => 'owner@example.com' }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
+    SpreadsheetApp: {
+      flush: () => {},
+      openById: () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://example.com' }),
+      getActiveSpreadsheet: () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://example.com' })
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(gs, sandbox);
+  sandbox.verifyRequestAuth_ = () => {};
+  sandbox.openPfisSpreadsheet_ = () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://example.com' });
+  sandbox.readConfigSheet_ = () => ({ accountResolution: [{ account: 'SBI_CASHBACK_CC', bank: 'SBI', accountType: 'Credit Card', cardName: 'SBI Cashback', instrument: 'Credit Card' }] });
+
+  // 1. readAiActionQueue_ retains ALL pending rows even with 65 newer closed rows & marks stale rows
+  const parsedQueue = sandbox.readAiActionQueue_(sandbox.openPfisSpreadsheet_(), []);
+  assert.strictEqual(parsedQueue.filter(x => x.isPending).length, 4, 'All 4 open queue rows must be retained despite >60 newer closed rows');
+  assert.strictEqual(parsedQueue.filter(x => !x.isPending).length, 60, 'Closed history remains capped at 60');
+  assert.strictEqual(parsedQueue.find(x => x.queueId === 'AQ-OLD-PENDING').isStale, true, 'Obsolete pending row flagged isStale');
+
+  // 2. Cross-deduplication removes unmapped alert when ARCHIVE_DUPLICATE is pending for same txn
+  const deduped = sandbox.suppressIntegrityItemsCoveredByQueue_({
+    actionableLooseEndsCount: 1,
+    unresolvedCount: 1,
+    structuredGroups: [{ key: 'unmapped_accounts', count: 1, severity: 'Medium', status: 'Needs Mapping', items: [{ transactionId: '202612-090', merchant: 'R for Rabbit' }] }]
+  }, parsedQueue.filter(x => x.isPending));
+  assert.strictEqual(deduped.actionableLooseEndsCount, 0, 'Duplicate pending in queue must not double-count as unmapped');
+  assert.strictEqual(deduped.suppressedByQueueCount, 1);
+  assert.strictEqual(deduped.structuredGroups[0].items.length, 0);
+
+  // 3. INSERT_TXN inserts pipe-delimited alert and rejects duplicate retry with 409
+  const insRes = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+    sessionTicket: 't-up', requestId: 'req-ins-1', queueId: 'AQ-INSERT', action: 'APPROVE_APPLY', receiptOnly: true
+  });
+  assert.strictEqual(insRes.success, true, 'INSERT_TXN should succeed: ' + (insRes && insRes.error));
+  assert.strictEqual(txRows.length, 6, 'New transaction row appended');
+  assert.strictEqual(txRows[5][2], -1093);
+  assert.strictEqual(txRows[5][5], 'FirstClub');
+  assert.strictEqual(txRows[5][6], 'Food & dining');
+  assert.strictEqual(srcRows.length, 2, 'Source Log row appended for INSERT_TXN');
+  assert.strictEqual(qRows[2][11], 'EXECUTED', 'INSERT_TXN queue status marked EXECUTED');
+
+  // Reset status to simulate a duplicate INSERT_TXN proposal and verify 409 guard
+  qRows.push(['AQ-INSERT-DUP', 'RUN-2', '2026-12-24 10:05:00', 'INSERT_TXN', 'NEW', '', 'Transaction', '', '2026-12-23 18:31:56 | -1093.00 | SBI_CASHBACK_CC | FirstClub | Food & dining | Retry', 'Duplicate alert', 'Gmail', 'PENDING', '', '']);
+  const dupInsRes = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+    sessionTicket: 't-up', requestId: 'req-ins-dup', queueId: 'AQ-INSERT-DUP', action: 'APPROVE_APPLY', receiptOnly: true
+  });
+  assert.strictEqual(dupInsRes.success, false, 'Duplicate INSERT_TXN must be blocked');
+  assert.strictEqual(dupInsRes.status, 409);
+
+  // 4. Bulk CLEAN_OBSOLETE marks AQ-OLD-PENDING SUPERSEDED without touching fresh open items
+  const cleanRes = sandbox.PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS({
+    sessionTicket: 't-up', requestId: 'req-bulk-clean', action: 'CLEAN_OBSOLETE', receiptOnly: true
+  });
+  assert.strictEqual(cleanRes.success, true);
+  assert.strictEqual(cleanRes.data.supersededCount, 1);
+  assert.strictEqual(qRows[1][11], 'SUPERSEDED');
+
+  // 5. Bulk APPLY_SAFE executes safe ARCHIVE_DUPLICATE + ENRICH_NOTE, skips AQ-INSERT-DUP
+  const applyRes = sandbox.PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS({
+    sessionTicket: 't-up', requestId: 'req-bulk-safe', action: 'APPLY_SAFE', receiptOnly: true
+  });
+  assert.strictEqual(applyRes.success, true);
+  assert.strictEqual(applyRes.data.appliedCount, 2, 'Safe ARCHIVE_DUPLICATE and ENRICH_NOTE applied');
+  assert.strictEqual(applyRes.data.skippedCount, 1, 'INSERT_TXN safely skipped from APPLY_SAFE');
+  assert.strictEqual(txRows[2][19], 'Rejected - Duplicate');
+  assert.strictEqual(txRows[4][7], '[AI] Morning latte');
+
+  // 6. Bulk DISMISS closes remaining open queue items
+  const dismissRes = sandbox.PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS({
+    sessionTicket: 't-up', requestId: 'req-bulk-dismiss', action: 'DISMISS', receiptOnly: true
+  });
+  assert.strictEqual(dismissRes.success, true);
+  assert.strictEqual(dismissRes.data.dismissedCount, 1);
+
+  // 7. Data Health UI renders bulk controls, side-by-side duplicate diff, structured chips & Audit Logs search
+  const uiChecks = ['bulkResolveAiQueue', 'Clean Obsolete', 'Apply Safe', 'Archive:', 'Keep:', 'parseSchedulerInsightChips_', 'Audit Logs', 'Search merchant, amount, reason', 'openQuickRuleSheet', 'toggleTrustSelectAll'];
+  uiChecks.forEach(token => assert.ok(html.includes(token), 'Index.html should include upgraded Data Health feature: ' + token));
+
+  console.log('[PASS] Data Health INSERT_TXN, queue cross-dedupe, pending retention & bulk resolve upgrades');
+}
+testDataHealthQueueUpgrades();

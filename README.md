@@ -59,6 +59,7 @@ flowchart TD
 - **Purpose:** Ask for missing expense context when requested by the backend, even for recognized merchants without trusted Purpose. Locked-device deferral and integrity conflicts may postpone questions.
 - **Duplicates:** Replay and supported matches reuse the existing transaction. Ambiguous date-only same-channel alerts remain review candidates.
 - **Verification:** The optional daily Gemini Task checks Gmail evidence and proposes corrections. `Verified by Gemini` tracks email verification, not Category or Purpose completeness. The Transaction Engine itself does not call Gemini.
+- **Data Health (real conflicts only):** Data Health surfaces only unresolved conflicts, duplicate candidates, and open `AI Action Queue` proposals (including `INSERT_TXN` with duplicate guards, cross-deduplication of queued `ARCHIVE_DUPLICATE` rows against `Unmapped`, and bulk `Apply Safe` / `Clean Obsolete` / `Dismiss` / approve actions). Rejected and archived records stay passively in **Audit Logs** (searchable on demand or when a cash reconciliation gap appears) rather than requiring manual daily review.
 
 [Ingestion contract](docs/operations/ingestion-workflow.md) · [Shortcut setup](docs/integrations/ios-shortcut-setup.md) · [Daily verification prompt](prompts/gemini/daily-transaction-verifier.md)
 

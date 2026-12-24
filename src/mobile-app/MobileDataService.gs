@@ -830,10 +830,11 @@ function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, cur
     }
 
     const geminiStats = summarizeGeminiVerification_(ctx.transactions, pendingAiActions.length);
-    const integrityPayload = applyWaterfallToIntegrity_(
+    const baseWithWaterfall = applyWaterfallToIntegrity_(
       baseIntegrity,
       (periodAnalytics[viewMode] && periodAnalytics[viewMode][period]) ? periodAnalytics[viewMode][period].waterfall : null
     );
+    const integrityPayload = suppressIntegrityItemsCoveredByQueue_(baseWithWaterfall, pendingAiActions);
     if (integrityPayload) {
       integrityPayload.geminiVerification = geminiStats;
     }
@@ -6484,32 +6485,176 @@ function readAiActionQueue_(ss, warnings) {
   const cNotes = findCol_(idx, ['script notes', 'notes'], 13, colCount);
 
   const items = [];
+  const nowMs = Date.now();
   for (let r = 1; r < values.length; r++) {
     const row = values[r];
     const qId = String(cQid !== -1 ? row[cQid] : '').trim();
     const txnId = String(cTxnId !== -1 ? row[cTxnId] : '').trim();
     if (!qId && !txnId) continue;
     const rawStatus = String(cStatus !== -1 ? row[cStatus] : 'PENDING').trim().toUpperCase() || 'PENDING';
+    const isPending = rawStatus === 'PENDING' || rawStatus === 'NEEDS_CONFIRMATION' || rawStatus === 'OPEN' || rawStatus === 'USER_APPROVED';
+    const queuedAtRaw = cQueuedAt !== -1 ? row[cQueuedAt] : '';
+    const queuedAtStr = formatRawCellForAudit_(queuedAtRaw);
+    const reasonStr = String(cReason !== -1 ? row[cReason] : '').trim();
+    const notesStr = String(cNotes !== -1 ? row[cNotes] : '').trim();
+    const queuedMs = queuedAtRaw instanceof Date ? queuedAtRaw.getTime() : Date.parse(String(queuedAtStr || '').replace(' ', 'T'));
+    const ageHours = (Number.isFinite(queuedMs) && queuedMs > 0) ? Math.max(0, Math.round(((nowMs - queuedMs) / 3600000) * 10) / 10) : null;
+    const isExplicitlyStale = /\b(stale|obsolete|superseded|already\s+(resolved|archived|applied))\b/i.test(notesStr + ' ' + reasonStr);
+    const isStale = isPending && (isExplicitlyStale || (ageHours !== null && ageHours >= 48));
     items.push({
       rowNum: r + 1,
       queueId: qId || ('AQ-ROW-' + (r + 1)),
       runId: String(cRunId !== -1 ? row[cRunId] : '').trim(),
-      queuedAt: formatRawCellForAudit_(cQueuedAt !== -1 ? row[cQueuedAt] : ''),
+      queuedAt: queuedAtStr,
       actionType: String(cType !== -1 ? row[cType] : '').trim().toUpperCase(),
       transactionId: txnId,
       canonicalTxnId: String(cCanonId !== -1 ? row[cCanonId] : '').trim(),
       field: String(cField !== -1 ? row[cField] : '').trim(),
       oldValue: formatRawCellForAudit_(cOld !== -1 ? row[cOld] : ''),
       newValue: formatRawCellForAudit_(cNew !== -1 ? row[cNew] : ''),
-      reason: String(cReason !== -1 ? row[cReason] : '').trim(),
+      reason: reasonStr,
       evidenceRef: String(cEvidence !== -1 ? row[cEvidence] : '').trim(),
       status: rawStatus,
-      isPending: rawStatus === 'PENDING' || rawStatus === 'NEEDS_CONFIRMATION' || rawStatus === 'OPEN',
+      isPending: isPending,
+      isStale: isStale,
+      ageHours: ageHours,
       executedAt: formatRawCellForAudit_(cExecAt !== -1 ? row[cExecAt] : ''),
-      scriptNotes: String(cNotes !== -1 ? row[cNotes] : '').trim()
+      scriptNotes: notesStr
     });
   }
-  return items.reverse().slice(0, 60);
+  const rev = items.reverse();
+  let closedKept = 0;
+  return rev.filter(it => {
+    if (it.isPending) return true;
+    if (closedKept >= 60) return false;
+    closedKept++;
+    return true;
+  });
+}
+
+/**
+ * Suppresses unmapped/duplicate Data Health noise when an open AI Action Queue proposal
+ * already covers the same transaction (e.g. ARCHIVE_DUPLICATE for an unmapped duplicate row).
+ */
+function suppressIntegrityItemsCoveredByQueue_(integrity, pendingAiActions) {
+  if (!integrity || !Array.isArray(pendingAiActions) || !pendingAiActions.length) return integrity;
+  const archiveByTxn = {};
+  pendingAiActions.forEach(it => {
+    if (it && it.isPending && it.actionType === 'ARCHIVE_DUPLICATE' && it.transactionId && it.transactionId !== 'NEW') {
+      archiveByTxn[String(it.transactionId).trim()] = it.queueId || true;
+    }
+  });
+  if (!Object.keys(archiveByTxn).length) return integrity;
+
+  let suppressedCount = 0;
+  const nextGroups = (integrity.structuredGroups || []).map(g => {
+    if (g.key !== 'unmapped_accounts' || !Array.isArray(g.items) || !g.items.length) return g;
+    const kept = g.items.filter(u => {
+      const tid = String(u && u.transactionId || '').trim();
+      if (tid && archiveByTxn[tid]) {
+        suppressedCount++;
+        return false;
+      }
+      return true;
+    });
+    if (kept.length === g.items.length) return g;
+    return Object.assign({}, g, {
+      count: kept.length,
+      severity: kept.length ? g.severity : 'Clean',
+      status: kept.length ? g.status : 'Clear',
+      suppressedByQueueCount: suppressedCount,
+      items: kept
+    });
+  });
+
+  if (!suppressedCount) return integrity;
+  const nextActionable = Math.max(0, Number(integrity.actionableLooseEndsCount || 0) - suppressedCount);
+  return Object.assign({}, integrity, {
+    actionableLooseEndsCount: nextActionable,
+    unresolvedCount: nextActionable,
+    suppressedByQueueCount: suppressedCount,
+    structuredGroups: nextGroups
+  });
+}
+
+/**
+ * Parses an INSERT_TXN proposal payload from AI Action Queue `New Value`.
+ * Supports JSON object OR pipe-delimited string:
+ *   YYYY-MM-DD HH:MM:SS | -1093.00 | SBI_CASHBACK_CC | FirstClub | Food & dining | Notes
+ */
+function parseAiInsertTxnPayload_(rawValue, reason, userNotesOverride, categoryMap, configData) {
+  const txt = String(rawValue || '').trim();
+  if (!txt) throw new Error('INSERT_TXN proposal has empty New Value payload.');
+
+  let parsed = null;
+  if (txt.charAt(0) === '{') {
+    const obj = JSON.parse(txt);
+    const signedRaw = parseNumber_(obj.amount !== undefined ? obj.amount : obj.signedAmount);
+    if (!signedRaw) throw new Error('INSERT_TXN JSON amount must be non-zero.');
+    parsed = {
+      dateTimeStr: String(obj.dateTime || ((obj.date || '') + ' ' + (obj.time || '12:00:00'))).trim(),
+      signedAmount: signedRaw,
+      accountCode: String(obj.accountCode || obj.account || '').trim(),
+      merchant: String(obj.merchant || '').trim(),
+      category: String(obj.category || 'Uncategorized').trim(),
+      notes: String(obj.notes || obj.userNotes || '').trim(),
+      txnType: String(obj.txnType || '').trim().toLowerCase(),
+      referenceNo: String(obj.referenceNo || obj.refNo || '').trim()
+    };
+  } else {
+    const parts = txt.split('|').map(s => s.trim());
+    if (parts.length < 4) {
+      throw new Error('INSERT_TXN New Value must use "YYYY-MM-DD HH:MM:SS | ±Amount | ACCOUNT_CODE | Merchant | Category | Notes".');
+    }
+    const signedRaw = parseNumber_(parts[1]);
+    if (!signedRaw) throw new Error('INSERT_TXN amount must be non-zero: ' + parts[1]);
+    parsed = {
+      dateTimeStr: parts[0],
+      signedAmount: signedRaw,
+      accountCode: parts[2] || '',
+      merchant: parts[3] || '',
+      category: parts[4] || 'Uncategorized',
+      notes: parts.slice(5).join(' | ').trim(),
+      txnType: '',
+      referenceNo: ''
+    };
+  }
+
+  const dtParts = parsed.dateTimeStr.split(/\s+/);
+  const dateStr = normalizeDateStr_(dtParts[0]);
+  if (!dateStr) throw new Error('INSERT_TXN date is invalid: ' + parsed.dateTimeStr);
+  const timeToken = dtParts[1] || '12:00:00';
+  const timeStr = /^\d{2}:\d{2}(:\d{2})?$/.test(timeToken) ? (timeToken.length === 5 ? timeToken + ':00' : timeToken) : '12:00:00';
+
+  const lowCat = String(parsed.category || '').toLowerCase();
+  const inferredType = parsed.txnType && PFIS_ALLOWED_TXN_TYPES[parsed.txnType]
+    ? parsed.txnType
+    : (parsed.signedAmount > 0
+      ? ((lowCat.indexOf('refund') !== -1 || lowCat.indexOf('cashback') !== -1) ? 'refund' : 'income')
+      : (lowCat.indexOf('investment') !== -1 || lowCat.indexOf('sip') !== -1 ? 'investment' : 'expense'));
+
+  const combinedNotes = userNotesOverride !== undefined && userNotesOverride !== ''
+    ? userNotesOverride
+    : (parsed.notes || String(reason || '').trim());
+
+  const validated = validateCreatePayload_({
+    amount: Math.abs(parsed.signedAmount),
+    txnType: inferredType,
+    date: dateStr,
+    time: timeStr,
+    merchant: parsed.merchant,
+    category: parsed.category,
+    accountCode: parsed.accountCode,
+    userNotes: combinedNotes,
+    referenceNo: parsed.referenceNo,
+    budgetMonth: dateStr.slice(0, 7),
+    incomeMonth: dateStr.slice(0, 7)
+  }, categoryMap, configData);
+
+  return {
+    validated: validated,
+    signedAmount: round2_(parsed.signedAmount < 0 ? -Math.abs(validated.amount) : Math.abs(validated.amount))
+  };
 }
 
 /**
@@ -6625,6 +6770,8 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     const cOld = findCol_(qIdx, ['old value'], 7, qColCount);
     const cNew = findCol_(qIdx, ['new value'], 8, qColCount);
     const cStatus = findCol_(qIdx, ['status'], 11, qColCount);
+    const cReasonCol = findCol_(qIdx, ['reason'], 9, qColCount);
+    const cEvidenceCol = findCol_(qIdx, ['evidence source ref', 'evidence', 'source ref'], 10, qColCount);
     const cExecAt = findCol_(qIdx, ['executed at ist', 'executed at'], 12, qColCount);
     const cNotes = findCol_(qIdx, ['script notes', 'notes'], 13, qColCount);
 
@@ -6641,14 +6788,16 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
 
     const qRow = qValues[qRowIdx];
     const qStatus = String(cStatus !== -1 ? qRow[cStatus] : '').trim().toUpperCase();
-    if (cStatus === -1 || !['PENDING','NEEDS_CONFIRMATION','OPEN'].includes(qStatus)) return buildResponse_(false,409,null,reqId,warnings,'Queue item is no longer open. Refresh before applying.');
+    if (cStatus === -1 || !['PENDING','NEEDS_CONFIRMATION','OPEN','USER_APPROVED'].includes(qStatus)) return buildResponse_(false,409,null,reqId,warnings,'Queue item is no longer open. Refresh before applying.');
     const qRowNum = qRowIdx + 1;
     const actionType = String(cType !== -1 ? qRow[cType] : '').trim().toUpperCase();
-    const txnId = String(cTxnId !== -1 ? qRow[cTxnId] : '').trim();
+    let txnId = String(cTxnId !== -1 ? qRow[cTxnId] : '').trim();
     const canonicalTxnId = String(cCanonId !== -1 ? qRow[cCanonId] : '').trim();
     const qField = String(cField !== -1 ? qRow[cField] : '').trim();
     const qNewVal = formatRawCellForAudit_(cNew !== -1 ? qRow[cNew] : '');
     const qOldVal = formatRawCellForAudit_(cOld !== -1 ? qRow[cOld] : '');
+    const qReason = String(cReasonCol !== -1 ? qRow[cReasonCol] : '').trim();
+    const qEvidence = String(cEvidenceCol !== -1 ? qRow[cEvidenceCol] : '').trim();
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const execIst = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
@@ -6678,19 +6827,130 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
 
       selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, clientReqId, warnings);
 
-      let txRowIdx = -1;
-      for (let r = 1; r < txValues.length; r++) {
-        if (String(txValues[r][cTxId] || '').trim() === txnId) {
-          txRowIdx = r;
-          break;
-        }
-      }
+      if (actionType === 'INSERT_TXN') {
+        const categoryMap = readCategories_(ss, warnings);
+        const configData = readConfigSheet_(ss, warnings);
+        const insertSpec = parseAiInsertTxnPayload_(qNewVal, qReason || reason, userNotes, categoryMap, configData);
+        const v = insertSpec.validated;
+        const signedAmt = insertSpec.signedAmount;
 
-      if (txRowIdx === -1) return buildResponse_(false,404,null,reqId,warnings,'Queued transaction not found.');
-      if (!['ARCHIVE_DUPLICATE','FIELD_UPDATE','ENRICH_NOTE'].includes(actionType)) return buildResponse_(false,400,null,reqId,warnings,'Unsupported queue proposal type.');
-      const liveReviewCol = findCol_(txIdx, ['review status'], 19, txColCount);
-      const liveFlagCol = findCol_(txIdx, ['validation flag'], 26, txColCount);
-      if (String(txValues[txRowIdx][liveReviewCol] || '').toUpperCase().startsWith('REJECTED') || ['DUPLICATE','DUPLICATE_REJECTED','REJECTED'].includes(String(txValues[txRowIdx][liveFlagCol] || '').toUpperCase())) return buildResponse_(false,409,null,reqId,warnings,'Transaction is archived or rejected. Use the explicit restore workflow.');
+        // Duplicate guard: refuse inserting if an active transaction already matches date + signed amount + (account or merchant).
+        const cDtCol = findCol_(txIdx, ['datetime', 'date'], 1, txColCount);
+        const cAmtCol = findCol_(txIdx, ['amount'], 2, txColCount);
+        const cMerchCol = findCol_(txIdx, ['merchant'], 5, txColCount);
+        const cAccCol = findCol_(txIdx, ['account', 'account code'], 10, txColCount);
+        const cRevCol = findCol_(txIdx, ['review status'], 19, txColCount);
+        const cFlagCol = findCol_(txIdx, ['validation flag'], 26, txColCount);
+        const normNewMerch = pfisNormalizeMerchant(v.merchant);
+        let existingDupId = '';
+        for (let r = 1; r < txValues.length; r++) {
+          const revUp = String(cRevCol !== -1 ? txValues[r][cRevCol] : '').toUpperCase();
+          const flUp = String(cFlagCol !== -1 ? txValues[r][cFlagCol] : '').toUpperCase();
+          if (revUp.indexOf('REJECTED') === 0 || flUp === 'DUPLICATE_REJECTED' || flUp === 'REJECTED') continue;
+          const rDate = formatDateCell_(cDtCol !== -1 ? txValues[r][cDtCol] : null);
+          const rAmt = parseNumber_(cAmtCol !== -1 ? txValues[r][cAmtCol] : 0);
+          if (rDate === v.date && Math.abs(rAmt - signedAmt) < 0.01) {
+            const rAcc = String(cAccCol !== -1 ? txValues[r][cAccCol] : '').trim().toLowerCase();
+            const rMerch = pfisNormalizeMerchant(cMerchCol !== -1 ? txValues[r][cMerchCol] : '');
+            if ((v.accountCode && rAcc === v.accountCode.toLowerCase()) || (normNewMerch && rMerch && (rMerch.indexOf(normNewMerch) !== -1 || normNewMerch.indexOf(rMerch) !== -1))) {
+              existingDupId = String(txValues[r][cTxId] || '').trim();
+              break;
+            }
+          }
+        }
+        if (existingDupId) {
+          return buildResponse_(false, 409, null, reqId, warnings, 'Matching transaction already exists (' + existingDupId + '). Dismiss this proposal or inspect before inserting.');
+        }
+
+        const now = new Date();
+        const newTxnId = 'TXN-AI-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
+        const srcId = 'SRC-AI-' + Utilities.getUuid().slice(0, 8).toUpperCase();
+        const batchId = 'BATCH-AI-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMdd');
+        appendTxnLogRow_(txSheet, {
+          transactionId: newTxnId,
+          dateTime: v.date + ' ' + v.time,
+          amount: signedAmt,
+          bank: v.bank,
+          accountType: v.accountType,
+          merchant: v.merchant,
+          category: v.category,
+          userNotes: v.userNotes,
+          txnType: v.txnType,
+          instrument: v.instrument,
+          account: v.accountCode,
+          cardName: v.cardName,
+          isRecurring: Boolean(v.isRecurring),
+          isInternalTransfer: v.txnType === 'transfer',
+          needsReview: false,
+          counterparty: v.merchant,
+          refNo: v.referenceNo,
+          schemaVersion: '1.0',
+          reviewStatus: 'Approved',
+          reviewReason: '',
+          reviewedBy: actor,
+          reviewedAt: nowIso,
+          ruleApplied: 'GEMINI_INSERT_TXN',
+          ruleType: 'AI_QUEUE_CONFIRMED',
+          categoryConfidence: '1.0',
+          validationFlag: 'VALID',
+          createdAt: nowIso,
+          lastUpdatedAt: nowIso,
+          originalText: qEvidence || qReason || 'Confirmed via AI Action Queue',
+          sourceId: srcId,
+          batchId: batchId,
+          messageHash: srcId,
+          canonicalKey: newTxnId,
+          merchantCleaned: pfisNormalizeMerchant(v.merchant) || v.merchant,
+          isInvestment: v.txnType === 'investment',
+          isCardPayment: v.txnType === 'card_payment',
+          flowDirection: signedAmt >= 0 ? 'INFLOW' : 'OUTFLOW',
+          auditTrail: nowIso + ' CREATED from AI Action Queue ' + queueId + ' by ' + actor,
+          budgetMonth: v.budgetMonth,
+          incomeMonth: v.incomeMonth,
+          dateTimePrecision: 'ACTUAL_DATETIME',
+          currency: 'INR',
+          verifiedByGemini: /gmail|email/i.test(qEvidence) ? 'Verified (Email)' : ''
+        });
+        appendSourceLogRow_(ss, {
+          sourceId: srcId,
+          receivedAt: nowIso,
+          sourceType: /gmail|email/i.test(qEvidence) ? 'EMAIL' : 'MANUAL',
+          sourceHash: srcId,
+          parserVersion: 'AI_QUEUE_V1',
+          parseStatus: 'ACCEPTED',
+          extractedAmount: v.amount,
+          extractedDate: v.date,
+          datePrecision: 'ACTUAL_DATETIME',
+          accountIdentifier: v.accountCode || v.bank || '',
+          extractedMerchant: v.merchant,
+          extractedReferenceNo: v.referenceNo,
+          linkedTransactionId: newTxnId,
+          ingestedAt: nowIso,
+          archived: false,
+          notes: 'Inserted from AI Action Queue ' + queueId + (qEvidence ? (' | ' + qEvidence) : ''),
+          requestId: clientReqId,
+          batchId: batchId
+        }, warnings);
+        txnId = newTxnId;
+        changeItems.push({
+          txnId: newTxnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+          field: 'ALL', oldValue: '', newValue: v.txnType + ' | ' + v.merchant + ' | ' + signedAmt,
+          reason: 'Confirmed INSERT_TXN ' + queueId + ': ' + reason, requestId: clientReqId
+        });
+      } else {
+        let txRowIdx = -1;
+        for (let r = 1; r < txValues.length; r++) {
+          if (String(txValues[r][cTxId] || '').trim() === txnId) {
+            txRowIdx = r;
+            break;
+          }
+        }
+
+        if (txRowIdx === -1) return buildResponse_(false,404,null,reqId,warnings,'Queued transaction not found.');
+        if (!['ARCHIVE_DUPLICATE','FIELD_UPDATE','ENRICH_NOTE'].includes(actionType)) return buildResponse_(false,400,null,reqId,warnings,'Unsupported queue proposal type.');
+        const liveReviewCol = findCol_(txIdx, ['review status'], 19, txColCount);
+        const liveFlagCol = findCol_(txIdx, ['validation flag'], 26, txColCount);
+        if (String(txValues[txRowIdx][liveReviewCol] || '').toUpperCase().startsWith('REJECTED') || ['DUPLICATE','DUPLICATE_REJECTED','REJECTED'].includes(String(txValues[txRowIdx][liveFlagCol] || '').toUpperCase())) return buildResponse_(false,409,null,reqId,warnings,'Transaction is archived or rejected. Use the explicit restore workflow.');
       if (actionType === 'ARCHIVE_DUPLICATE') {
         if (canonicalTxnId) {
           if (canonicalTxnId === txnId) return buildResponse_(false,400,null,reqId,warnings,'Canonical Txn ID must differ from the duplicate Transaction ID.');
@@ -6842,10 +7102,11 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
         writeChangedTxnCells_(txSheet,rowNum,txValues[txRowIdx],row,modifiedCols,cTxId);
         if (mayConfirm) syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', false, actor, reason, clientReqId, warnings);
       }
+      }
 
       if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('EXECUTED');
       if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
-      if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Applied via FINORA Web App by ' + actor + ' (' + reason + ')');
+      if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue((actionType === 'INSERT_TXN' ? ('Inserted ' + txnId + ' ') : 'Applied ') + 'via FINORA Web App by ' + actor + ' (' + reason + ')');
     }
 
     if (changeItems.length) {
@@ -6875,6 +7136,231 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     }, reqId, warnings, null);
   } catch (err) {
     console.error('PFIS_MOBILE_RESOLVE_AI_ACTION [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
+/**
+ * Bulk-resolves open AI Action Queue items in a single locked, audited pass:
+ * - CLEAN_OBSOLETE: marks stale/already-resolved/already-archived queue items SUPERSEDED.
+ * - DISMISS: marks selected (or all open) queue items REJECTED.
+ * - APPLY_SAFE: executes verified ARCHIVE_DUPLICATE (with valid surviving canonicalTxnId)
+ *               and ENRICH_NOTE (only on blank User Notes), skipping conflicts/INSERT_TXN.
+ */
+function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
+  const mutationStarted = Date.now();
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const action = String(req.action || 'CLEAN_OBSOLETE').trim().toUpperCase();
+    const queueIds = Array.isArray(req.queueIds) ? req.queueIds.map(x => String(x || '').trim()).filter(Boolean) : [];
+    const reason = String(req.reason || ('Bulk queue ' + action.toLowerCase() + ' via FINORA Data Health')).trim();
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (['CLEAN_OBSOLETE', 'DISMISS', 'APPLY_SAFE'].indexOf(action) === -1) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'Unsupported bulk AI queue action: ' + action);
+    }
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.processedCount !== undefined) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
+    }
+
+    const ss = openPfisSpreadsheet_();
+    const qSheet = ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue);
+    if (!qSheet || qSheet.getLastRow() < 2) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'AI Action Queue sheet not found or empty.');
+    }
+
+    const qValues = qSheet.getDataRange().getValues();
+    const qColCount = qValues[0].length;
+    const qIdx = buildHeaderIndex_(qValues[0]);
+    const cQid = findCol_(qIdx, ['queue id', 'id'], 0, qColCount);
+    const cType = findCol_(qIdx, ['action type', 'type'], 3, qColCount);
+    const cTxnId = findCol_(qIdx, ['transaction id', 'txn id'], 4, qColCount);
+    const cCanonId = findCol_(qIdx, ['canonical txn id', 'canonical transaction id', 'survivor id'], 5, qColCount);
+    const cNew = findCol_(qIdx, ['new value'], 8, qColCount);
+    const cReason = findCol_(qIdx, ['reason'], 9, qColCount);
+    const cStatus = findCol_(qIdx, ['status'], 11, qColCount);
+    const cExecAt = findCol_(qIdx, ['executed at ist', 'executed at'], 12, qColCount);
+    const cNotes = findCol_(qIdx, ['script notes', 'notes'], 13, qColCount);
+
+    const txSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    const txValues = (txSheet && txSheet.getLastRow() >= 2) ? txSheet.getDataRange().getValues() : [];
+    const txColCount = txValues.length ? txValues[0].length : 0;
+    const txIdx = txValues.length ? buildHeaderIndex_(txValues[0]) : {};
+    const cTxId = txValues.length ? findCol_(txIdx, ['transaction id', 'txn id', 'id'], 0, txColCount) : -1;
+    const cRev = txValues.length ? findCol_(txIdx, ['review status'], 19, txColCount) : -1;
+    const cFlag = txValues.length ? findCol_(txIdx, ['validation flag'], 26, txColCount) : -1;
+    const cNeeds = txValues.length ? findCol_(txIdx, ['needs review'], 14, txColCount) : -1;
+    const cRevReason = txValues.length ? findCol_(txIdx, ['review reason'], 20, txColCount) : -1;
+    const cRevBy = txValues.length ? findCol_(txIdx, ['reviewed by'], 21, txColCount) : -1;
+    const cRevAt = txValues.length ? findCol_(txIdx, ['reviewed at'], 22, txColCount) : -1;
+    const cUpd = txValues.length ? findCol_(txIdx, ['last updated at'], 28, txColCount) : -1;
+    const cUserNotes = txValues.length ? findCol_(txIdx, ['user notes', 'purpose', 'notes'], 7, txColCount) : -1;
+
+    const txRowById = {};
+    for (let r = 1; r < txValues.length; r++) {
+      const tid = String(cTxId !== -1 ? txValues[r][cTxId] : '').trim();
+      if (tid) txRowById[tid] = r;
+    }
+
+    const filterSet = {};
+    queueIds.forEach(id => { filterSet[id] = true; });
+    const hasFilter = queueIds.length > 0;
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const execIst = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const changeItems = [];
+    let appliedCount = 0;
+    let dismissedCount = 0;
+    let supersededCount = 0;
+    let skippedCount = 0;
+
+    for (let r = 1; r < qValues.length; r++) {
+      const qRow = qValues[r];
+      const qId = String(cQid !== -1 ? qRow[cQid] : '').trim() || ('AQ-ROW-' + (r + 1));
+      const qStatus = String(cStatus !== -1 ? qRow[cStatus] : '').trim().toUpperCase();
+      if (['PENDING', 'NEEDS_CONFIRMATION', 'OPEN', 'USER_APPROVED'].indexOf(qStatus) === -1) continue;
+      if (hasFilter && !filterSet[qId]) continue;
+
+      const qRowNum = r + 1;
+      const actionType = String(cType !== -1 ? qRow[cType] : '').trim().toUpperCase();
+      const txnId = String(cTxnId !== -1 ? qRow[cTxnId] : '').trim();
+      const canonicalTxnId = String(cCanonId !== -1 ? qRow[cCanonId] : '').trim();
+      const qNewVal = formatRawCellForAudit_(cNew !== -1 ? qRow[cNew] : '');
+      const qReasonStr = String(cReason !== -1 ? qRow[cReason] : '').trim();
+      const qNoteStr = String(cNotes !== -1 ? qRow[cNotes] : '').trim();
+      const txIdxRow = txnId && txRowById[txnId] !== undefined ? txRowById[txnId] : -1;
+      const isTxRejected = txIdxRow !== -1 && (
+        String(cRev !== -1 ? txValues[txIdxRow][cRev] : '').toUpperCase().indexOf('REJECTED') === 0 ||
+        ['DUPLICATE', 'DUPLICATE_REJECTED', 'REJECTED'].indexOf(String(cFlag !== -1 ? txValues[txIdxRow][cFlag] : '').toUpperCase()) !== -1
+      );
+
+      if (action === 'DISMISS') {
+        if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('REJECTED');
+        if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
+        if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Bulk dismissed by ' + actor + ': ' + reason);
+        dismissedCount++;
+        changeItems.push({ txnId: txnId || qId, targetTable: PFIS_SHEET_NAMES.aiActionQueue, actor: actor, field: 'status', oldValue: qStatus, newValue: 'REJECTED', reason: reason, requestId: clientReqId });
+        continue;
+      }
+
+      if (action === 'CLEAN_OBSOLETE') {
+        const markedStale = /\b(stale|obsolete|superseded|already\s+(resolved|archived|applied))\b/i.test(qNoteStr + ' ' + qReasonStr);
+        const targetGoneOrArchived = actionType !== 'INSERT_TXN' && (txIdxRow === -1 || isTxRejected);
+        const noteAlreadyFilled = actionType === 'ENRICH_NOTE' && txIdxRow !== -1 && cUserNotes !== -1 && String(txValues[txIdxRow][cUserNotes] || '').trim() === qNewVal;
+        if (hasFilter || markedStale || targetGoneOrArchived || noteAlreadyFilled) {
+          if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('SUPERSEDED');
+          if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
+          if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Auto-cleaned obsolete/superseded by ' + actor + ': ' + reason);
+          supersededCount++;
+          changeItems.push({ txnId: txnId || qId, targetTable: PFIS_SHEET_NAMES.aiActionQueue, actor: actor, field: 'status', oldValue: qStatus, newValue: 'SUPERSEDED', reason: reason, requestId: clientReqId });
+        } else {
+          skippedCount++;
+        }
+        continue;
+      }
+
+      // APPLY_SAFE: only ARCHIVE_DUPLICATE with valid surviving canonicalTxnId, or ENRICH_NOTE on blank notes.
+      if (actionType === 'ARCHIVE_DUPLICATE' && txSheet && txIdxRow !== -1 && !isTxRejected && canonicalTxnId && canonicalTxnId !== txnId && txRowById[canonicalTxnId] !== undefined) {
+        const canonIdx = txRowById[canonicalTxnId];
+        const canonRev = String(cRev !== -1 ? txValues[canonIdx][cRev] : '').toUpperCase();
+        const canonFlag = String(cFlag !== -1 ? txValues[canonIdx][cFlag] : '').toUpperCase();
+        if (canonRev.indexOf('REJECTED') === 0 || ['DUPLICATE', 'DUPLICATE_REJECTED', 'DUPLICATE_CANDIDATE', 'REJECTED'].indexOf(canonFlag) !== -1) {
+          skippedCount++;
+          continue;
+        }
+        const row = txValues[txIdxRow].slice();
+        const rowNum = txIdxRow + 1;
+        const modifiedCols = {};
+        const setTxCell = (colIdx, val) => {
+          if (colIdx < 0 || colIdx >= txColCount) return;
+          row[colIdx] = val;
+          modifiedCols[colIdx] = true;
+        };
+        const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
+        pfisSyncReviewState_(txSheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' }, {
+          row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
+        });
+        setTxCell(cRevReason, 'confirmed_duplicate_of:' + canonicalTxnId + ' | ' + reason);
+        setTxCell(cRevBy, actor);
+        setTxCell(cRevAt, nowIso);
+        setTxCell(cUpd, nowIso);
+        writeChangedTxnCells_(txSheet, rowNum, txValues[txIdxRow], row, modifiedCols, cTxId);
+        txValues[txIdxRow] = row;
+        appendRejectedArchiveFullRow_(ss, txValues[0], row, warnings);
+        relinkDuplicateSourcesToSurvivor_(ss, txnId, canonicalTxnId, actor, reason, clientReqId, warnings);
+        if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('EXECUTED');
+        if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
+        if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Bulk-applied safe duplicate archive by ' + actor);
+        appliedCount++;
+        changeItems.push({ txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor, field: 'reviewStatus', oldValue: oldRev, newValue: 'Rejected - Duplicate', reason: reason, requestId: clientReqId });
+      } else if (actionType === 'ENRICH_NOTE' && txSheet && txIdxRow !== -1 && !isTxRejected && cUserNotes !== -1 && !String(txValues[txIdxRow][cUserNotes] || '').trim() && qNewVal) {
+        const row = txValues[txIdxRow].slice();
+        const rowNum = txIdxRow + 1;
+        const modifiedCols = {};
+        row[cUserNotes] = qNewVal;
+        modifiedCols[cUserNotes] = true;
+        if (cUpd !== -1) { row[cUpd] = nowIso; modifiedCols[cUpd] = true; }
+        writeChangedTxnCells_(txSheet, rowNum, txValues[txIdxRow], row, modifiedCols, cTxId);
+        txValues[txIdxRow] = row;
+        if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('EXECUTED');
+        if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
+        if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Bulk-applied safe note enrichment by ' + actor);
+        appliedCount++;
+        changeItems.push({ txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor, field: 'userNotes', oldValue: '', newValue: qNewVal, reason: reason, requestId: clientReqId });
+      } else {
+        skippedCount++;
+      }
+    }
+
+    if (changeItems.length) appendChangeLogRows_(ss, changeItems, warnings);
+    const processedCount = appliedCount + dismissedCount + supersededCount;
+    checkAndRecordRequestId_(clientReqId, {
+      processedCount: processedCount,
+      appliedCount: appliedCount,
+      dismissedCount: dismissedCount,
+      supersededCount: supersededCount,
+      skippedCount: skippedCount
+    });
+    SpreadsheetApp.flush();
+
+    if (lock.hasLock()) lock.releaseLock();
+    if (req.receiptOnly === true) {
+      const elapsedMs = Date.now() - mutationStarted;
+      return buildResponse_(true, 200, {
+        processedCount: processedCount,
+        appliedCount: appliedCount,
+        dismissedCount: dismissedCount,
+        supersededCount: supersededCount,
+        skippedCount: skippedCount,
+        receiptOnly: true,
+        elapsedMs: elapsedMs
+      }, reqId, warnings, null);
+    }
+    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+    return buildResponse_(true, 200, {
+      processedCount: processedCount,
+      appliedCount: appliedCount,
+      dismissedCount: dismissedCount,
+      supersededCount: supersededCount,
+      skippedCount: skippedCount,
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();

@@ -51,11 +51,13 @@ Separate **verification metadata** from **audited financial changes**:
   - If a `PARSE_FAILED` row is clearly non-financial noise (credit-card bill reminder/statement notice without payment event, ticket booking confirmation, OTP, promo), mark `Parse Status = NON_FINANCIAL_IGNORED` and `Archived Flag = TRUE`.
 
 ### 2. Audited Changes via `AI Action Queue` (Executed by Apps Script or Web App Confirmation)
-For any financial/classification change or confirmed duplicate, **do NOT edit protected ledger fields directly and do NOT delete rows**. Instead, append a row to `AI Action Queue` with exact 14-column schema:
-`Queue ID`, `Run ID`, `Queued At (IST)`, `Action Type`, `Transaction ID`, `Canonical Txn ID` (if duplicate), `Field`, `Old Value`, `New Value`, `Reason`, `Evidence / Source Ref`, `Status` (`PENDING`), `Executed At (IST)`, `Script Notes`:
+For any financial/classification change, confirmed duplicate, or user-confirmed missing alert, **do NOT edit protected ledger fields directly and do NOT delete rows**. Instead, append a row to `AI Action Queue` with exact 14-column schema:
+`Queue ID`, `Run ID`, `Queued At (IST)`, `Action Type`, `Transaction ID`, `Canonical Txn ID` (if duplicate), `Field`, `Old Value`, `New Value`, `Reason`, `Evidence / Source Ref`, `Status` (`PENDING` or `USER_APPROVED` if already confirmed via user reply), `Executed At (IST)`, `Script Notes`:
 - `ENRICH_NOTE` — ONLY when `User Notes` (Col H) is blank AND a Gmail receipt/order confirmation clearly identifies the purchase (prefix `New Value` with `[AI] `).
 - `FIELD_UPDATE` — ONLY on **unapproved** rows (`Review Status` ≠ `Approved`) backed by the Evidence Hierarchy in Section B.
-- `ARCHIVE_DUPLICATE` — ONLY for **Confirmed Duplicates** meeting Section C criteria.
+- `ARCHIVE_DUPLICATE` — ONLY for **Confirmed Duplicates** meeting Section C criteria. Always populate `Canonical Txn ID` with the surviving row ID so Web App/bulk cleanup can relink sources safely and suppress duplicate `Unmapped` noise.
+- `INSERT_TXN` — ONLY for a confirmed unlogged bank/card alert (`Transaction ID = NEW`). Format `New Value` as pipe-delimited `YYYY-MM-DD HH:MM:SS | ±Amount | ACCOUNT_CODE | Merchant | Category | Notes` (or JSON object) so the Web App executes it cleanly with duplicate-insert guards.
+- **Obsolete queue housekeeping:** If an earlier `PENDING` row in `AI Action Queue` targets a transaction that is already archived/rejected or already matches `New Value`, mark its `Status = SUPERSEDED` (with short reason in `Script Notes`) rather than leaving stale alerts open.
 
 ### 3. Hard Bans (Never Violate)
 - **NEVER** directly edit `Approved` transactions in `Transaction Log` (if an `Approved` row appears wrong, flag Col O/U or surface under **Needs Your Tap**).
@@ -66,7 +68,7 @@ For any financial/classification change or confirmed duplicate, **do NOT edit pr
 ### 4. User Reply Execution Protocol (`All Y`, `1Y 2N`, `Skip`)
 When the user replies to a prior brief's **Needs Your Tap** items:
 1. Re-read the target row(s) first to confirm the `Transaction ID` and values have not changed since the brief ran.
-2. **On `Y` (Approved by user):** Queue the proposed action (`ARCHIVE_DUPLICATE`, `FIELD_UPDATE`, or `ENRICH_NOTE`) in `AI Action Queue` with `Reason = "User confirmed via brief ([Prior Run ID])"` — this is the ONLY permitted way to queue a change on an `Approved` row (still never direct-edit it).
+2. **On `Y` (Approved by user):** Queue the proposed action (`ARCHIVE_DUPLICATE`, `FIELD_UPDATE`, `ENRICH_NOTE`, or `INSERT_TXN`) in `AI Action Queue` with `Status = USER_APPROVED` and `Reason = "User confirmed via brief ([Prior Run ID])"` — this is the ONLY permitted way to queue a change on an `Approved` row (still never direct-edit it). Do not ask the user to re-type details already confirmed in the reply.
 3. **On `N` (Rejected by user):** Set `Needs Review = FALSE` and update `Review Reason` to `Dismissed by user ([YYYY-MM-DD]) — keep as-is` so it does not re-alert on future runs.
 4. **On `Skip`:** Leave untouched and retain in `Pending Watchlist`.
 

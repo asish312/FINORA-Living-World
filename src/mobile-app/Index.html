@@ -5479,6 +5479,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       drillReturn: null,
       trustPageSize: 10,
       trustFilter: 'all',
+      trustSelectedIds: {},
+      trustArchiveQuery: '',
       aiBriefExpanded: true,
       reviewQueueShowAll: false,
       journeyFilter: 'all',
@@ -21146,7 +21148,70 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function setTrustFilter(f) {
       state.trustFilter = f || 'all';
+      state.trustSelectedIds = {};
       renderIntegrityTab();
+    }
+
+    function setTrustArchiveQuery(q) {
+      state.trustArchiveQuery = String(q || '');
+      renderIntegrityTab();
+    }
+
+    function searchArchivedForGap(absGap) {
+      state.trustFilter = 'archived';
+      const rounded = Math.round(Math.abs(Number(absGap) || 0));
+      state.trustArchiveQuery = rounded > 0 ? String(rounded) : '';
+      renderIntegrityTab();
+    }
+
+    function toggleTrustSelectItem(key, ev) {
+      if (ev) ev.stopPropagation();
+      if (!key) return;
+      if (!state.trustSelectedIds) state.trustSelectedIds = {};
+      if (state.trustSelectedIds[key]) delete state.trustSelectedIds[key];
+      else state.trustSelectedIds[key] = true;
+      renderIntegrityTab();
+    }
+
+    function toggleTrustSelectAll(keysCsv, ev) {
+      if (ev) ev.stopPropagation();
+      const keys = String(keysCsv || '').split(',').filter(Boolean);
+      if (!state.trustSelectedIds) state.trustSelectedIds = {};
+      const allSelected = keys.length > 0 && keys.every(k => Boolean(state.trustSelectedIds[k]));
+      if (allSelected) keys.forEach(k => { delete state.trustSelectedIds[k]; });
+      else keys.forEach(k => { state.trustSelectedIds[k] = true; });
+      renderIntegrityTab();
+    }
+
+    function parseSchedulerInsightChips_(text) {
+      const s = String(text || '');
+      if (!s) return [];
+      const chips = [];
+      const srcM = s.match(/Source Log\s+([\d,]+)\s+rows/i);
+      if (srcM) {
+        const n = Number(srcM[1].replace(/,/g, '')) || 0;
+        chips.push({ lbl: 'Source Log', val: srcM[1] + ' / 2,500', cls: n >= 2500 ? 'warn' : 'ok' });
+      }
+      const chgM = s.match(/Change Log\s+([\d,]+)\s+rows/i);
+      if (chgM) {
+        const n = Number(chgM[1].replace(/,/g, '')) || 0;
+        chips.push({ lbl: 'Change Log', val: chgM[1] + ' / 2,500', cls: n >= 2500 ? 'warn' : 'ok' });
+      }
+      const opM = s.match(/MTD operating\s+(₹[\d,.]+)/i);
+      if (opM) chips.push({ lbl: 'MTD Operating', val: opM[1], cls: 'sky' });
+      const emiM = s.match(/EMIs?\s+(₹[\d,.]+)/i);
+      if (emiM) chips.push({ lbl: 'EMIs', val: emiM[1], cls: 'sky' });
+      const invM = s.match(/Investments?\s+(₹[\d,.]+)/i);
+      if (invM) chips.push({ lbl: 'Investments', val: invM[1], cls: 'ok' });
+      const staleM = s.match(/(\d+)\s+stale\s+obsolete\s+PENDING/i);
+      if (staleM && Number(staleM[1]) > 0) chips.push({ lbl: 'Stale Queue', val: staleM[1] + ' obsolete', cls: 'warn' });
+      return chips;
+    }
+
+    function openTransactionsWithSearch_(q) {
+      if (typeof state.ledgerQuickChip !== 'undefined') state.ledgerQuickChip = 'all';
+      if (typeof state.searchQuery !== 'undefined') state.searchQuery = String(q || '');
+      switchTab('transactions', true);
     }
 
     function renderIntegrityTab() {
@@ -21174,8 +21239,12 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const aiQueueItems = Array.isArray(aiQueue.items) ? aiQueue.items : [];
       const pendingAiItems = aiQueueItems.filter(it => it && it.isPending);
       const closedAiItems = aiQueueItems.filter(it => it && !it.isPending);
+      const staleAiItems = pendingAiItems.filter(it => it.isStale);
+      const safeAiItems = pendingAiItems.filter(it => !it.isStale && (it.actionType === 'ENRICH_NOTE' || (it.actionType === 'ARCHIVE_DUPLICATE' && it.canonicalTxnId)));
       const latestRun = aiQueue.latestRun || null;
       const gemStats = dq.geminiVerification || {};
+      const insightChips = latestRun && latestRun.insights ? parseSchedulerInsightChips_(latestRun.insights) : [];
+      const suppressedByQueue = Number(dq.suppressedByQueueCount || 0);
 
       const reviewItems = getAllActionableReviewTxns().map(it => {
         const linked = txnById[it.transactionId] || {};
@@ -21191,6 +21260,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           amount: it.amount,
           currency: it.currency || 'INR',
           txnId: it.transactionId,
+          category: it.category || 'Uncategorized',
           rawReason: it.reason || 'Duplicate / invalid',
           verifiedByGemini: linked.verifiedByGemini || '',
           userNotes: linked.userNotes || ''
@@ -21225,7 +21295,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         badgeCls: 'warn',
         amount: u.amount,
         currency: 'INR',
-        txnId: u.transactionId
+        txnId: u.transactionId,
+        category: u.category || 'Uncategorized'
       }));
 
       const allActionableList = reviewItems.concat(parseItems).concat(unmappedItems).sort((x, y) => {
@@ -21236,6 +21307,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       });
 
       const activeFilter = state.trustFilter || 'all';
+      const archiveQ = String(state.trustArchiveQuery || '').trim().toLowerCase();
       const filteredList = activeFilter === 'archived'
         ? archived.map(ar => ({
             kind: 'archived',
@@ -21248,11 +21320,17 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             amount: ar.amount,
             currency: 'INR',
             txnId: ar.transactionId
-          }))
+          })).filter(it => !archiveQ || (it.title + ' ' + it.subtitle + ' ' + it.txnId + ' ' + Math.abs(Number(it.amount) || 0)).toLowerCase().indexOf(archiveQ) !== -1)
         : (activeFilter === 'all' ? allActionableList : allActionableList.filter(it => it.kind === activeFilter));
 
       const limit = state.trustPageSize === 'all' ? filteredList.length : (Number(state.trustPageSize) || 10);
       const visibleItems = filteredList.slice(0, limit);
+      const selectedMap = state.trustSelectedIds || {};
+      const selectableVisibleKeys = activeFilter === 'archived' ? [] : visibleItems.map(it => it.kind + ':' + it.id).filter(Boolean);
+      const selectedKeys = selectableVisibleKeys.filter(k => Boolean(selectedMap[k]));
+      const selectedReviewIds = selectedKeys.filter(k => k.indexOf('reviews:') === 0 || k.indexOf('unmapped:') === 0).map(k => k.slice(k.indexOf(':') + 1));
+      const selectedParseIds = selectedKeys.filter(k => k.indexOf('parse:') === 0).map(k => k.slice(k.indexOf(':') + 1));
+      const allVisSelected = selectableVisibleKeys.length > 0 && selectedKeys.length === selectableVisibleKeys.length;
 
       const trustHeroHtml = `
         <div class="trust-hero-card">
@@ -21261,10 +21339,11 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
                 <span class="chapter-chip what">Data Health &amp; Verification</span>
                 <span class="badge ${trustCls}">${esc(trustGrade)}</span>
+                ${suppressedByQueue > 0 ? '<span class="badge sky">' + suppressedByQueue + ' deduped by queue</span>' : ''}
               </div>
               <div style="font-family:var(--font-display);font-size:17px;font-weight:700;margin-top:4px;">Ledger Verification Centre</div>
               <div id="dataHealthSyncDetail" class="c-muted" style="font-size:11px;margin:4px 0;" role="status">${esc((document.getElementById('freshnessLabel')||{}).textContent||'Checking synchronization')}${(document.getElementById('freshnessLabel')||{}).title?' · '+esc(document.getElementById('freshnessLabel').title):''}</div>
-              <div class="c-muted" style="font-size:11px;">Only genuine items needing your decision are counted here. Normal card balances &amp; historical date-only records never create noise.</div>
+              <div class="c-muted" style="font-size:11px;">Only real conflicts needing your decision are surfaced here. Rejected &amp; archived items stay passively in Audit Logs unless you search them.</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="pill" onclick="openFormulasSheet()">ƒ Formulas</button>
@@ -21282,7 +21361,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             <div class="trust-stage">
               <span class="recon-lbl">Bank Cash Check</span>
               <strong class="num ${Math.abs(reconGap) < 1 ? 'c-income' : 'c-amber'}" style="font-size:15px;">${Math.abs(reconGap) < 1 ? 'Matched (₹0)' : fmtAmt(reconGap)}</strong>
-              <span class="c-muted" style="font-size:10px;">Ledger vs live balances</span>
+              ${Math.abs(reconGap) >= 1
+                ? '<button type="button" class="pill" style="margin-top:3px;padding:2px 7px;font-size:9.5px;border-color:rgba(245,181,68,0.45);color:var(--amber);" onclick="searchArchivedForGap(' + Math.abs(reconGap) + ')">Search logs near gap</button>'
+                : '<span class="c-muted" style="font-size:10px;">Ledger vs live balances</span>'}
             </div>
             <div class="trust-stage">
               <span class="recon-lbl">Open Card Spend</span>
@@ -21312,20 +21393,27 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               </div>
               <div class="c-muted" style="font-size:11px;margin-top:3px;">Daily Gemini scheduler checks email/SMS evidence, records verified rows, and queues ambiguous fixes for your confirmation and purpose.</div>
             </div>
+            ${pendingAiItems.length > 0 ? `
+              <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                ${safeAiItems.length > 0 ? '<button type="button" class="pill active" style="padding:3px 9px;font-size:10px;" onclick="bulkResolveAiQueue(\'APPLY_SAFE\', event)">✓ Apply Safe (' + safeAiItems.length + ')</button>' : ''}
+                ${staleAiItems.length > 0 ? '<button type="button" class="pill" style="padding:3px 9px;font-size:10px;border-color:rgba(245,181,68,0.45);color:var(--amber);" onclick="bulkResolveAiQueue(\'CLEAN_OBSOLETE\', event)">Clean Obsolete (' + staleAiItems.length + ')</button>' : ''}
+                <button type="button" class="pill" style="padding:3px 9px;font-size:10px;border-color:rgba(251,113,133,0.42);color:var(--expense);" onclick="bulkResolveAiQueue(\'DISMISS\', event)">✕ Dismiss All (${pendingAiItems.length})</button>
+              </div>
+            ` : ''}
           </div>
 
           <div class="trust-pipeline">
-            <div class="trust-stage">
+            <div class="trust-stage" onclick="openTransactionsWithSearch_('')" style="cursor:pointer;" title="Open Transactions">
               <span class="recon-lbl">Email Verified</span>
               <strong class="num c-income" style="font-size:15px;">${Number(gemStats.verifiedEmailCount || 0)}</strong>
               <span class="c-muted" style="font-size:10px;">Matched to bank email</span>
             </div>
-            <div class="trust-stage">
+            <div class="trust-stage" onclick="openTransactionsWithSearch_('')" style="cursor:pointer;" title="Open Transactions">
               <span class="recon-lbl">SMS Checked</span>
               <strong class="num c-teal" style="font-size:15px;">${Number(gemStats.smsCheckedCount || 0)}</strong>
               <span class="c-muted" style="font-size:10px;">Verified from SMS</span>
             </div>
-            <div class="trust-stage">
+            <div class="trust-stage" onclick="setTrustFilter('reviews')" style="cursor:pointer;" title="Check pending reviews">
               <span class="recon-lbl">Pending Email</span>
               <strong class="num ${Number(gemStats.pendingEmailCount || 0) > 0 ? 'c-amber' : 'c-muted'}" style="font-size:15px;">${Number(gemStats.pendingEmailCount || 0)}</strong>
               <span class="c-muted" style="font-size:10px;">Awaiting follow-up</span>
@@ -21337,19 +21425,36 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             </div>
           </div>
 
-          ${latestRun && latestRun.insights ? '<div class="c-muted" style="font-size:11px;padding:7px 10px;border-radius:10px;background:rgba(155,131,255,0.08);border:1px solid rgba(155,131,255,0.2);"><strong>Latest Scheduler Insights (' + esc(latestRun.runId) + '):</strong> ' + esc(maskText(latestRun.insights)) + '</div>' : ''}
+          ${insightChips.length ? '<div style="display:flex;gap:5px;flex-wrap:wrap;">' + insightChips.map(c => '<span class="badge ' + c.cls + '" style="font-size:10px;font-weight:600;">' + esc(c.lbl) + ': ' + esc(maskText(c.val)) + '</span>').join('') + '</div>' : ''}
+          ${latestRun && latestRun.insights ? '<details' + (insightChips.length ? '' : ' open') + ' style="padding:7px 10px;border-radius:10px;background:rgba(155,131,255,0.08);border:1px solid rgba(155,131,255,0.2);"><summary class="c-muted" style="font-size:11px;cursor:pointer;"><strong>Latest Scheduler Insights (' + esc(latestRun.runId) + ')</strong></summary><div class="c-muted" style="font-size:11px;margin-top:5px;">' + esc(maskText(latestRun.insights)) + '</div></details>' : ''}
 
           ${pendingAiItems.length ? `
             <div style="display:flex;flex-direction:column;gap:7px;">
               ${pendingAiItems.map(aq => {
                 const linkedTxn = txnById[aq.transactionId] || {};
+                const canonTxn = aq.canonicalTxnId ? (txnById[aq.canonicalTxnId] || null) : null;
                 const purposeVal = linkedTxn.userNotes || '';
+                const isInsert = aq.actionType === 'INSERT_TXN';
+                const badgeClsAq = isInsert ? 'sky' : (aq.isStale ? 'err' : 'warn');
+                const dupDiffHtml = (aq.actionType === 'ARCHIVE_DUPLICATE' && (linkedTxn.transactionId || canonTxn)) ? `
+                  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px;width:100%;font-size:10px;margin-top:4px;">
+                    <div style="padding:5px 8px;border-radius:7px;background:rgba(251,113,133,0.08);border:1px solid rgba(251,113,133,0.24);">
+                      <strong style="color:var(--expense);">Archive: ${esc(aq.transactionId)}</strong><br>
+                      <span class="c-muted">${esc(linkedTxn.merchant || 'Suspect')} · ${esc(linkedTxn.accountLabel || linkedTxn.accountCode || 'No Account')} · ${esc(linkedTxn.date || '')}</span>
+                    </div>
+                    <div style="padding:5px 8px;border-radius:7px;background:rgba(52,245,197,0.08);border:1px solid rgba(52,245,197,0.26);">
+                      <strong style="color:var(--aurora-mint);">Keep: ${esc(aq.canonicalTxnId || '—')}</strong><br>
+                      <span class="c-muted">${canonTxn ? (esc(canonTxn.merchant || 'Canonical') + ' · ' + esc(canonTxn.accountLabel || canonTxn.accountCode || 'No Account') + ' · ' + esc(canonTxn.date || '')) : 'Check canonical row in sheet'}</span>
+                    </div>
+                  </div>
+                ` : '';
                 return `
                   <div class="review-item-row" style="align-items:flex-start;flex-direction:column;gap:8px;">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;width:100%;flex-wrap:wrap;">
                       <div style="min-width:0;flex:1;">
                         <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                          <span class="badge warn" style="font-size:9px;">${esc(aq.actionType || 'PROPOSAL')}</span>
+                          <span class="badge ${badgeClsAq}" style="font-size:9px;">${esc(aq.actionType || 'PROPOSAL')}</span>
+                          ${aq.isStale ? '<span class="badge err" style="font-size:9px;">Stale</span>' : ''}
                           <span class="num" style="color:var(--aurora-mint);font-size:11px;">${esc(aq.transactionId || aq.queueId)}</span>
                           ${linkedTxn.merchant ? '<span>' + esc(linkedTxn.merchant) + '</span>' : ''}
                           ${aq.canonicalTxnId ? '<span class="c-muted" style="font-size:10.5px;">→ keep ' + esc(aq.canonicalTxnId) + '</span>' : ''}
@@ -21357,6 +21462,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                         <div class="c-muted" style="font-size:11px;margin-top:2px;">
                           ${aq.field ? ('<strong>' + esc(aq.field) + ':</strong> ' + esc(aq.oldValue || '—') + ' → <strong style="color:var(--text);">' + esc(aq.newValue || '—') + '</strong> · ') : ''}${esc(maskText(aq.reason || 'Needs confirmation'))}
                         </div>
+                        ${dupDiffHtml}
                         ${aq.evidenceRef ? '<div class="c-muted" style="font-size:10px;margin-top:2px;">Source: ' + esc(aq.evidenceRef) + '</div>' : ''}
                       </div>
                       ${linkedTxn.signedAmount !== undefined ? '<strong class="num" style="font-size:12px;">' + fmtAmt(linkedTxn.signedAmount, linkedTxn.currency || 'INR') + '</strong>' : ''}
@@ -21365,7 +21471,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                       <input type="text" id="aqPurpose_${escAttr(aq.queueId)}" value="${escAttr(purposeVal)}" placeholder="Purpose / note (optional confirmation context)" style="flex:1;min-width:190px;padding:5px 9px;font-size:11px;border-radius:8px;" onclick="event.stopPropagation()">
                       <button type="button" class="pill active" style="padding:4px 10px;font-size:10.5px;" onclick="resolveAiActionQueueItem('${escJsAttr(aq.queueId)}', 'APPROVE_APPLY', event)">✓ Confirm &amp; Apply</button>
                       <button type="button" class="pill" style="padding:4px 9px;font-size:10.5px;border-color:rgba(251,113,133,0.42);color:var(--expense);" onclick="resolveAiActionQueueItem('${escJsAttr(aq.queueId)}', 'DISMISS', event)">✕ Dismiss</button>
-                      ${aq.transactionId ? '<button type="button" class="expand-btn" onclick="openTxnDetailSheet(\'' + escJsAttr(aq.transactionId) + '\')">Inspect</button>' : ''}
+                      ${aq.transactionId && aq.transactionId !== 'NEW' ? '<button type="button" class="expand-btn" onclick="openTxnDetailSheet(\'' + escJsAttr(aq.transactionId) + '\')">Inspect</button>' : ''}
                     </div>
                   </div>
                 `;
@@ -21392,26 +21498,32 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       ` : '';
 
       const rowHtml = visibleItems.map(it => {
+        const selKey = it.kind + ':' + it.id;
+        const isChecked = Boolean(selectedMap[selKey]);
         if (it.kind === 'reviews') {
           const gemRevBadge = it.verifiedByGemini ? renderGeminiVerificationBadge({ verifiedByGemini: it.verifiedByGemini }) : '';
           const revPurposeId = 'revPurpose_' + it.txnId;
           return `
             <div class="review-item-row ${it.badgeCls === 'err' ? 'is-crit' : ''}" onclick="openTxnDetailSheet('${escJsAttr(it.txnId)}')" style="cursor:pointer;flex-direction:column;align-items:stretch;gap:7px;">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
-                <div style="min-width:0;flex:1;">
-                  <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-                    <span class="num" style="color:var(--aurora-mint);font-size:11px;">${esc(it.txnId)}</span>
-                    <span>${esc(it.title)}</span>
-                    <span class="badge ${it.badgeCls}" style="font-size:9px;">${esc(it.badge)}</span>
-                    ${gemRevBadge}
+                <div style="display:flex;gap:8px;align-items:flex-start;min-width:0;flex:1;">
+                  <input type="checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escAttr(it.txnId)}" onclick="toggleTrustSelectItem('${escJsAttr(selKey)}', event)" style="margin-top:2px;cursor:pointer;">
+                  <div style="min-width:0;flex:1;">
+                    <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                      <span class="num" style="color:var(--aurora-mint);font-size:11px;">${esc(it.txnId)}</span>
+                      <span>${esc(it.title)}</span>
+                      <span class="badge ${it.badgeCls}" style="font-size:9px;">${esc(it.badge)}</span>
+                      ${gemRevBadge}
+                    </div>
+                    <div class="c-muted" style="font-size:10.5px;">${esc(it.subtitle)}</div>
                   </div>
-                  <div class="c-muted" style="font-size:10.5px;">${esc(it.subtitle)}</div>
                 </div>
                 ${it.amount !== null && it.amount !== undefined ? '<strong class="num" style="font-size:12px;">' + fmtAmt(it.amount, it.currency) + '</strong>' : ''}
               </div>
               <div class="review-actions" style="width:100%;justify-content:flex-start;">
                 <input type="text" id="${escAttr(revPurposeId)}" value="${escAttr(it.userNotes || '')}" placeholder="Purpose / confirmation note (optional)" style="flex:1;min-width:170px;padding:4px 8px;font-size:10.5px;border-radius:8px;" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()">
                 <button type="button" class="pill active" style="padding:3px 9px;font-size:10px;" onclick="quickApproveReviewTxn('${escJsAttr(it.txnId)}', event, '${escJsAttr(revPurposeId)}')">✓ Confirm</button>
+                <button type="button" class="pill" style="padding:3px 9px;font-size:10px;" onclick="event.stopPropagation(); openQuickRuleSheet('${escJsAttr(it.txnId)}', '${escJsAttr(it.title)}', '${escJsAttr(it.category)}')">+ Rule</button>
                 <button type="button" class="pill" style="padding:3px 9px;font-size:10px;border-color:rgba(251,113,133,0.42);color:var(--expense);" onclick="quickRejectReviewTxn('${escJsAttr(it.txnId)}', '${escJsAttr(it.rawReason)}', event)">✕ Reject</button>
               </div>
             </div>
@@ -21420,6 +21532,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         if (it.kind === 'parse') {
           return `
             <div class="review-item-row" onclick="openQueueItemDrawer('${escJsAttr(it.bucket)}', '${escJsAttr(it.caseId)}')" style="cursor:pointer;">
+              <input type="checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escAttr(it.caseId)}" onclick="toggleTrustSelectItem('${escJsAttr(selKey)}', event)" style="margin-right:8px;cursor:pointer;">
               <div style="min-width:0;flex:1;">
                 <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                   <span>${esc(it.title)}</span>
@@ -21450,11 +21563,15 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         }
         return `
           <div class="review-item-row" onclick="openTxnDetailSheet('${escJsAttr(it.txnId)}')" style="cursor:pointer;">
+            <input type="checkbox" ${isChecked ? 'checked' : ''} aria-label="Select ${escAttr(it.txnId)}" onclick="toggleTrustSelectItem('${escJsAttr(selKey)}', event)" style="margin-right:8px;cursor:pointer;">
             <div style="min-width:0;flex:1;">
               <div style="font-size:12px;font-weight:700;">${esc(it.title)} <span class="badge warn" style="font-size:9px;">${esc(it.badge)}</span></div>
               <div class="c-muted" style="font-size:10.5px;">${esc(it.subtitle)}</div>
             </div>
-            <div class="review-actions"><strong class="num">${fmtAmt(it.amount)}</strong></div>
+            <div class="review-actions">
+              <strong class="num" style="margin-right:4px;">${fmtAmt(it.amount)}</strong>
+              <button type="button" class="pill" style="padding:3px 8px;font-size:10px;" onclick="event.stopPropagation(); openQuickRuleSheet('${escJsAttr(it.txnId)}', '${escJsAttr(it.title)}', '${escJsAttr(it.category || 'Uncategorized')}')">+ Rule</button>
+            </div>
           </div>
         `;
       }).join('');
@@ -21464,7 +21581,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         { id: 'reviews', lbl: 'Pending Reviews (' + reviewItems.length + ')' },
         { id: 'parse', lbl: 'Parse Alerts (' + parseItems.length + ')' },
         { id: 'unmapped', lbl: 'Unmapped (' + unmappedItems.length + ')' },
-        { id: 'archived', lbl: 'Archived (' + archived.length + ')' }
+        { id: 'archived', lbl: 'Audit Logs (' + archived.length + ')' }
       ];
 
       const infoSummaryBody = '<div class="list">' + infoGroups.map(g => `
@@ -21473,6 +21590,24 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           <span class="badge sky">${g.count}</span>
         </div>
       `).join('') + '</div>';
+
+      const bulkSelectionBarHtml = selectedKeys.length > 0 ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 10px;border-radius:10px;background:rgba(52,245,197,0.08);border:1px solid rgba(52,245,197,0.28);">
+          <span style="font-size:11px;font-weight:600;">${selectedKeys.length} selected</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${selectedReviewIds.length > 0 ? '<button type="button" class="pill active" style="padding:3px 9px;font-size:10px;" onclick="bulkApproveTrustTxns(\'' + escJsAttr(selectedReviewIds.join(',')) + '\', event)">✓ Bulk Approve (' + selectedReviewIds.length + ')</button>' : ''}
+            ${selectedParseIds.length > 0 ? '<button type="button" class="pill" style="padding:3px 9px;font-size:10px;border-color:rgba(245,181,68,0.45);color:var(--amber);" onclick="bulkDismissSelectedSources(\'' + escJsAttr(selectedParseIds.join(',')) + '\', event)">✕ Dismiss Selected Alerts (' + selectedParseIds.length + ')</button>' : ''}
+            <button type="button" class="pill" style="padding:3px 9px;font-size:10px;" onclick="state.trustSelectedIds={};renderIntegrityTab();">Clear</button>
+          </div>
+        </div>
+      ` : '';
+
+      const archivedBannerHtml = activeFilter === 'archived' ? `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 10px;border-radius:10px;background:rgba(56,189,248,0.07);border:1px solid rgba(56,189,248,0.22);">
+          <span class="c-muted" style="font-size:10.5px;">Passive audit log — rejected &amp; duplicate rows are excluded from totals and do <strong>not</strong> need daily review. Search here only to investigate a gap or restore an entry.</span>
+          <input type="search" value="${escAttr(state.trustArchiveQuery || '')}" placeholder="Search merchant, amount, reason…" onchange="setTrustArchiveQuery(this.value)" style="min-width:190px;padding:4px 9px;font-size:10.5px;border-radius:8px;">
+        </div>
+      ` : '';
 
       document.getElementById('mainView').innerHTML = `
         <div class="view-animate" style="display:flex;flex-direction:column;gap:10px;">
@@ -21486,10 +21621,14 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               </div>
               <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 ${parseItems.length > 0 ? '<button type="button" class="pill" style="padding:3px 9px;font-size:10px;border-color:rgba(245,181,68,0.45);color:var(--amber);" onclick="bulkDismissParseAlerts(event)">✕ Clear Stale Parse Alerts (' + parseItems.length + ')</button>' : ''}
+                ${selectableVisibleKeys.length > 1 ? '<button type="button" class="pill" style="padding:3px 9px;font-size:10px;" onclick="toggleTrustSelectAll(\'' + escJsAttr(selectableVisibleKeys.join(',')) + '\', event)">' + (allVisSelected ? 'Unselect All' : 'Select All') + '</button>' : ''}
                 <span class="c-muted" style="font-size:10px;">Show:</span>
                 ${[10, 25, 'all'].map(sz => '<button type="button" class="pill ' + (String(state.trustPageSize) === String(sz) ? 'active' : '') + '" style="padding:3px 9px;font-size:10px;" onclick="setTrustPageSize(\'' + sz + '\')">' + (sz === 'all' ? 'All' : sz) + '</button>').join('')}
               </div>
             </div>
+
+            ${archivedBannerHtml}
+            ${bulkSelectionBarHtml}
 
             <div class="c-muted" style="font-size:11px;">Showing <strong>${visibleItems.length}</strong> of <strong>${filteredList.length}</strong> record${filteredList.length === 1 ? '' : 's'} (most recent first)</div>
             <div style="display:flex;flex-direction:column;gap:6px;">
@@ -21551,6 +21690,110 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       } else if (ed.target === 'BULK_DISMISS_SOURCES') {
         runner.PFIS_MOBILE_BULK_RESOLVE_SOURCES(Object.assign({}, base, { clearAllFailed: true }));
       }
+    }
+
+    function bulkResolveAiQueue(action, ev) {
+      if (ev) ev.stopPropagation();
+      if (!window.google || !google.script || !google.script.run) return;
+      if (action === 'DISMISS' && !window.confirm('Dismiss all open AI Action Queue proposals? You can still review them in Change Log.')) return;
+      const btnEl = ev && ev.currentTarget ? ev.currentTarget : null;
+      const origLbl = btnEl ? btnEl.textContent : '';
+      if (btnEl) {
+        if (btnEl.disabled) return;
+        btnEl.disabled = true;
+        btnEl.textContent = action === 'DISMISS' ? 'Dismissing…' : (action === 'CLEAN_OBSOLETE' ? 'Cleaning…' : 'Applying…');
+      }
+      const mutationKey = 'verifier-bulk:' + action;
+      const requestId = finoraMutationRequestId(mutationKey, { action });
+      showToast('info', 'Updating AI Action Queue', 'Running bulk action: ' + action + '...', { duration: 2400 });
+      google.script.run
+        .withSuccessHandler(res => {
+          if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl; }
+          if (!res || !res.success) {
+            showToast('err', 'Bulk Queue Action Failed', (res && res.error) || 'Could not update AI Action Queue.');
+            return;
+          }
+          const d = res.data || {};
+          const parts = [];
+          if (d.appliedCount) parts.push(d.appliedCount + ' applied');
+          if (d.supersededCount) parts.push(d.supersededCount + ' superseded');
+          if (d.dismissedCount) parts.push(d.dismissedCount + ' dismissed');
+          if (d.skippedCount) parts.push(d.skippedCount + ' skipped (needs manual review)');
+          showToast('ok', 'Queue Updated', parts.join(' · ') || 'No matching open items.', { duration: 3600 });
+          finoraMutationComplete(mutationKey, btnEl);
+          refreshBootstrapFromAction(res);
+        })
+        .withFailureHandler(err => {
+          if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl; }
+          showToast('err', 'Bulk Queue Error', (err && err.message) || 'Server error.');
+        })
+        .PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS({
+          sessionTicket: SESSION_TICKET,
+          requestId: requestId,
+          receiptOnly: true,
+          action: action,
+          period: state.period,
+          viewMode: state.viewMode,
+          reason: 'Bulk ' + action.toLowerCase() + ' in FINORA Data Health'
+        });
+    }
+
+    function bulkApproveTrustTxns(idsCsv, ev) {
+      if (ev) ev.stopPropagation();
+      const ids = String(idsCsv || '').split(',').map(x => x.trim()).filter(Boolean);
+      if (!ids.length || !window.google || !google.script || !google.script.run) return;
+      const btnEl = ev && ev.currentTarget ? ev.currentTarget : null;
+      if (btnEl) { if (btnEl.disabled) return; btnEl.disabled = true; btnEl.textContent = 'Approving…'; }
+      google.script.run
+        .withSuccessHandler(res => {
+          if (btnEl) btnEl.disabled = false;
+          if (!res || !res.success) { showToast('err', 'Bulk Approve Failed', (res && res.error) || 'Failed.'); return; }
+          state.trustSelectedIds = {};
+          showToast('ok', 'Approved Selected', 'Updated ' + ((res.data && res.data.updatedCount) || ids.length) + ' transactions.', { duration: 3200 });
+          refreshBootstrapFromAction(res);
+        })
+        .withFailureHandler(err => {
+          if (btnEl) btnEl.disabled = false;
+          showToast('err', 'Bulk Approve Error', (err && err.message) || 'Server error.');
+        })
+        .PFIS_MOBILE_BULK_UPDATE_TXNS({
+          sessionTicket: SESSION_TICKET,
+          requestId: generateUuid(),
+          transactionIds: ids,
+          updates: { approve: true },
+          period: state.period,
+          viewMode: state.viewMode,
+          reason: 'Bulk approved in FINORA Data Health'
+        });
+    }
+
+    function bulkDismissSelectedSources(idsCsv, ev) {
+      if (ev) ev.stopPropagation();
+      const ids = String(idsCsv || '').split(',').map(x => x.trim()).filter(Boolean);
+      if (!ids.length || !window.google || !google.script || !google.script.run) return;
+      const btnEl = ev && ev.currentTarget ? ev.currentTarget : null;
+      if (btnEl) { if (btnEl.disabled) return; btnEl.disabled = true; btnEl.textContent = 'Dismissing…'; }
+      google.script.run
+        .withSuccessHandler(res => {
+          if (btnEl) btnEl.disabled = false;
+          if (!res || !res.success) { showToast('err', 'Dismiss Failed', (res && res.error) || 'Failed.'); return; }
+          state.trustSelectedIds = {};
+          showToast('ok', 'Alerts Dismissed', 'Archived ' + ((res.data && res.data.updatedCount) || ids.length) + ' parse alerts.', { duration: 3200 });
+          refreshBootstrapFromAction(res);
+        })
+        .withFailureHandler(err => {
+          if (btnEl) btnEl.disabled = false;
+          showToast('err', 'Dismiss Error', (err && err.message) || 'Server error.');
+        })
+        .PFIS_MOBILE_BULK_RESOLVE_SOURCES({
+          sessionTicket: SESSION_TICKET,
+          requestId: generateUuid(),
+          sourceIds: ids,
+          clearAllFailed: false,
+          period: state.period,
+          viewMode: state.viewMode,
+          reason: 'Bulk dismissed selected parse alerts in FINORA Data Health'
+        });
     }
 
     function bulkDismissParseAlerts(ev) {
