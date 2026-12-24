@@ -5163,6 +5163,15 @@ function pfisGetNextAvailableBlock(sheet, keyColIndex, rowCount, dataColCount) {
   const width = Math.max(col, Math.floor(Number(dataColCount) || col));
   const lastUsedRow = Math.max(1, Number(sheet.getLastRow()) || 1);
   if (lastUsedRow >= 2) {
+    // Dense logs are the common case: check just the key column first to avoid scanning full values + formulas.
+    const keys = sheet.getRange(2, col, lastUsedRow - 1, 1).getValues();
+    const hasGap = keys.some(function (row) { return pfisString(row[0]) === ''; });
+    if (!hasGap) {
+      const next = lastUsedRow + 1;
+      const endRow = next + count - 1;
+      if (endRow > sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getMaxRows(), endRow - sheet.getMaxRows());
+      return next;
+    }
     const dataRange = sheet.getRange(2, 1, lastUsedRow - 1, width);
     const rows = dataRange.getValues();
     const formulas = dataRange.getFormulas();

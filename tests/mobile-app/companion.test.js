@@ -633,7 +633,7 @@ function testBackendParsers() {
       getValues: () => rows.slice(r - 1, r - 1 + (nr || 1)).map(row => row.slice(c - 1, c - 1 + (nc || 1))),
       getFormulas: () => rows.slice(r - 1, r - 1 + (nr || 1)).map(row => row.slice(c - 1, c - 1 + (nc || 1)).map(() => '')),
       setValue: v => { rows[r - 1][c - 1] = v; },
-      setValues: arr => { arr.forEach((rowVals, idx) => { while (rows.length < r + idx) rows.push([]); rows[r - 1 + idx] = rowVals; }); },
+      setValues: arr => { arr.forEach((rowVals, idx) => { while (rows.length < r + idx) rows.push([]); rowVals.forEach((val, j) => { rows[r - 1 + idx][c - 1 + j] = val; }); }); },
       setFontWeight: () => {}
     }),
     appendRow: r => { rows.push(r); changeRows.push(r); }
@@ -2944,6 +2944,34 @@ function testUpdatePerformanceHotPath() {
   assert.strictEqual(stats.srcReads, 0, 'Routine edit on non-conflict row must skip scanning Source Log');
   assert.strictEqual(stats.catReads, 0, 'Edit without category change must skip reading Categories');
   assert.strictEqual(stats.cfgReads, 0, 'Edit without account change must skip reading Config');
+
+  // selfHealApprovedReviewRows_ skips full formula read when 0 rows need healing
+  let fullFormulaCalls = 0;
+  const fakeHealSheet = { getDataRange: () => ({ getFormulas: () => { fullFormulaCalls++; return []; } }) };
+  const healedCount = sandbox.selfHealApprovedReviewRows_(sandbox.openPfisSpreadsheet_(), fakeHealSheet, txRows, sandbox.buildHeaderIndex_(txHeaders), 'test', 'req-h', []);
+  assert.strictEqual(healedCount, 0);
+  assert.strictEqual(fullFormulaCalls, 0, 'selfHealApprovedReviewRows_ must not call getDataRange().getFormulas() when 0 rows are drifted');
+
+  // parseAiInsertTxnPayload_ returns a clean validation error on malformed JSON
+  let jsonErrMsg = '';
+  try {
+    sandbox.parseAiInsertTxnPayload_('{bad json', 'r', '', {}, null);
+  } catch (e) { jsonErrMsg = e.message; }
+  assert.ok(jsonErrMsg.includes('INSERT_TXN JSON payload is invalid'), 'Malformed INSERT_TXN JSON must fail gracefully with clear message');
+
+  // Bulk update must not read full-sheet formulas and must skip Source Log when approving non-conflict rows
+  const bulkRes = sandbox.PFIS_MOBILE_BULK_UPDATE_TXNS({
+    sessionTicket: 't-perf', requestId: 'req-bulk-perf-1', transactionIds: ['TXN-41', 'TXN-42'],
+    updates: { approve: true }, reason: 'Bulk approve non-conflicts', receiptOnly: true
+  });
+  assert.strictEqual(bulkRes.success, true);
+  assert.strictEqual(stats.srcReads, 0, 'Bulk approving non-conflict rows must skip Source Log');
+  assert.strictEqual(stats.catReads, 0, 'Bulk approving without category update must skip Categories');
+
+  // Verify Index.html handles failure on transaction detail RPC
+  const html = read('src/mobile-app/Index.html');
+  assert.ok(html.includes('Could not load audit details right now. Please retry.'), 'Transaction detail RPC must include graceful failure handler');
+  assert.ok(!gs.includes('const formulas = sheet.getDataRange().getFormulas();'), 'Dead full-sheet getFormulas() removed from PFIS_MOBILE_BULK_UPDATE_TXNS');
 
   console.log('[PASS] Update hot-path performance (narrow row read, O(1) Change Log append, lazy sheet reads, receiptOnly)');
 }

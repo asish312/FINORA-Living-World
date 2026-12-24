@@ -17099,6 +17099,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             '<div style="margin-top:8px;"><strong>Source Log</strong>' + sourcesHtml + '</div>' +
             '<div style="margin-top:8px;"><strong>Change Log</strong>' + changesHtml + '</div>';
         })
+        .withFailureHandler(() => {
+          const box = document.getElementById('txnAuditBox');
+          if (box) box.textContent = 'Could not load audit details right now. Please retry.';
+        })
         .PFIS_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: SESSION_TICKET, transactionId: txnId });
 
       document.getElementById('eNotes').value=String(tLocal.userNotes||'');
@@ -19751,7 +19755,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               .PFIS_MOBILE_SAVE_AI_CONTEXT({ sessionTicket: SESSION_TICKET, entries: entries });
           });
         })
-        .withFailureHandler(err => showToast('err', 'Load Context Failed', (err && err.message) || 'Server error.'))
+        .withFailureHandler(err => {
+          if (state.activeSheetKind === 'context') {
+            const body = document.getElementById('sheetBody');
+            if (body) body.innerHTML = '<div class="c-expense">' + esc((err && err.message) || 'Could not load PFIS_Context. Please retry.') + '</div>';
+          }
+          showToast('err', 'Load Context Failed', (err && err.message) || 'Server error.');
+        })
         .PFIS_MOBILE_GET_AI_CONTEXT({ sessionTicket: SESSION_TICKET });
     }
 

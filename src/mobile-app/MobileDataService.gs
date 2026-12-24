@@ -156,12 +156,7 @@ function selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, client
   const cClean = findCol_(txIdx, ['merchant cleaned'], 34, colCount);
   if (cNeeds === -1 || cRev === -1 || cFlag === -1) return 0;
 
-  let formulas = null;
-  try { formulas = txSheet.getDataRange().getFormulas(); } catch (e) { formulas = null; }
-  const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
-  const changeItems = [];
-  let healed = 0;
-
+  const driftedRows = [];
   for (let r = 1; r < txValues.length; r++) {
     const orig = txValues[r];
     if (!orig || orig.every(c => c === '' || c === null)) continue;
@@ -169,43 +164,55 @@ function selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, client
     const flagUp = String(orig[cFlag] || '').trim().toUpperCase();
     const needsRev = parseBool_(orig[cNeeds]);
     if (revUp === 'APPROVED' && !needsRev && flagUp === 'NEEDS_REVIEW') {
-      const row = orig.slice();
-      const rowNum = r + 1;
-      const rowFormulas = formulas && formulas[r] ? formulas[r] : null;
-      const modifiedCols = {};
-      const setCell = (colIdx, val) => {
-        if (colIdx < 0 || colIdx >= colCount) return;
-        row[colIdx] = val;
-        modifiedCols[colIdx] = true;
-      };
-      pfisSyncReviewState_(txSheet, rowNum, 'APPROVED', {
-        row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
-      });
-      let merchSynced = false;
-      if (cMerch !== -1 && cClean !== -1 && (!rowFormulas || !rowFormulas[cClean])) {
-        const expectedClean = pfisNormalizeMerchant(row[cMerch]);
-        if (expectedClean && String(row[cClean] || '').trim() !== expectedClean) {
-          setCell(cClean, expectedClean);
-          merchSynced = true;
-        }
-      }
-      if (cUpd !== -1 && (!rowFormulas || !rowFormulas[cUpd])) setCell(cUpd, nowIso);
-      writeChangedTxnCells_(txSheet, rowNum, orig, row, modifiedCols, cId);
-      txValues[r] = row;
-      healed++;
-      const tid = cId !== -1 ? String(row[cId] || '').trim() : ('ROW-' + rowNum);
-      changeItems.push({
-        txnId: tid,
-        targetTable: PFIS_SHEET_NAMES.transactions,
-        actor: actor || 'system_reconciliation',
-        field: 'Validation Flag',
-        oldValue: 'NEEDS_REVIEW',
-        newValue: 'VALID',
-        reason: 'Self-heal: synced Validation Flag to VALID for Approved / Needs Review=false row' +
-          (merchSynced ? ' and synced Merchant Cleaned.' : '.'),
-        requestId: clientReqId || ''
-      });
+      driftedRows.push(r);
     }
+  }
+  if (!driftedRows.length) return 0;
+
+  const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+  const changeItems = [];
+  let healed = 0;
+
+  for (let i = 0; i < driftedRows.length; i++) {
+    const r = driftedRows[i];
+    const orig = txValues[r];
+    const row = orig.slice();
+    const rowNum = r + 1;
+    let rowFormulas = null;
+    try { rowFormulas = txSheet.getRange(rowNum, 1, 1, colCount).getFormulas()[0]; } catch (e) { rowFormulas = null; }
+    const modifiedCols = {};
+    const setCell = (colIdx, val) => {
+      if (colIdx < 0 || colIdx >= colCount) return;
+      row[colIdx] = val;
+      modifiedCols[colIdx] = true;
+    };
+    pfisSyncReviewState_(txSheet, rowNum, 'APPROVED', {
+      row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
+    });
+    let merchSynced = false;
+    if (cMerch !== -1 && cClean !== -1 && (!rowFormulas || !rowFormulas[cClean])) {
+      const expectedClean = pfisNormalizeMerchant(row[cMerch]);
+      if (expectedClean && String(row[cClean] || '').trim() !== expectedClean) {
+        setCell(cClean, expectedClean);
+        merchSynced = true;
+      }
+    }
+    if (cUpd !== -1 && (!rowFormulas || !rowFormulas[cUpd])) setCell(cUpd, nowIso);
+    writeChangedTxnCells_(txSheet, rowNum, orig, row, modifiedCols, cId);
+    txValues[r] = row;
+    healed++;
+    const tid = cId !== -1 ? String(row[cId] || '').trim() : ('ROW-' + rowNum);
+    changeItems.push({
+      txnId: tid,
+      targetTable: PFIS_SHEET_NAMES.transactions,
+      actor: actor || 'system_reconciliation',
+      field: 'Validation Flag',
+      oldValue: 'NEEDS_REVIEW',
+      newValue: 'VALID',
+      reason: 'Self-heal: synced Validation Flag to VALID for Approved / Needs Review=false row' +
+        (merchSynced ? ' and synced Merchant Cleaned.' : '.'),
+      requestId: clientReqId || ''
+    });
   }
   if (changeItems.length) {
     appendChangeLogRows_(ss, changeItems, warnings);
@@ -5887,12 +5894,11 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
     }
 
     const ss = openPfisSpreadsheet_();
-    const categoryMap = readCategories_(ss, warnings);
+    const categoryMap = updates.category ? readCategories_(ss, warnings) : null;
     const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
     if (!sheet) throw new Error('Transaction Log sheet not found.');
 
     const values = sheet.getDataRange().getValues();
-    const formulas = sheet.getDataRange().getFormulas();
     const colCount = values[0].length;
     const idx = buildHeaderIndex_(values[0]);
     const cId = findCol_(idx, ['transaction id', 'txn id', 'id'], 0, colCount);
@@ -5914,15 +5920,15 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
 
     let updatedCount = 0;
     const changeLogItems = [];
-    const approvedTxnIds = [];
+    const approvedConflictTxnIds = [];
     for (let r = 1; r < values.length; r++) {
       const tid = String(values[r][cId] || '').trim();
       if (!idSet[tid]) continue;
       // Archived/rejected rows must use the explicit restore workflow.
-      if (String(values[r][cRev] || '').toUpperCase().startsWith('REJECTED') || ['REJECTED','DUPLICATE','DUPLICATE_REJECTED'].includes(String(values[r][cFlag] || '').toUpperCase())) { warnings.push('Skipped archived transaction '+tid); continue; }
+      const preFlagUp = String(values[r][cFlag] || '').toUpperCase();
+      if (String(values[r][cRev] || '').toUpperCase().startsWith('REJECTED') || ['REJECTED','DUPLICATE','DUPLICATE_REJECTED'].includes(preFlagUp)) { warnings.push('Skipped archived transaction '+tid); continue; }
       const rowNum = r + 1;
       const row = values[r].slice();
-      const rowFormulas = formulas[r] || [];
       const modifiedCols = {};
       const setBulkCell = (colIdx, val) => {
         if (colIdx < 0 || colIdx >= colCount) return;
@@ -5954,7 +5960,9 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
           txnId: tid, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
           field: 'reviewStatus', oldValue: oldRev, newValue: 'Approved', reason: reason, requestId: clientReqId
         });
-        approvedTxnIds.push(tid);
+        if (preFlagUp === 'SOURCE_CONFLICT' || preFlagUp === 'DUPLICATE_CANDIDATE' || preFlagUp === 'DUPLICATE') {
+          approvedConflictTxnIds.push(tid);
+        }
         touched = true;
       }
       if (touched) {
@@ -5967,8 +5975,8 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
     if (changeLogItems.length) {
       appendChangeLogRows_(ss, changeLogItems, warnings);
     }
-    if (approvedTxnIds.length) {
-      syncLinkedConflictSourcesBatch_(ss, approvedTxnIds, 'RESOLVED', false, actor, reason, clientReqId, warnings);
+    if (approvedConflictTxnIds.length) {
+      syncLinkedConflictSourcesBatch_(ss, approvedConflictTxnIds, 'RESOLVED', false, actor, reason, clientReqId, warnings);
     }
 
     checkAndRecordRequestId_(clientReqId, { updatedCount: updatedCount });
@@ -6593,7 +6601,10 @@ function parseAiInsertTxnPayload_(rawValue, reason, userNotesOverride, categoryM
 
   let parsed = null;
   if (txt.charAt(0) === '{') {
-    const obj = JSON.parse(txt);
+    let obj;
+    try { obj = JSON.parse(txt); } catch (parseErr) {
+      throw new Error('INSERT_TXN JSON payload is invalid: ' + (parseErr && parseErr.message ? parseErr.message : 'malformed JSON'));
+    }
     const signedRaw = parseNumber_(obj.amount !== undefined ? obj.amount : obj.signedAmount);
     if (!signedRaw) throw new Error('INSERT_TXN JSON amount must be non-zero.');
     parsed = {
@@ -6728,6 +6739,20 @@ function summarizeGeminiVerification_(transactions, pendingQueueCount) {
 }
 
 /**
+ * Writes AI Action Queue resolution columns (Status, Executed At, Script Notes)
+ * in a single batched setValues() call when contiguous (cuts RPCs by 3x).
+ */
+function writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, status, execIst, notes) {
+  if (cStatus !== -1 && cExecAt === cStatus + 1 && cNotes === cStatus + 2) {
+    qSheet.getRange(qRowNum, cStatus + 1, 1, 3).setValues([[status, execIst, notes].map(literalSheetValue_)]);
+    return;
+  }
+  if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue(status);
+  if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
+  if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue(literalSheetValue_(notes));
+}
+
+/**
  * Approves/applies or dismisses a queued Gemini scheduler proposal from AI Action Queue,
  * optionally saving user-provided Purpose / User Notes and confirming review in the same audited action.
  */
@@ -6809,9 +6834,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     const changeItems = [];
 
     if (action === 'DISMISS' || action === 'REJECT') {
-      if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('REJECTED');
-      if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
-      if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Dismissed by ' + actor + ': ' + reason);
+      writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'REJECTED', execIst, 'Dismissed by ' + actor + ': ' + reason);
       changeItems.push({
         txnId: txnId || queueId,
         targetTable: PFIS_SHEET_NAMES.aiActionQueue,
@@ -7109,9 +7132,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
       }
       }
 
-      if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('EXECUTED');
-      if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
-      if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue((actionType === 'INSERT_TXN' ? ('Inserted ' + txnId + ' ') : 'Applied ') + 'via FINORA Web App by ' + actor + ' (' + reason + ')');
+      writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'EXECUTED', execIst, (actionType === 'INSERT_TXN' ? ('Inserted ' + txnId + ' ') : 'Applied ') + 'via FINORA Web App by ' + actor + ' (' + reason + ')');
     }
 
     if (changeItems.length) {
@@ -7250,9 +7271,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
       );
 
       if (action === 'DISMISS') {
-        if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('REJECTED');
-        if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
-        if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Bulk dismissed by ' + actor + ': ' + reason);
+        writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'REJECTED', execIst, 'Bulk dismissed by ' + actor + ': ' + reason);
         dismissedCount++;
         changeItems.push({ txnId: txnId || qId, targetTable: PFIS_SHEET_NAMES.aiActionQueue, actor: actor, field: 'status', oldValue: qStatus, newValue: 'REJECTED', reason: reason, requestId: clientReqId });
         continue;
@@ -7263,9 +7282,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
         const targetGoneOrArchived = actionType !== 'INSERT_TXN' && (txIdxRow === -1 || isTxRejected);
         const noteAlreadyFilled = actionType === 'ENRICH_NOTE' && txIdxRow !== -1 && cUserNotes !== -1 && String(txValues[txIdxRow][cUserNotes] || '').trim() === qNewVal;
         if (hasFilter || markedStale || targetGoneOrArchived || noteAlreadyFilled) {
-          if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('SUPERSEDED');
-          if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
-          if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Auto-cleaned obsolete/superseded by ' + actor + ': ' + reason);
+          writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'SUPERSEDED', execIst, 'Auto-cleaned obsolete/superseded by ' + actor + ': ' + reason);
           supersededCount++;
           changeItems.push({ txnId: txnId || qId, targetTable: PFIS_SHEET_NAMES.aiActionQueue, actor: actor, field: 'status', oldValue: qStatus, newValue: 'SUPERSEDED', reason: reason, requestId: clientReqId });
         } else {
@@ -7303,9 +7320,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
         txValues[txIdxRow] = row;
         appendRejectedArchiveFullRow_(ss, txValues[0], row, warnings);
         relinkDuplicateSourcesToSurvivor_(ss, txnId, canonicalTxnId, actor, reason, clientReqId, warnings);
-        if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('EXECUTED');
-        if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
-        if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Bulk-applied safe duplicate archive by ' + actor);
+        writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'EXECUTED', execIst, 'Bulk-applied safe duplicate archive by ' + actor);
         appliedCount++;
         changeItems.push({ txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor, field: 'reviewStatus', oldValue: oldRev, newValue: 'Rejected - Duplicate', reason: reason, requestId: clientReqId });
       } else if (actionType === 'ENRICH_NOTE' && txSheet && txIdxRow !== -1 && !isTxRejected && cUserNotes !== -1 && !String(txValues[txIdxRow][cUserNotes] || '').trim() && qNewVal) {
@@ -7317,9 +7332,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
         if (cUpd !== -1) { row[cUpd] = nowIso; modifiedCols[cUpd] = true; }
         writeChangedTxnCells_(txSheet, rowNum, txValues[txIdxRow], row, modifiedCols, cTxId);
         txValues[txIdxRow] = row;
-        if (cStatus !== -1) qSheet.getRange(qRowNum, cStatus + 1).setValue('EXECUTED');
-        if (cExecAt !== -1) qSheet.getRange(qRowNum, cExecAt + 1).setValue(execIst);
-        if (cNotes !== -1) qSheet.getRange(qRowNum, cNotes + 1).setValue('Bulk-applied safe note enrichment by ' + actor);
+        writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'EXECUTED', execIst, 'Bulk-applied safe note enrichment by ' + actor);
         appliedCount++;
         changeItems.push({ txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor, field: 'userNotes', oldValue: '', newValue: qNewVal, reason: reason, requestId: clientReqId });
       } else {
@@ -7402,12 +7415,6 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
       return buildResponse_(false, 404, null, reqId, warnings, 'Source Log sheet not found or empty.');
     }
 
-    const txns = readTransactions_(ss, warnings);
-    const validBySrc = {};
-    txns.forEach(t => {
-      if (!t.isExcluded && t.sourceId) validBySrc[String(t.sourceId).trim()] = t.transactionId;
-    });
-
     const values = sSheet.getDataRange().getValues();
     const colCount = values[0].length;
     const idx = buildHeaderIndex_(values[0]);
@@ -7420,30 +7427,46 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
     const filterSet = {};
     sourceIds.forEach(id => { filterSet[id] = true; });
     const clearAllFailed = sourceIds.length === 0 || Boolean(req.clearAllFailed);
+    const matchRows = [];
+    for (let r = 1; r < values.length; r++) {
+      const row = values[r];
+      const sId = String(cSrcId !== -1 ? row[cSrcId] : '').trim();
+      const st = String(cStatus !== -1 ? row[cStatus] : '').trim().toUpperCase();
+      if (parseBool_(cArch !== -1 ? row[cArch] : false)) continue;
+      const isFailed = st === 'PARSE_FAILED' || st === 'FAILED' || st === 'PARTIAL' || st === 'ERROR';
+      if ((sId && filterSet[sId]) || (clearAllFailed && isFailed)) matchRows.push(r);
+    }
+
+    // Read Transaction Log only when at least one Source Log row actually needs resolution.
+    const validBySrc = {};
+    if (matchRows.length > 0) {
+      const txns = readTransactions_(ss, warnings);
+      txns.forEach(t => {
+        if (!t.isExcluded && t.sourceId) validBySrc[String(t.sourceId).trim()] = t.transactionId;
+      });
+    }
+
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
 
     let updatedCount = 0;
     const changeItems = [];
-    for (let r = 1; r < values.length; r++) {
+    for (let i = 0; i < matchRows.length; i++) {
+      const r = matchRows[i];
       const row = values[r];
       const sId = String(cSrcId !== -1 ? row[cSrcId] : '').trim();
       const st = String(cStatus !== -1 ? row[cStatus] : '').trim().toUpperCase();
-      const isArchived = parseBool_(cArch !== -1 ? row[cArch] : false);
-      if (isArchived) continue;
-      const isFailed = st === 'PARSE_FAILED' || st === 'FAILED' || st === 'PARTIAL' || st === 'ERROR';
-      const matchesExplicit = sId && filterSet[sId];
-      if (!matchesExplicit && !(clearAllFailed && isFailed)) continue;
-
       const linkedTxn = (sId && validBySrc[sId]) || String(cLinked !== -1 ? row[cLinked] : '').trim();
       const nextStatus = linkedTxn ? 'RESOLVED' : resolutionStatus;
       const rowNum = r + 1;
       if (cStatus !== -1) sSheet.getRange(rowNum, cStatus + 1).setValue(nextStatus);
       if (cLinked !== -1 && linkedTxn && !row[cLinked]) sSheet.getRange(rowNum, cLinked + 1).setValue(linkedTxn);
-      if (cArch !== -1) sSheet.getRange(rowNum, cArch + 1).setValue(true);
-      if (cNotes !== -1) {
-        const prevN = String(row[cNotes] || '').trim();
-        sSheet.getRange(rowNum, cNotes + 1).setValue((prevN ? prevN + ' | ' : '') + nextStatus + ' by ' + actor + ' at ' + nowIso);
+      const nextNote = (String(cNotes !== -1 ? (row[cNotes] || '') : '').trim() ? (String(row[cNotes]).trim() + ' | ') : '') + nextStatus + ' by ' + actor + ' at ' + nowIso;
+      if (cArch !== -1 && cNotes === cArch + 1) {
+        sSheet.getRange(rowNum, cArch + 1, 1, 2).setValues([[true, literalSheetValue_(nextNote)]]);
+      } else {
+        if (cArch !== -1) sSheet.getRange(rowNum, cArch + 1).setValue(true);
+        if (cNotes !== -1) sSheet.getRange(rowNum, cNotes + 1).setValue(literalSheetValue_(nextNote));
       }
       updatedCount++;
       if (changeItems.length < 25) {
