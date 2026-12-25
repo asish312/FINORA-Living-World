@@ -9550,12 +9550,12 @@ function worldUnauthorizedPage_(options) {
     ? '<meta http-equiv="refresh" content="2;url=' + worldEscapeHtml_(redirectUrl) + '">'
     : '';
   const bodyAction = redirectUrl
-    ? '<p>Taking you to the public ' +
+    ? '<p>Opening the public ' +
       safeName +
-      ' experience…</p><a class="btn" href="' +
+      ' demo\u2026 If it does not open automatically, tap below.</p><a class="btn" href="' +
       worldEscapeHtml_(redirectUrl) +
       '" target="_top" rel="noopener noreferrer">' +
-      worldEscapeHtml_(opts.buttonLabel || 'Continue to ' + appName) +
+      worldEscapeHtml_(opts.buttonLabel || 'Open public ' + appName + ' demo') +
       '</a>'
     : '<p>Sign in with an authorized Google account or contact the owner.</p>';
   const redirectScript = redirectUrl

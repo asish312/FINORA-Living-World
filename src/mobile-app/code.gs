@@ -98,7 +98,7 @@ function buildUnauthorizedRedirectHtml_(authCode, reqId) {
     reqId: reqId || '',
     redirectUrl: redirectUrl,
     accent: '#34F5C5',
-    buttonLabel: 'Continue to FINORA'
+    buttonLabel: 'Open public FINORA demo'
   });
 }
 

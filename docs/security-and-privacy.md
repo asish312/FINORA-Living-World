@@ -21,7 +21,7 @@ Removing a sensitive file from the latest branch snapshot does not erase it from
 - Transaction ingestion and the mobile app have separate entry points and should retain their own deployment/authorisation boundaries.
 - The mobile entry point includes an owner-access check (`FN-AUTH-01` through `FN-AUTH-05`) and issues a session ticket for subsequent calls.
 - Optional `PFIS_ALLOWED_EMAILS` in Script Properties is strictly validated as comma-separated Google account emails; invalid, unreadable, or blank active identities fail closed.
-- Unauthorized `doGet` visits are routed via the shared `worldUnauthorizedPage_()` helper (synced from `YUTORI/universe/access.gs`) to `UNAUTH_REDIRECT_URL` (or legacy `PFIS_UNAUTH_REDIRECT_URL`, HTTPS only, defaulting to `https://finora.hello-ishavipanda.workers.dev/`) without exposing internal details or unauthorized emails.
+- Unauthorized `doGet` visits are routed via the shared `worldUnauthorizedPage_()` helper (synced from `YUTORI/universe/access.gs`) to `UNAUTH_REDIRECT_URL` (or legacy `PFIS_UNAUTH_REDIRECT_URL`, HTTPS only, defaulting to `https://finora.hello-ishavipanda.workers.dev/`) without exposing internal details or unauthorized emails. Never set `UNAUTH_REDIRECT_URL` to a Cloudflare Worker URL that redirects back into this same Apps Script deployment (it will loop).
 - Optional `FINORA_ACCESS_LOG=TRUE` records authorized web-app opens in the `FINORA_ACCESS_LOG` sheet tab (locked, formula-sanitized, capped at 2,000 rows).
 - The documented mobile deployment model is execute as owner and accessible only to the owner (pinned in `src/mobile-app/appsscript.json`).
 - Store workbook IDs and secrets in Script Properties, not source files.
