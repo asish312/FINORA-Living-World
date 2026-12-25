@@ -9546,9 +9546,7 @@ function worldUnauthorizedPage_(options) {
       ? String(opts.redirectUrl).trim()
       : ''
     : worldUnauthRedirectUrl_(opts.fallbackUrl);
-  const metaRefresh = redirectUrl
-    ? '<meta http-equiv="refresh" content="2;url=' + worldEscapeHtml_(redirectUrl) + '">'
-    : '';
+  const metaRefresh = '';
   const bodyAction = redirectUrl
     ? '<p>Opening the public ' +
       safeName +
@@ -9561,7 +9559,7 @@ function worldUnauthorizedPage_(options) {
   const redirectScript = redirectUrl
     ? '<script>(function(){var target=' +
       JSON.stringify(redirectUrl).replace(/</g, '\\u003c') +
-      ';try{if(window.top&&window.top!==window){window.top.location.replace(target);return;}}catch(_){}try{window.location.replace(target);}catch(_){}})();</script>'
+      ';try{if(window.top&&window.top!==window){window.top.location.replace(target);}}catch(_){}})();</script>'
     : '';
   const html =
     '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">' +
@@ -9570,7 +9568,7 @@ function worldUnauthorizedPage_(options) {
     safeName +
     (redirectUrl ? ' — Redirecting' : ' — Access restricted') +
     '</title>' +
-    '<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse at top,#10203a,#070B14 70%);color:#F1F5F9;font:15px/1.6 system-ui,-apple-system,sans-serif}.card{max-width:420px;width:100%;padding:28px;border:1px solid rgba(255,255,255,.14);border-radius:18px;background:rgba(13,21,38,.92);box-shadow:0 20px 50px rgba(0,0,0,.45)}h1{margin:0 0 8px;font-size:1.35rem;color:' +
+    '<style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;min-height:100vh;background:radial-gradient(ellipse at top,#10203a,#070B14 70%);color:#F1F5F9;font:15px/1.6 system-ui,-apple-system,sans-serif}body{padding:24px;display:flex;align-items:center;justify-content:center}.card{max-width:420px;width:100%;padding:28px;border:1px solid rgba(255,255,255,.14);border-radius:18px;background:rgba(13,21,38,.92);box-shadow:0 20px 50px rgba(0,0,0,.45)}h1{margin:0 0 8px;font-size:1.35rem;color:' +
     accent +
     '}p{margin:8px 0;color:#CBD5E1}.btn{display:inline-block;margin-top:16px;padding:11px 18px;border-radius:10px;background:' +
     accent +
