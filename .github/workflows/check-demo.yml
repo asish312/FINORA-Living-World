@@ -1,17 +1,24 @@
-name: Check live demo
+name: Public demo
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - scripts/check-demo.mjs
-      - .github/workflows/check-demo.yml
+      - '.github/workflows/check-demo.yml'
+      - 'scripts/**'
+      - 'src/**'
+      - 'tests/demo/**'
+
 permissions:
   contents: read
+concurrency:
+  group: public-demo
+  cancel-in-progress: false
+
 jobs:
-  browser:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
@@ -19,11 +26,43 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Build and test the public preview
+        run: |
+          node scripts/build-demo.cjs
+          node --test tests/demo/*.test.cjs
+          mv dist/finora-demo dist/site
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --only-shell chromium
-      - run: node scripts/check-demo.mjs https://asish312.github.io/${{ github.event.repository.name }}/ screenshots
-      - uses: actions/upload-artifact@v6
+      - name: Check desktop and mobile navigation under the project path
+        run: |
+          mkdir -p "$RUNNER_TEMP/preview"
+          mv dist/site "$RUNNER_TEMP/preview/FINORA-Living-World"
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/preview" &
+          trap 'kill "$!"' EXIT
+          url="http://127.0.0.1:4173/FINORA-Living-World/"
+          curl --fail --retry 5 --retry-connrefused --silent --output /dev/null "$url"
+          node scripts/check-demo.mjs "$url" "$RUNNER_TEMP/preview/FINORA-Living-World/screenshots"
+      - uses: actions/upload-pages-artifact@v3
         with:
-          name: demo-screenshots
-          path: screenshots/*.jpg
-          if-no-files-found: error
+          path: ${{ runner.temp }}/preview/FINORA-Living-World
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4
+      - name: Verify the public entry point and gallery
+        env:
+          URL: ${{ steps.publish.outputs.page_url }}
+        run: |
+          for file in index.html screenshots/overview.jpg; do
+            curl -fsSL --retry 5 --retry-all-errors --output /dev/null "${URL%/}/$file"
+          done
