@@ -45,8 +45,25 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/preview/FINORA-Living-World
-  deploy:
+  pages-source:
     needs: build
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Select GitHub Actions as the Pages source for main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
+          echo "Current Pages build type is $source"
+          if [[ "$source" == legacy ]]; then
+            gh api --method PUT "repos/$GITHUB_REPOSITORY/pages" -f build_type=workflow
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/pages" --jq '{build_type,source,status}'
+  deploy:
+    needs: [build, pages-source]
     if: github.ref == 'refs/heads/main'
     permissions:
       pages: write
