@@ -1,0 +1,27 @@
+# Private financial workbooks and exports
+*.xlsx
+*.xls
+*.xlsm
+*.xlsb
+*.csv
+*.tsv
+*.ods
+
+# Local automation / deployment configuration
+.clasp.json
+.env
+.env.*
+*.secret
+*.token
+
+# Shortcut exports may contain deployment details or credentials
+*.shortcut
+
+# Local development artefacts
+.DS_Store
+Thumbs.db
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
