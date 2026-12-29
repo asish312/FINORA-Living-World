@@ -23,7 +23,7 @@ try {
       await page.evaluate(() => document.fonts.ready);
       if (out && width === 1440) {
         // Let the entrance transitions and animated charts settle.
-        await page.waitForTimeout(1800);
+        await page.waitForTimeout(name === 'overview' ? 5200 : 1800);
         await page.screenshot({ path: out + '/' + name + '.jpg', quality: 92 });
       }
       console.log(width, name, (await page.locator('body').innerText()).slice(0, 220));
@@ -38,6 +38,13 @@ try {
         await page.locator('button[data-tab="' + tab + '"]:visible').first().click();
         await page.locator(selector).waitFor({ state: 'attached' });
         await capture(tab);
+      }
+      if (width === 1440) {
+        for (const [hash, tab] of [['insights', 'analytics'], ['transactions', 'ledger']]) {
+          await page.goto('about:blank');
+          await page.goto(url + '#' + hash, { waitUntil: 'domcontentloaded' });
+          await page.waitForFunction(key => typeof state !== 'undefined' && state.tab === key && !!state.bootstrap, tab);
+        }
       }
       assert.deepEqual(failures, []);
     } catch (error) {

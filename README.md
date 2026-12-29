@@ -6,20 +6,29 @@ A salary arrives. A bill clears. Savings grow. Life happens in between.
 
 FINORA turns everyday bank SMS and email alerts into a calm, evidence-backed financial picture — connected to the four dimensions that actually matter: **Security, Growth, Living, and Giving.** No guilt alerts. No endless spreadsheet babysitting. Just clear answers to *what happened, why it happened, what's coming next,* and *whether your money is supporting the life you want.*
 
-[![Four dimensions, one connected life](docs/assets/images/finora-story.svg)](https://asish312.github.io/FINORA-Living-World/)
-
 [**Try the interactive demo**](https://asish312.github.io/FINORA-Living-World/) · *Zero sign-in · fictional data · runs in your browser*
+
+## Follow a salary through the month
+
+[![FINORA Overview with the fictional household’s spending and savings dashboard](docs/screenshots/overview.jpg)](https://asish312.github.io/FINORA-Living-World/#home)
+
+A salary of ₹85,000 lands in Example Savings. In this snapshot, **Overview** shows ₹32,300 in expenses. Where did the other ₹52,700 go?
+
+| **Insights** | **Transactions** |
+| --- | --- |
+| [![Insights shows the flow of income, spending and savings](docs/screenshots/analytics.jpg)](https://asish312.github.io/FINORA-Living-World/#insights) | [![Transactions showing the searchable fictional ledger](docs/screenshots/ledger.jpg)](https://asish312.github.io/FINORA-Living-World/#transactions) |
+| Open **Cash Flow River** to see how ₹12,000 went into investments and ₹40,700 remained as surplus. | Search for **Cafe Juniper** in a completed month. Open a payment to see the amount, date and card behind it. |
 
 ---
 
 ## Walk through your money
 
-Open the interactive demo and explore eight calm, connected views — each built to answer one real question:
+The demo lets you explore a fictional ledger. Editing, approvals, AI requests and access to source messages require a private installation.
 
 | View | What you see & why it matters |
 |---|---|
-| **Overview** | *Your money at a glance.* Readiness ring, safe daily spend, the live **Money Flow Journey** particle Sankey (`Income → Categories → Savings & SIPs`), a 7-day spending preview, and your Four Lenses compass. |
-| **Insights** | *Understand your money.* Seven analytical lenses — live **Cash Flow River**, **Money Map (Accounts & Merchants)**, **Spending calendar**, **Categories & merchants**, **Financial trends**, **Spending comparison**, **Habits & runway**, and **Wealth & reserve** — plus the **Monthly Cash Bridge**. |
+| **Overview** | *Your money at a glance.* Readiness ring, safe daily spend, the live **Money Flow Journey** chart (`Income → Categories → Savings & SIPs`), a 7-day spending preview, and your Four Lenses compass. |
+| **Insights** | *Understand your money.* Eight analytical lenses — live **Cash Flow River**, **Money Map (Accounts & Merchants)**, **Spending calendar**, **Categories & merchants**, **Financial trends**, **Spending comparison**, **Habits & runway**, and **Wealth & reserve** — plus the **Monthly Cash Bridge**. |
 | **Transactions** | *Every rupee, searchable and backed by evidence.* Instant search, filter chips (`Expenses`, `Income`, `SIP / Invest`, `Transfers / Bills`, `✦ Stories`), **Items Awaiting Your Review** (`Approve / Reject / Edit`), **Quiet Spending Detector**, and **Recurring Merchants Detected**. |
 | **Accounts** | *Where you stand, where you're going.* Bank balances, credit card utilization rings, **Net Worth Storyline**, **Emergency Runway Meter**, **Household Pulse**, and snapshot logging. |
 | **Plan** | *Look ahead before surprises hit.* **Financial Weather Calendar (30 / 60 / 90 days)**, **Pre-Committed Income** vs **True Free Cash**, **5 Life-Shock Stress Tests**, **12-Month Scenario Simulator**, and **90-Day Cash Projection**. |
@@ -101,6 +110,12 @@ node --test tests/transaction-engine/*.test.js tests/mobile-app/*.test.js tests/
 ```
 
 Setup & deep reference: [Deployment](docs/deployment.md) · [Philosophy](docs/finora-philosophy.md) · [Accounting model](docs/finance/accounting-model.md) · [Security & privacy](docs/security-and-privacy.md) · [Backlog](TODO.md)
+
+## Publishing the demo
+
+Set [Pages → Source](https://github.com/asish312/FINORA-Living-World/settings/pages) to **GitHub Actions**. Run [Public demo](https://github.com/asish312/FINORA-Living-World/actions/workflows/check-demo.yml) on `main` for the first release. Changes to the demo source trigger future builds.
+
+The workflow checks the build at desktop and phone widths before publishing. It then tests the public URL and saves three screenshots in the `demo-screenshots` artifact. To update this gallery, review the images and copy them into [docs/screenshots](docs/screenshots/).
 
 ## License
 
