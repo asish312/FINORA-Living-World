@@ -1,0 +1,52 @@
+// Run with Playwright against a Pages URL or a locally served demo directory.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+
+const url = process.argv[2] || 'https://asish312.github.io/FINORA-Living-World/';
+const out = process.argv[3];
+if (out) await mkdir(out, { recursive: true });
+const browser = await chromium.launch();
+try {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({
+      viewport: { width, height: width === 390 ? 844 : 920 },
+      timezoneId: 'Asia/Kolkata'
+    });
+    const failures = [];
+    page.on('pageerror', error => failures.push(error.message));
+    page.on('response', response => {
+      if (response.url().startsWith(url) && response.status() >= 400)
+        failures.push(response.url() + ' ' + response.status());
+    });
+    async function capture(name) {
+      await page.evaluate(() => document.fonts.ready);
+      if (out && width === 1440) {
+        // Let the entrance transitions and animated charts settle.
+        await page.waitForTimeout(1800);
+        await page.screenshot({ path: out + '/' + name + '.jpg', quality: 92 });
+      }
+      console.log(width, name, (await page.locator('body').innerText()).slice(0, 220));
+    }
+    try {
+      const response = await page.goto(url, { waitUntil: 'domcontentloaded' });
+      assert.equal(response.status(), 200);
+      await page.waitForFunction(() => typeof state !== 'undefined' && state.bootstrap?.transactions?.length > 0);
+      await page.locator('#workspaceOverviewExtras').waitFor({ state: 'attached' });
+      await capture('overview');
+      for (const [tab, selector] of [['analytics', '#workspaceAnalyticsGrid'], ['ledger', '#ledgerListContainer']]) {
+        await page.locator('button[data-tab="' + tab + '"]:visible').first().click();
+        await page.locator(selector).waitFor({ state: 'attached' });
+        await capture(tab);
+      }
+      assert.deepEqual(failures, []);
+    } catch (error) {
+      console.error(failures, (await page.locator('body').innerText()).slice(0, 600));
+      throw error;
+    } finally {
+      await page.close();
+    }
+  }
+} finally {
+  await browser.close();
+}

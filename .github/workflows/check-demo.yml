@@ -1,0 +1,29 @@
+name: Check live demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - scripts/check-demo.mjs
+      - .github/workflows/check-demo.yml
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install chromium
+      - run: node scripts/check-demo.mjs https://asish312.github.io/${{ github.event.repository.name }}/ screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-screenshots
+          path: screenshots/*.jpg
+          if-no-files-found: error
