@@ -1,26 +1,29 @@
 name: Review public screenshots
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/review-gallery.yml']
+    paths:
+      - .github/workflows/review-gallery.yml
 permissions:
-  actions: read
+  contents: read
 jobs:
-  review:
+  browser:
     runs-on: ubuntu-24.04
+    timeout-minutes: 8
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@v6
         with:
-          name: demo-screenshots
-          run-id: 52517374511
-          github-token: ${{ github.token }}
-          path: gallery
-      - name: Output the three public browser captures for visual review
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --only-shell chromium
+      - name: Wait for the animated greeting before reviewing the public dashboard
         run: |
-          for capture in gallery/*.jpg; do
-            echo "::group::${capture}"
-            echo "BEGIN_FRAME ${capture}"
-            base64 -w 1500 "$capture"
-            echo "END_FRAME"
-            echo "::endgroup::"
-          done
+          sed -i 's/waitForTimeout(1800)/waitForTimeout(5200)/' scripts/check-demo.mjs
+          node scripts/check-demo.mjs https://asish312.github.io/${{ github.event.repository.name }}/ screenshots
+          echo "BEGIN_FRAME gallery/overview.jpg"
+          base64 -w 1500 screenshots/overview.jpg
+          echo "END_FRAME"
