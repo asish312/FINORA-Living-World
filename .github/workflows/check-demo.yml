@@ -17,11 +17,6 @@ concurrency:
 
 jobs:
   build:
-    permissions:
-      contents: read
-      pages: read
-    outputs:
-      source: ${{ steps.pages.outputs.source }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -48,23 +43,12 @@ jobs:
           curl --fail --retry 5 --retry-connrefused --silent --output /dev/null "$url"
           node scripts/check-demo.mjs "$url"
           echo "$GITHUB_SHA" > "$RUNNER_TEMP/preview/FINORA-Living-World/revision.txt"
-      - name: Check the publishing source
-        id: pages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
-          echo "Pages source is $source"
-          echo "source=$source" >> "$GITHUB_OUTPUT"
-          if [[ "$source" != workflow ]]; then
-            echo "::warning::Pages is using $source. Select GitHub Actions in Settings > Pages and run Public demo on main to publish."
-          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/preview/FINORA-Living-World
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/main' && needs.build.outputs.source == 'workflow'
+    if: github.ref == 'refs/heads/main'
     permissions:
       pages: write
       id-token: write
@@ -78,10 +62,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   live:
-    needs: [build, deploy]
-    if: >-
-      always() && github.ref == 'refs/heads/main' && needs.build.result == 'success' &&
-      (needs.deploy.result == 'success' || needs.build.outputs.source == 'legacy')
+    needs: deploy
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -97,15 +78,13 @@ jobs:
         run: |
           url="https://asish312.github.io/FINORA-Living-World/"
           curl -fsSL --retry 5 --retry-all-errors --output /dev/null "$url"
-          if [[ "${{ needs.deploy.result }}" == "success" ]]; then
-            for attempt in {1..12}; do
-              revision=$(curl -fsSL "${url}revision.txt?build=$GITHUB_SHA" || true)
-              [[ "$revision" == "$GITHUB_SHA" ]] && break
-              sleep 5
-            done
-            test "$revision" = "$GITHUB_SHA"
-            echo "Verified live commit $revision"
-          fi
+          for attempt in {1..12}; do
+            revision=$(curl -fsSL "${url}revision.txt?build=$GITHUB_SHA" || true)
+            [[ "$revision" == "$GITHUB_SHA" ]] && break
+            sleep 5
+          done
+          test "$revision" = "$GITHUB_SHA"
+          echo "Verified live commit $revision"
           node scripts/check-demo.mjs "$url" screenshots
       - uses: actions/upload-artifact@v6
         with:
