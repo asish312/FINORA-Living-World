@@ -1,0 +1,26 @@
+name: Review public screenshots
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/review-gallery.yml']
+permissions:
+  actions: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: demo-screenshots
+          run-id: 52517374511
+          github-token: ${{ github.token }}
+          path: gallery
+      - name: Output the three public browser captures for visual review
+        run: |
+          for capture in gallery/*.jpg; do
+            echo "::group::${capture}"
+            echo "BEGIN_FRAME ${capture}"
+            base64 -w 1500 "$capture"
+            echo "END_FRAME"
+            echo "::endgroup::"
+          done
