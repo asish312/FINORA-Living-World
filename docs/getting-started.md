@@ -52,4 +52,4 @@ Saving Apps Script source does not update an already-versioned Web App deploymen
 
 ## Version policy
 
-The Phase 0–3 source release preserves the production/parser/schema compatibility contract at v1.0.0; real deployment acceptance remains open. Historical function and API names using the PFIS prefix remain for compatibility.
+This v1.0.0 source release preserves the production/parser/schema compatibility contract; real deployment acceptance remains open. Historical function and API names using the PFIS prefix remain for compatibility.

@@ -40,5 +40,5 @@ Procedure:
 
 - Repository paths are not Apps Script runtime modules. Apps Script does not automatically import source from the repository folder hierarchy.
 - Existing function names and API actions with the historical PFIS prefix are retained for compatibility.
-- Phases 0–3 preserve the engine/parser/schema compatibility contract at v1.0.0. The current read-only source release is not production acceptance.
+- v1.0.0 preserves the engine/parser/schema compatibility contract. The current read-only source release is not production acceptance.
 - A source commit does not update a deployed Web App version. Deployment is an explicit separate action.

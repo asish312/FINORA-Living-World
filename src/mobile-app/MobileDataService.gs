@@ -2697,10 +2697,6 @@ function aggregateMtdWindow_(modeTxns, period, maxDay) {
   return finalizeAccountingBucket_(acc);
 }
 
-function aggregatePeriods_(transactions, periods) {
-  return aggregatePeriodsByMode_(transactions, periods, 'datetime');
-}
-
 function buildSankeyData_(monthTxns, kpis, categories, merchants, hideIncome) {
   const nodes = [];
   const links = [];
@@ -3720,10 +3716,6 @@ function finalizeWealthIntelligence_(base, kpis, hideIncome) {
   };
 }
 
-function buildWealthIntelligence_(accounts, kpis, obligations, allTxns, hideIncome) {
-  return finalizeWealthIntelligence_(precomputeWealthBase_(accounts, obligations, allTxns), kpis, hideIncome);
-}
-
 function buildCashFlowForecast_(accounts, obligations, allTxns, hideIncome, cfg) {
   const banks = (accounts || []).filter(a => a.group !== 'Credit Card');
   const cards = (accounts || []).filter(a => a.group === 'Credit Card');
@@ -4133,7 +4125,7 @@ function extractMindfulTag_(notesStr) {
 }
 
 /**
- * FINORA v7.1.0 — Life-centred financial intelligence:
+ * FINORA — Life-centred financial intelligence:
  * Computes the 4 Connected Dimensions (Security, Growth, Living, Giving),
  * user-confirmed Mindful tags (NEVER auto-guessed), objectively verifiable
  * Thumbs-Up Jar wins, and non-shaming Recovery guidance.
@@ -4433,7 +4425,7 @@ function buildSavingsGoalProgress_(wealth, trajectory, hideIncome, cfg) {
 }
 
 /**
- * Redesigned 8-Group Trust & Integrity Centre Summary (FINORA v6.0.0).
+ * Redesigned 8-Group Trust & Integrity Centre Summary.
  * Never labels non-financial notifications or routine alerts as financial errors.
  */
 function buildDataIntegritySummary_(transactions, sources, reviewSummary, waterfall, recentAuditEvents, accounts) {
@@ -5714,7 +5706,7 @@ function recentPeriodsAll_(transactions, currentPeriod) {
 }
 
 /**
- * Comprehensive Account-Wise Transaction Intelligence (FINORA v6.0.0 — Requirement 3).
+ * Comprehensive Account-Wise Transaction Intelligence.
  * Dynamically builds per-account & per-card incoming/outgoing/actual-spending/transfers,
  * monthly trends, category breakdown, merchant breakdown, and recent transactions
  * without double-counting credit card settlements or internal transfers.
@@ -8484,33 +8476,6 @@ function applyTypeFlagsToRowArray_(row, idx, newType, colCount, setRowCell, chan
   }
 }
 
-function updateTypeFlagsOnRow_(sheet, rowNum, idx, row, newType, colCount) {
-  const cInt = findCol_(idx, ['is internal transfer'], 13, colCount);
-  const cInv = findCol_(idx, ['is investment'], 35, colCount);
-  const cCard = findCol_(idx, ['is card payment'], 36, colCount);
-  const cAmt = findCol_(idx, ['amount'], 2, colCount);
-  const cFlow = findCol_(idx, ['flow direction'], 37, colCount);
-
-  if (cInt !== -1) sheet.getRange(rowNum, cInt + 1).setValue(newType === 'card_payment' || newType === 'transfer');
-  if (cInv !== -1) sheet.getRange(rowNum, cInv + 1).setValue(newType === 'investment');
-  if (cCard !== -1) sheet.getRange(rowNum, cCard + 1).setValue(newType === 'card_payment');
-  if (cAmt !== -1) {
-    const curAmt = parseNumber_(row[cAmt]);
-    if (curAmt !== 0) {
-      const nextAmt = computeSignedAmount_(newType, Math.abs(curAmt));
-      sheet.getRange(rowNum, cAmt + 1).setValue(nextAmt);
-      if (cFlow !== -1) {
-        sheet.getRange(rowNum, cFlow + 1).setValue(nextAmt >= 0 ? 'INFLOW' : 'OUTFLOW');
-      }
-    }
-  }
-}
-
-/**
- * Finds the first logically blank row (ignoring FALSE defaults in known checkbox columns)
- * and writes `row` in a single setValues() call so rows never append below empty checkboxes.
- */
-
 // Sheets interprets leading "=" as a formula even through setValues.
 // Preserve external/user text as text; numeric signed amounts stay numeric.
 function literalSheetValue_(v) {
@@ -8990,16 +8955,6 @@ function checkAndRecordRequestId_(clientReqId, compactPayload) {
     console.warn('Idempotency cache skip: ' + e.message);
   }
   return null;
-}
-
-function storeIdempotencyCache_(clientReqId, responseObj) {
-  const data = responseObj && responseObj.data ? responseObj.data : {};
-  const compact = {
-    transactionId: data.transactionId || '',
-    sourceId: data.sourceId || '',
-    changedCount: data.changedCount !== undefined ? data.changedCount : undefined
-  };
-  checkAndRecordRequestId_(clientReqId, compact);
 }
 
 function buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock) {
@@ -9564,7 +9519,7 @@ function testEndToEndCrudAndAccounting() {
 
 
 /**
- * Automated Financial Accuracy & Reconciliation Test Suite (FINORA v6.0.0).
+ * Automated Financial Accuracy & Reconciliation Test Suite.
  * Independently verifies:
  *   1. Eligible Income vs Opening Balance / Family Pass-Through / Reimbursements isolation.
  *   2. Operating Surplus = Eligible Income - Net Consumption - Debt Service - Investments (zero EMI omission!).

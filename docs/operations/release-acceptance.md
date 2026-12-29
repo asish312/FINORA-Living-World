@@ -1,6 +1,6 @@
 # FINORA — Release acceptance (v1.0.0)
 
-Source release: Phases 0–3 read-only core, final targeted hardening. Feature development is closed; Phase 4 is issue-driven maintenance. Production acceptance is **open**. Use this checklist with [TODO.md](../../TODO.md), [Deployment](../deployment.md) and the [Phase 1 verification guide](phase1-web-app-verification.md). Record actual results in TODO, not in duplicate checklists. No test should touch the production ledger without explicit owner approval.
+Source release: v1.0.0 read-only core with targeted hardening. Feature development is closed pending issue-driven maintenance. Production acceptance is **open**. Use this checklist with [TODO.md](../../TODO.md), [Deployment](../deployment.md) and the [web app verification guide](phase1-web-app-verification.md). Record actual results in TODO, not in duplicate checklists. No test should touch the production ledger without explicit owner approval.
 
 ## Gate 1 — Source and staging
 

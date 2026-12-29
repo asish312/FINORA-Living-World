@@ -351,13 +351,6 @@ function cacheCompanionBootConfig_(cfg) {
   } catch (e) { /* cache best effort */ }
 }
 
-function formatContextForPrompt_(entries) {
-  return (entries || [])
-    .filter(e => e.key && e.value)
-    .map(e => '- ' + e.key + ': ' + e.value)
-    .join('\n');
-}
-
 function formatCompanionPrefsForPrompt_(entries) {
   const compPrefs = parseCompanionPreferencesFromContext_(entries);
   return [
@@ -369,11 +362,6 @@ function formatCompanionPrefsForPrompt_(entries) {
       ? ('- Approved personal companion notes: ' + compPrefs.notes.map(n => n.text).join(' | '))
       : '- Approved personal companion notes: none saved yet'
   ].join('\n');
-}
-
-function computeSimpleHash_(str) {
-  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(str || ''));
-  return bytes.slice(0, 6).map(b => ('0' + (b & 0xFF).toString(16)).slice(-2)).join('');
 }
 
 /**
@@ -732,9 +720,6 @@ function aiEvidenceCitations_(raw,evidence) {
 
 function aiText_(value,max) {
   return typeof value==='string'?value.trim().slice(0,max||700):'';
-}
-function aiTextList_(value,max) {
-  return (Array.isArray(value)?value:[]).slice(0,max).map(x=>aiText_(x,700)).filter(Boolean);
 }
 
 function aiEvidenceAssumptions_(e) {
