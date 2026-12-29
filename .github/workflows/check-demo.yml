@@ -10,19 +10,19 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
-      - run: npx playwright install chromium
+      - run: npx playwright install --only-shell chromium
       - run: node scripts/check-demo.mjs https://asish312.github.io/${{ github.event.repository.name }}/ screenshots
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: demo-screenshots
           path: screenshots/*.jpg
