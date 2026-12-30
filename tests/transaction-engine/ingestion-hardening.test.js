@@ -577,3 +577,205 @@ test('pfisSyncReviewState_, merchant cleaned sync, and self-heal keep O/T/AA and
   assert.equal(w.tables['Change Log'].rows.length,changeCountBefore+1,'Self-heal logs one Change Log entry');
   assert.equal(w.ctx.pfisGetPendingReview(50).some(x=>x.transactionId===txId),false,'Clean Approved/false/VALID row excluded from review queue filter');
 });
+
+function demoPayment(type = 'expense', merchant = 'Unspecified', party = 'DEMO RECIPIENT', w = workbook()) {
+  const pipe = ['2026-12-12 23:04:26', -1120, 'Axis', 'Savings Account', 'AXIS_SAVINGS',
+    'UPI', type, merchant, party, '123456789101', '', 'TRANSACTION_TIME'].join('|');
+  const original = 'Axis account INR 1120 debited on 12/12/2026 23:04:26 to ' + party + ' UPI Ref 123456789101';
+  const input = ['SMS', pipe, original];
+  const a = w.ingest(...input);
+  return {w, id: a.transactionId, a, input, ctx: w.ctx};
+}
+
+test('unmatched UPI recipient can be confirmed in the purpose update before the model runs', () => {
+  const {w, id, a} = demoPayment();
+  assert.equal(a.transaction.reviewReason, 'merchant_missing_or_unusable');
+  assert.equal(a.requiresPurpose, true);
+  const b = w.update(id, {purpose:'Taxi to work', merchant:a.transaction.counterparty,
+    expectedLastUpdatedAt:a.transaction.lastUpdatedAt.toISOString()});
+  assert.equal(b.transaction.needsReview, false);
+  assert.equal(b.nextAction, 'CLASSIFY_CATEGORY');
+  assert.equal(b.isDefaultCategoryFallback, true);
+  const c = w.update(id, {category:'NO_RELIABLE_CATEGORY'});
+  assert.equal(c.error, 'INVALID_CATEGORY');
+  assert.equal(w.get(id).userNotes, 'Taxi to work');
+  assert.equal(w.get(id).requiresCategoryClassification, true);
+  const d = w.update(id, {category:'Transportation', expectedLastUpdatedAt:b.transaction.lastUpdatedAt.toISOString()});
+  assert.equal(d.nextAction, 'SHOW_RECEIPT');
+  assert.equal(d.transaction.userNotes, 'Taxi to work');
+  assert.equal(d.transaction.counterparty, 'DEMO RECIPIENT');
+  assert.equal(w.tables['Source Log'].rows.length, 2);
+});
+
+test('purpose and category alone cannot silently resolve a missing payee', () => {
+  const {w, id} = demoPayment();
+  const b = w.update(id, {purpose:'Taxi fare', category:'Transportation'});
+  assert.equal(b.transaction.reviewReason, 'merchant_missing_or_unusable');
+  assert.equal(b.nextAction, 'REVIEW');
+});
+
+test('ambiguous outgoing UPI transfer is separate from an expense and needs context once', () => {
+  const {a, w, id, ctx} = demoPayment('transfer');
+  assert.equal(a.requiresPaymentClarification, true);
+  assert.equal(a.requiresPurpose, false);
+  assert.equal(a.transaction.type, 'transfer');
+  assert.equal(ctx.pfisNeedsPaymentClarification_({...a.transaction, amount:1120}), false);
+  assert.equal(ctx.pfisNeedsPaymentClarification_({...a.transaction, instrument:'NEFT'}), false);
+  assert.equal(ctx.pfisNeedsPaymentClarification_({...a.transaction, ruleApplied:'RULE-2'}), false);
+  const b = w.update(id, {merchant:a.transaction.counterparty, purpose:'Family support'});
+  assert.equal(b.requiresPaymentClarification, false);
+  assert.equal(b.transaction.type, 'transfer');
+  assert.equal(b.transaction.isInternalTransfer, false);
+});
+
+test('a header-mapped internal transfer corrected to expense agrees across reports', () => {
+  const w = workbook();
+  const cfg = w.tables.Config.rows[2];
+  cfg[3] = 'DEMO RECIPIENT';
+  cfg[7] = true;
+  const {a, id, ctx} = demoPayment('transfer', 'DEMO RECIPIENT', 'DEMO RECIPIENT', w);
+  assert.equal(a.transaction.isInternalTransfer, true);
+  assert.equal(a.requiresPaymentClarification, false);
+  const b = w.update(id, {type:'expense', purpose:'Taxi fare', category:'Transportation'});
+  assert.equal(b.transaction.isInternalTransfer, false);
+  assert.ok(b.changedFields.includes('isInternalTransfer'));
+  assert.equal(ctx.pfisGetFinancialOverview({}).totals.cashFlowNet, -1120);
+  assert.equal(ctx.pfisGetCategoryBreakdown({}).data[0].grossExpenses, 1120);
+  assert.ok(w.tables['Change Log'].rows.some(row => row[5] === 'isInternalTransfer'));
+});
+
+test('stale timestamp blocks new notes, type, merchant and fallback confirmation', () => {
+  const {w, id} = demoPayment();
+  for (const edit of [{type:'transfer'}, {merchant:'DEMO RECIPIENT'}, {purpose:'Taxi fare'}, {category:'Miscellaneous'}]) {
+    const b = w.update(id, {...edit, expectedLastUpdatedAt:'2020-01-01T00:00:00Z'});
+    assert.equal(b.error, 'CONCURRENT_USER_EDIT');
+  }
+  assert.equal(w.get(id).userNotes, '');
+  assert.equal(w.get(id).type, 'expense');
+  assert.equal(w.get(id).merchant, 'Unspecified');
+  assert.equal(w.get(id).requiresCategoryClassification, true);
+});
+
+test('legacy miscellaneous can be corrected with a fresh active list from gettransaction', () => {
+  const {w, id, ctx} = demoPayment('transfer');
+  w.update(id, {category:'Miscellaneous'});
+  assert.equal(ctx.pfisGetNeedsEnrichment(10, true)[0].requiresPaymentClarification, true);
+  ctx.pfisAssertSchema = () => {};
+  const read = includeCategories => ctx.pfisRouteRequest({action:'gettransaction', transactionId:id, includeCategories}, 'POST');
+  assert.equal(read(false).data.allowedCategories, undefined);
+  assert.ok(read(true).data.allowedCategories.includes('Transportation'));
+  assert.equal(read(true).data.requiresCategoryClassification, false);
+});
+
+test('unresolved account is preserved on payee correction', () => {
+  const {w, id} = demoPayment();
+  w.cell(id, 11, '');
+  const b = w.update(id, {merchant:'DEMO RECIPIENT', purpose:'Taxi fare', category:'Transportation'});
+  assert.equal(b.transaction.reviewReason, 'config_mapping_unresolved');
+  assert.equal(b.transaction.needsReview, true);
+});
+
+test('replay, deferred review and unknown type remain noninteractive', () => {
+  const {w, a, input, ctx} = demoPayment('transfer');
+  assert.equal(w.ingest(...input).nextAction, 'SHOW_RECEIPT');
+  assert.equal(ctx.pfisApplyClientReviewIntent(a, {isReviewNeeded:true}, 'LOCKED').nextAction, 'REVIEW');
+  assert.equal(demoPayment('NA').a.nextAction, 'REVIEW');
+});
+
+test('broader merchant fallback can be reconsidered from the active list', () => {
+  const w = workbook(), rule = w.tables.Rules.rows[2];
+  rule[1] = 'AMOUNTMERCHANT';
+  rule[2] = 100;
+  const {a} = demoPayment('expense', 'RIVER CAB', 'RIVER CAB', w);
+  assert.equal(a.purposePromptReason, 'MERCHANT_RULE_VARIANCE');
+  assert.equal(a.nextAction, 'ASK_PURPOSE');
+  assert.ok(a.allowedCategories.includes('Transportation'));
+});
+
+test('limited queues verify only the first requested items and preserve source-only entries', () => {
+  const {w, ctx} = demoPayment();
+  const t = w.tables['Transaction Log'].rows;
+  for (let i=1; i<294; i++) t.push(['TEST-'+i, ...t[1].slice(1)]);
+  ctx.pfisInvalidateTransactionCache();
+  const original = ctx.pfisGetVerificationState;
+  let calls = 0;
+  ctx.pfisGetVerificationState = (...args) => {calls++; return original(...args);};
+  for (const read of [ctx.pfisGetPendingReview, ctx.pfisGetNeedsEnrichment]) {
+    calls = 0;
+    assert.equal(read(10).length, 10);
+    assert.equal(calls, 10);
+  }
+  const other = workbook();
+  other.ingest('SMS','broken','Example unparsable source');
+  assert.equal(other.ctx.pfisGetPendingReview(1)[0].kind, 'source_parse_failure');
+});
+
+test('broad category can be reconsidered using only the purpose-save response', () => {
+  const w = workbook(), rule = w.tables.Rules.rows[2];
+  rule[1] = 'AMOUNTMERCHANT';
+  rule[2] = 100;
+  const {id} = demoPayment('expense', 'RIVER CAB', 'RIVER CAB', w);
+  const saved = w.update(id, {purpose:'Trip to the station'});
+  assert.equal(saved.purposePromptReason, '');
+  assert.equal(saved.nextAction, 'SHOW_RECEIPT');
+  assert.equal(saved.requiresCategoryClassification, false);
+  assert.equal(saved.shouldRecheckCategory, true);
+  assert.ok(saved.allowedCategories.includes('Transportation'));
+  const confirmed = w.update(id, {category:'Transportation'});
+  assert.equal(confirmed.shouldRecheckCategory, false);
+  const combined = w.update(id, {purpose:'Trip to work', category:'Transportation'});
+  assert.equal(combined.shouldRecheckCategory, false);
+});
+
+test('type correction prompts category reconsideration once without changing an active label', () => {
+  const {w, id} = demoPayment('transfer');
+  w.update(id, {category:'Transfers'});
+  const saved = w.update(id, {type:'expense', merchant:'DEMO RECIPIENT', purpose:'Taxi fare'});
+  assert.equal(saved.transaction.category, 'Transfers');
+  assert.equal(saved.shouldRecheckCategory, true);
+  assert.ok(saved.allowedCategories.includes('Transportation'));
+  const confirmed = w.update(id, {category:'Transportation'});
+  assert.equal(confirmed.shouldRecheckCategory, false);
+  assert.equal(confirmed.transaction.userNotes, 'Taxi fare');
+});
+
+test('omitted category preserves a firm assignment while blank retains legacy fallback', () => {
+  const {w, id} = demoPayment('expense', 'RIVER CAB', 'RIVER CAB');
+  const saved = w.update(id, {purpose:'Ride to office'});
+  assert.equal(saved.transaction.category, 'Transportation');
+  assert.equal(saved.shouldRecheckCategory, false);
+  const legacy = w.update(id, {category:''});
+  assert.equal(legacy.transaction.category, 'Miscellaneous');
+  assert.equal(legacy.isDefaultCategoryFallback, true);
+  const retry = w.update(id, {purpose:'Ride to office and back'});
+  assert.equal(retry.shouldRecheckCategory, true);
+  assert.equal(retry.transaction.ruleApplied, legacy.transaction.ruleApplied);
+  assert.equal(retry.transaction.userNotes, 'Ride to office and back');
+});
+
+test('pending review limit returns the ordered transaction then source prefix using one source snapshot', () => {
+  const {w, ctx, id} = demoPayment();
+  const ledger = w.tables['Transaction Log'].rows;
+  ledger.push(['TX-2', ...ledger[1].slice(1)]);
+  ctx.pfisInvalidateTransactionCache();
+  const source = w.tables['Source Log'];
+  for (const [sourceId, parseStatus] of [['A','PARSE_FAILED'], ['B','ACCEPTED'], ['C','CONFLICT'], ['D','PARSE_FAILED']]) {
+    source.rows.push(ctx.pfisRowFromObject({sourceId, parseStatus, sourceType:'SMS', processingError:'check '+sourceId},
+      vm.runInContext('PFIS_SOURCE_FIELDS',ctx)));
+  }
+  ctx.pfisInvalidateSourceCache();
+  let reads = 0;
+  const original = ctx.pfisReadFixedRows;
+  ctx.pfisReadFixedRows = (sheet, width) => {
+    if (sheet === source) reads++;
+    return original(sheet, width);
+  };
+  const expected = ['transaction/'+id, 'transaction/TX-2', 'source_parse_failure/A',
+    'source_conflict/C', 'source_parse_failure/D'];
+  for (const limit of [1, 2, 3, 4, 5, 10, 3]) {
+    const rows = ctx.pfisGetPendingReview(limit);
+    assert.deepEqual(Array.from(rows, r => r.kind+'/'+(r.sourceId || r.transactionId)), expected.slice(0, limit));
+    for (const r of rows) if (r.sourceId) assert.equal(r.reason, 'check '+r.sourceId);
+  }
+  assert.equal(reads, 1);
+});
