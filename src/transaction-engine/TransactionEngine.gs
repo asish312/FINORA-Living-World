@@ -333,6 +333,7 @@ function pfisRouteRequest(input, method, options) {
     if (['gettransaction', 'gettransactiondetail'].indexOf(action) >= 0) {
       const txnId = pfisString(params.transactionId || params.txnId);
       const transaction = pfisGetTransaction(txnId, pfisTruthy(params.includeEvidence));
+      if (transaction && pfisTruthy(params.includeCategories)) transaction.allowedCategories = pfisGetCategoryList();
       return { success: !!transaction, status: transaction ? 'FOUND' : 'NOT_FOUND', data: transaction, requestId: requestId };
     }
     if (action === 'getpendingreview') {
@@ -2460,7 +2461,8 @@ function pfisGetTransaction(transactionId, includeEvidence) {
   obj.datePrecision = pfisGetTransactionDatePrecision(transactionId);
   obj.requiresPurpose = enrichment.requiresPurpose;
   obj.requiresCategoryClassification = enrichment.requiresCategoryClassification;
-  obj.needsEnrichment = enrichment.requiresPurpose || enrichment.requiresCategoryClassification;
+  obj.requiresPaymentClarification = pfisNeedsPaymentClarification_(obj);
+  obj.needsEnrichment = enrichment.requiresPurpose || enrichment.requiresCategoryClassification || obj.requiresPaymentClarification;
   if (includeEvidence) obj.sources = pfisGetSourceDetails(transactionId, true);
   return obj;
 }
@@ -2536,62 +2538,66 @@ function pfisSourceRowsForTransaction(transactionId) {
 
 function pfisGetPendingReview(limitInput) {
   const limit = pfisClampLimit(limitInput, 50);
-  const txns = pfisReadTransactions().filter(function (txn) {
-    if (pfisIsRejectedTransaction_(txn)) return false;
-    if (pfisIsCleanReviewRow_(txn)) return false;
+  const txns = [];
+  for (const txn of pfisReadTransactions()) {
+    if (pfisIsRejectedTransaction_(txn) || pfisIsCleanReviewRow_(txn)) continue;
     const flag = pfisString(txn.validationFlag).toUpperCase();
     const revUp = pfisString(txn.reviewStatus).toUpperCase();
-    return pfisTruthy(txn.needsReview) || revUp === 'PENDING' ||
+    const pending = pfisTruthy(txn.needsReview) || revUp === 'PENDING' ||
       ['DUPLICATE_CANDIDATE', 'SOURCE_CONFLICT', 'NEEDS_REVIEW', 'PROVISIONAL'].indexOf(flag) >= 0 ||
       (revUp === 'APPROVED' && flag !== 'VALID');
-  }).map(function (txn) {
+    if (!pending) continue;
     const verification = pfisGetVerificationState(txn.transactionId, txn.validationFlag);
-    return {
+    txns.push({
       kind: 'transaction', transactionId: txn.transactionId, dateTime: txn.dateTime, amount: txn.amount,
       bank: txn.bank, merchant: txn.merchant, category: txn.category, type: txn.type,
       needsReview: true, reviewReason: txn.reviewReason, validationFlag: txn.validationFlag,
       verificationStatus: verification.status
-    };
-  });
-  const sources = pfisReadFixedRows(pfisGetRequiredSheet(PFIS_SHEETS.sources), PFIS_SOURCE_FIELDS.length)
-    .map(function (row) { return pfisObjectFromRow(row, PFIS_SOURCE_FIELDS); })
-    .filter(function (source) {
-      return ['CONFLICT', 'PARSE_FAILED'].indexOf(pfisString(source.parseStatus).toUpperCase()) >= 0;
-    })
-    .map(function (source) {
-      const status = pfisString(source.parseStatus).toUpperCase();
-      return {
-        kind: status === 'PARSE_FAILED' ? 'source_parse_failure' : 'source_conflict',
-        sourceId: source.sourceId, transactionId: source.linkedTxnId || null,
-        sourceType: source.sourceType, receivedAt: source.receivedAt,
-        reason: source.processingError || source.notes
-      };
     });
-  return txns.concat(sources).slice(0, limit);
+    if (txns.length >= limit) return txns;
+  }
+  // Preserve transaction-first ordering, using the same request-scoped source snapshot.
+  for (const source of pfisGetSourceCache().allRows) {
+    const status = pfisString(source.parseStatus).toUpperCase();
+    if (status !== 'CONFLICT' && status !== 'PARSE_FAILED') continue;
+    txns.push({
+      kind: status === 'PARSE_FAILED' ? 'source_parse_failure' : 'source_conflict',
+      sourceId: source.sourceId, transactionId: source.linkedTxnId || null,
+      sourceType: source.sourceType, receivedAt: source.receivedAt,
+      reason: source.processingError || source.notes
+    });
+    if (txns.length >= limit) break;
+  }
+  return txns;
 }
 
 function pfisGetNeedsEnrichment(limitInput, includeMissingPurpose) {
   const limit = pfisClampLimit(limitInput, 50);
-  const pending = pfisReadTransactions().map(function (txn) {
-    if (pfisIsRejectedTransaction_(txn)) return null;
-    const enrichment = pfisGetEnrichmentState(txn.category, txn.userNotes, undefined, txn.merchant, txn.ruleApplied, txn.type);
-    if (!enrichment.requiresCategoryClassification && !(includeMissingPurpose === true && enrichment.requiresPurpose)) return null;
+  const pending = [];
+  const categories = pfisGetCategoryList();
+  for (const txn of pfisReadTransactions()) {
+    if (pfisIsRejectedTransaction_(txn)) continue;
+    const enrichment = pfisGetEnrichmentState(txn.category, txn.userNotes, categories, txn.merchant, txn.ruleApplied, txn.type);
+    const clarify = pfisNeedsPaymentClarification_(txn);
+    if (!enrichment.requiresCategoryClassification && !(includeMissingPurpose === true && (enrichment.requiresPurpose || clarify))) continue;
     const item = {
+      requiresPaymentClarification: clarify,
       transactionId: txn.transactionId, dateTime: txn.dateTime, amount: txn.amount,
       merchant: txn.merchant, category: txn.category, userNotes: txn.userNotes, type: txn.type,
       requiresPurpose: enrichment.requiresPurpose,
       requiresCategoryClassification: enrichment.requiresCategoryClassification,
       isDefaultCategoryFallback: enrichment.isDefaultCategoryFallback,
       classificationReason: enrichment.isDefaultCategoryFallback ? 'DEFAULT_FALLBACK' :
-        (enrichment.requiresCategoryClassification ? 'MISSING_OR_INVALID_CATEGORY' : 'MISSING_PURPOSE'),
+        (enrichment.requiresCategoryClassification ? 'MISSING_OR_INVALID_CATEGORY' : (clarify ? 'PAYMENT_CONTEXT' : 'MISSING_PURPOSE')),
       verificationStatus: pfisGetVerificationState(txn.transactionId, txn.validationFlag).status,
-      // Retained as compatibility fields; purpose is optional and never queued.
+      // Compatibility fields. Generate history only for an individual prompt.
       purposeSuggestion: '',
       purposeExamples: []
     };
-    return item;
-  }).filter(Boolean);
-  return pending.slice(0, limit);
+    pending.push(item);
+    if (pending.length >= limit) break;
+  }
+  return pending;
 }
 
 /**
@@ -3496,8 +3502,8 @@ function pfisUpdateTransaction(params, requestId) {
   const categories = pfisGetCategoryList();
   let categoryFallbackAssigned = false;
 
-  // Validate the full patch before writing anything. This prevents a half-update
-  // where purpose is saved but an explicitly supplied category is blank/invalid.
+  // Omission preserves the category. An explicit blank requests the legacy
+  // Miscellaneous fallback. Reject invalid labels before writing any fields.
   if (has('category')) {
     const category = pfisString(params.category);
     if (!categories.length) {
@@ -3555,6 +3561,10 @@ function pfisUpdateTransaction(params, requestId) {
       };
     }
     patch.type = normalizedType;
+    // A type-only edit cannot establish ownership. Clear impossible internal flags.
+    if (pfisTruthy(current.isInternalTransfer) && !['transfer', 'card_payment'].includes(normalizedType)) {
+      patch.isInternalTransfer = false;
+    }
   }
   if (has('merchant')) {
     const merchant = pfisCleanText(params.merchant);
@@ -3580,16 +3590,20 @@ function pfisUpdateTransaction(params, requestId) {
   const actual = pfisParseDateValue(current.lastUpdatedAt);
   const stale = has('expectedLastUpdatedAt') && (!expected || !actual || expected.getTime() !== actual.getTime());
   if ((redirected || stale) && params.allowOverwrite !== true) {
-    const conflicts = ['category', 'userNotes'].filter(function (field) {
-      return Object.prototype.hasOwnProperty.call(patch, field) && !!pfisString(current[field]) &&
-        String(current[field]) !== String(patch[field]) &&
+    const conflicts = ['category', 'userNotes', 'type', 'merchant', 'isInternalTransfer', 'ruleApplied'].filter(function (field) {
+      if (!Object.prototype.hasOwnProperty.call(patch, field) ||
+          String(current[field] == null ? '' : current[field]) === String(patch[field])) return false;
+      // A supplied stale timestamp blocks all differing writes, including blank fields.
+      if (stale) return true;
+      if (field === 'ruleApplied') return false; // derived from the category on the survivor
+      return pfisString(current[field]) !== '' &&
         !(field === 'category' && pfisIsDefaultCategoryFallback_(current.category, current.ruleApplied));
     });
     if (conflicts.length) return withRedirect({ success: false, status: 'UPDATE_CONFLICT', error: 'CONCURRENT_USER_EDIT',
       transactionId: transactionId, requestId: requestId, conflictingFields: conflicts,
       message: 'Existing context differs; reload the canonical transaction before explicitly overwriting.' });
   }
-  const mutableFields = ['category', 'userNotes', 'type', 'merchant', 'ruleApplied'];
+  const mutableFields = ['category', 'userNotes', 'type', 'merchant', 'isInternalTransfer', 'ruleApplied'];
   const changed = mutableFields.filter(function (field) {
     if (!Object.prototype.hasOwnProperty.call(patch, field)) return false;
     const oldValue = current[field] === null || current[field] === undefined ? '' : current[field];
@@ -3638,6 +3652,10 @@ function pfisUpdateTransaction(params, requestId) {
     } else if (!pfisIsMatchableMerchant(pfisNormalizeMerchant(latest.merchant))) {
       stillNeedsReview = true;
       reviewReason = 'merchant_missing_or_unusable';
+    } else if (reviewReason === 'merchant_missing_or_unusable' &&
+        (!pfisCleanText(latest.account) || !pfisNormalizeAccountType(latest.accountType))) {
+      stillNeedsReview = true;
+      reviewReason = 'config_mapping_unresolved';
     } else {
       const enrichment = pfisGetEnrichmentState(latest.category, latest.userNotes, categories, latest.merchant, latest.ruleApplied, latest.type);
       if (enrichment.requiresHumanReview) {
@@ -3664,7 +3682,13 @@ function pfisUpdateTransaction(params, requestId) {
   sheet.getRange(rowNumber, 29).setValue(new Date());
   pfisInvalidateTransactionCache();
   pfisWriteLegacyTransactionAux(rowNumber, latest, 'Updated ' + changed.join(', ') + ' by ' + (pfisString(params.actor) || 'user'));
-  return withRedirect(pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'UPDATED', changed));
+  // A purpose save removes purposePromptReason. Return a hint with this edit
+  // so the client can reconsider a broad match or a prior type's category.
+  // Suppress it even when an explicitly selected category equals the old value.
+  const recheck = !has('category') && (changed.includes('type') ||
+    (changed.includes('userNotes') && pfisHasMerchantFallback_(latest.ruleApplied) &&
+      pfisIsMeaningfulPurpose(latest.userNotes, latest.merchant)));
+  return withRedirect(pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'UPDATED', changed, recheck));
 }
 
 
@@ -6341,6 +6365,7 @@ function pfisBuildTransactionResponse(transaction, requestId, status, changedFie
     sourceTypes: Array.isArray(transaction.sourceTypes) ? transaction.sourceTypes : []
   } : { status: 'UNKNOWN', sourceCount: 0, sourceTypes: [] };
 
+  const clarify = !!transaction && pfisNeedsPaymentClarification_(transaction);
   const response = {
     success: !!transaction,
     status: status,
@@ -6351,7 +6376,8 @@ function pfisBuildTransactionResponse(transaction, requestId, status, changedFie
     sourceCount: verification.sourceCount,
     sourceTypes: verification.sourceTypes,
     needsReview: transaction ? pfisTruthy(transaction.needsReview) : false,
-    needsEnrichment: enrichment.requiresCategoryClassification || !!enrichment.requiresPurpose,
+    requiresPaymentClarification: clarify,
+    needsEnrichment: enrichment.requiresCategoryClassification || !!enrichment.requiresPurpose || clarify,
     requiresPurpose: !!enrichment.requiresPurpose,
     purposePromptReason: enrichment.purposePromptReason || '',
     purposeQuestion: enrichment.requiresPurpose
@@ -6368,7 +6394,8 @@ function pfisBuildTransactionResponse(transaction, requestId, status, changedFie
     ? pfisRecommendNextAction(status, transaction, enrichment)
     : 'SHOW_ERROR';
 
-  if (enrichment.requiresCategoryClassification) response.allowedCategories = categories;
+  if (enrichment.requiresCategoryClassification || response.requiresPaymentClarification ||
+      enrichment.purposePromptReason === 'MERCHANT_RULE_VARIANCE') response.allowedCategories = categories;
 
   // Stable top-level keys support the existing Shortcut's default-answer field.
   // Suggestions come only from approved history for the exact normalized merchant
@@ -6445,8 +6472,10 @@ function pfisTransactionResponseView(transaction) {
   return view;
 }
 
-function pfisBuildUpdateResponse(transaction, requestId, status, changedFields) {
+function pfisBuildUpdateResponse(transaction, requestId, status, changedFields, recheck) {
   const response = pfisBuildTransactionResponse(transaction, requestId, status, changedFields || []);
+  response.shouldRecheckCategory = response.requiresCategoryClassification || !!recheck;
+  if (response.shouldRecheckCategory && !response.allowedCategories) response.allowedCategories = pfisGetCategoryList();
   return response;
 }
 
@@ -6474,6 +6503,21 @@ function pfisHasSpecificRuleMatch_(ruleApplied) {
   });
 }
 
+// Separate from expense-purpose policy. This is a missing-context hint, never permission
+// to override a review, repeat a prompt on replay, or convert a transfer automatically.
+function pfisNeedsPaymentClarification_(tx) {
+  return pfisNormalizeType(tx.type) === 'transfer' && Number(tx.amount) < 0 &&
+    pfisString(tx.instrument).toUpperCase() === 'UPI' && !pfisTruthy(tx.isInternalTransfer) &&
+    !pfisHasSpecificRuleMatch_(tx.ruleApplied) &&
+    !pfisIsMeaningfulPurpose(tx.userNotes, tx.merchant);
+}
+
+function pfisHasMerchantFallback_(ruleApplied) {
+  return pfisString(ruleApplied).split('|').some(function (part) {
+    return pfisString(part).toUpperCase().indexOf('CATEGORY_FALLBACK:') === 0;
+  });
+}
+
 function pfisGetEnrichmentState(category, notes, categoryList, merchant, ruleApplied, transactionType) {
   const categories = Array.isArray(categoryList) ? categoryList : pfisGetCategoryList();
   const categoryValue = pfisCleanText(category);
@@ -6483,10 +6527,7 @@ function pfisGetEnrichmentState(category, notes, categoryList, merchant, ruleApp
   const isExpense = pfisNormalizeType(transactionType) === 'expense';
   const hasMeaningfulPurpose = pfisIsMeaningfulPurpose(notes, merchant);
   const hasSpecificRuleMatch = pfisHasSpecificRuleMatch_(ruleApplied);
-  const isMerchantRuleFallback = pfisString(ruleApplied).toUpperCase()
-    .split('|').some(function (part) {
-      return pfisString(part).toUpperCase().indexOf('CATEGORY_FALLBACK:') === 0;
-    });
+  const isMerchantRuleFallback = pfisHasMerchantFallback_(ruleApplied);
   const requiresPurpose = isExpense && !hasMeaningfulPurpose;
   const purposePromptReason = !requiresPurpose ? '' :
     (isMerchantRuleFallback
