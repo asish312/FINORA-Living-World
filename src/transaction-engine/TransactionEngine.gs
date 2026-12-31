@@ -3498,21 +3498,45 @@ function pfisUpdateTransaction(params, requestId) {
   const current = pfisObjectFromRow(
     sheet.getRange(rowNumber, 1, 1, PFIS_TX_FIELDS.length).getValues()[0], PFIS_TX_FIELDS);
   const has = function (key) { return Object.prototype.hasOwnProperty.call(params, key); };
+  const tolerant = params.ignoreBlankOptionalFields === true;
+  const ignoredFields = [];
+  const stripCategoryQuotes = function (value) {
+    let s = pfisString(value);
+    const pairs = [['"', '"'], ['\u201C', '\u201D'], ["'", "'"], ['\u2018', '\u2019']];
+    for (let i = 0; i < pairs.length; i++) {
+      if (s.length >= 2 && s[0] === pairs[i][0] && s[s.length - 1] === pairs[i][1]) {
+        s = s.slice(1, -1).trim();
+        break;
+      }
+    }
+    return s;
+  };
   const patch = {};
   const categories = pfisGetCategoryList();
   let categoryFallbackAssigned = false;
 
   // Omission preserves the category. An explicit blank requests the legacy
   // Miscellaneous fallback. Reject invalid labels before writing any fields.
+  // When ignoreBlankOptionalFields=true, blank/sentinel/invalid optional fields
+  // are skipped cleanly so a single combined Shortcut update never drops Purpose.
   if (has('category')) {
-    const category = pfisString(params.category);
-    if (!categories.length) {
+    const category = tolerant ? stripCategoryQuotes(params.category) : pfisString(params.category);
+    if (tolerant) {
+      const upperCat = category.toUpperCase();
+      if (!category || !categories.length || upperCat === 'NO_RELIABLE_CATEGORY' ||
+          upperCat === 'ASK_PURPOSE' || upperCat === 'NA' || categories.indexOf(category) < 0) {
+        ignoredFields.push('category');
+      } else {
+        patch.category = category;
+        categoryFallbackAssigned = false;
+        patch.ruleApplied = pfisSetCategoryFallbackMarker_(current.ruleApplied, categoryFallbackAssigned);
+      }
+    } else if (!categories.length) {
       return {
         success: false, status: 'UPDATE_REJECTED', error: 'NO_ACTIVE_CATEGORIES',
         message: 'No active categories exist in the Categories sheet; no fields were changed.', transactionId: transactionId, requestId: requestId
       };
-    }
-    if (!category) {
+    } else if (!category) {
       const fallback = categories.indexOf('Miscellaneous') >= 0 ? 'Miscellaneous' : '';
       if (!fallback) return {
         success: false, status: 'UPDATE_REJECTED', error: 'NO_MISCELLANEOUS_CATEGORY',
@@ -3521,6 +3545,7 @@ function pfisUpdateTransaction(params, requestId) {
       };
       patch.category = fallback;
       categoryFallbackAssigned = true;
+      patch.ruleApplied = pfisSetCategoryFallbackMarker_(current.ruleApplied, categoryFallbackAssigned);
     } else {
       if (categories.indexOf(category) < 0) {
         return {
@@ -3531,8 +3556,8 @@ function pfisUpdateTransaction(params, requestId) {
       }
       patch.category = category;
       categoryFallbackAssigned = false;
+      patch.ruleApplied = pfisSetCategoryFallbackMarker_(current.ruleApplied, categoryFallbackAssigned);
     }
-    patch.ruleApplied = pfisSetCategoryFallbackMarker_(current.ruleApplied, categoryFallbackAssigned);
   }
 
   let purposeKey = '';
@@ -3541,43 +3566,72 @@ function pfisUpdateTransaction(params, requestId) {
   else if (has('notes')) purposeKey = 'notes';
   if (purposeKey) {
     const purpose = pfisString(params[purposeKey]);
-    // Blank purpose is valid. It is optional enrichment, not an API failure.
-    if (purpose && !pfisIsMeaningfulPurpose(purpose, has('merchant') ? params.merchant : current.merchant)) {
-      return {
-        success: false, status: 'UPDATE_REJECTED', error: 'UNINFORMATIVE_PURPOSE',
-        message: 'purpose is a placeholder or repeats the merchant name. Provide the actual reason for the payment; no fields were changed.',
-        transactionId: transactionId, requestId: requestId
-      };
+    const merchantForPurpose = Object.prototype.hasOwnProperty.call(patch, 'merchant')
+      ? patch.merchant
+      : (tolerant ? current.merchant : (has('merchant') ? params.merchant : current.merchant));
+    if (tolerant) {
+      if (!purpose || !pfisIsMeaningfulPurpose(purpose, merchantForPurpose)) {
+        ignoredFields.push('purpose');
+      } else {
+        patch.userNotes = purpose;
+      }
+    } else {
+      // Blank purpose is valid. It is optional enrichment, not an API failure.
+      if (purpose && !pfisIsMeaningfulPurpose(purpose, merchantForPurpose)) {
+        return {
+          success: false, status: 'UPDATE_REJECTED', error: 'UNINFORMATIVE_PURPOSE',
+          message: 'purpose is a placeholder or repeats the merchant name. Provide the actual reason for the payment; no fields were changed.',
+          transactionId: transactionId, requestId: requestId
+        };
+      }
+      patch.userNotes = purpose;
     }
-    patch.userNotes = purpose;
   }
 
   if (has('type')) {
     const normalizedType = pfisNormalizeType(params.type);
     if (!normalizedType) {
-      return {
-        success: false, status: 'UPDATE_REJECTED', error: 'INVALID_TYPE',
-        message: 'Unsupported or empty semantic transaction type.', transactionId: transactionId, requestId: requestId
-      };
-    }
-    patch.type = normalizedType;
-    // A type-only edit cannot establish ownership. Clear impossible internal flags.
-    if (pfisTruthy(current.isInternalTransfer) && !['transfer', 'card_payment'].includes(normalizedType)) {
-      patch.isInternalTransfer = false;
+      if (tolerant) {
+        ignoredFields.push('type');
+      } else {
+        return {
+          success: false, status: 'UPDATE_REJECTED', error: 'INVALID_TYPE',
+          message: 'Unsupported or empty semantic transaction type.', transactionId: transactionId, requestId: requestId
+        };
+      }
+    } else {
+      patch.type = normalizedType;
+      // A type-only edit cannot establish ownership. Clear impossible internal flags.
+      if (pfisTruthy(current.isInternalTransfer) && !['transfer', 'card_payment'].includes(normalizedType)) {
+        patch.isInternalTransfer = false;
+      }
     }
   }
   if (has('merchant')) {
     const merchant = pfisCleanText(params.merchant);
-    if (!merchant) {
+    if (tolerant) {
+      if (!merchant || /^(?:na|n\/a|unspecified|unknown|none|null|-)$/i.test(merchant)) {
+        ignoredFields.push('merchant');
+      } else {
+        patch.merchant = merchant;
+      }
+    } else if (!merchant) {
       return {
         success: false, status: 'UPDATE_REJECTED', error: 'EMPTY_MERCHANT',
         message: 'merchant was supplied but empty; no fields were changed.', transactionId: transactionId, requestId: requestId
       };
+    } else {
+      patch.merchant = merchant;
     }
-    patch.merchant = merchant;
   }
 
   if (!Object.keys(patch).length) {
+    if (tolerant) {
+      if (pfisIsRejectedTransaction_(current)) return withRedirect({ success: false, status: 'UPDATE_REJECTED', error: 'TRANSACTION_REJECTED', transactionId: transactionId, requestId: requestId });
+      const noopResp = pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'NO_CHANGE', []);
+      if (ignoredFields.length) noopResp.ignoredFields = ignoredFields;
+      return withRedirect(noopResp);
+    }
     return {
       success: false, status: 'UPDATE_REJECTED', error: 'NO_UPDATE_FIELDS',
       message: 'Provide at least one non-empty supported field: category, purpose, type, or merchant.',
@@ -3612,7 +3666,9 @@ function pfisUpdateTransaction(params, requestId) {
 
   if (!changed.length) {
     // Truthful idempotent update: no write, no audit noise, but return current state.
-    return withRedirect(pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'NO_CHANGE', []));
+    const unchangedResp = pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'NO_CHANGE', []);
+    if (ignoredFields.length) unchangedResp.ignoredFields = ignoredFields;
+    return withRedirect(unchangedResp);
   }
 
   const updateAuditEvents = [];
@@ -3685,10 +3741,13 @@ function pfisUpdateTransaction(params, requestId) {
   // A purpose save removes purposePromptReason. Return a hint with this edit
   // so the client can reconsider a broad match or a prior type's category.
   // Suppress it even when an explicitly selected category equals the old value.
-  const recheck = !has('category') && (changed.includes('type') ||
+  const hasAppliedCategory = Object.prototype.hasOwnProperty.call(patch, 'category');
+  const recheck = !hasAppliedCategory && (changed.includes('type') ||
     (changed.includes('userNotes') && pfisHasMerchantFallback_(latest.ruleApplied) &&
       pfisIsMeaningfulPurpose(latest.userNotes, latest.merchant)));
-  return withRedirect(pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'UPDATED', changed, recheck));
+  const updatedResp = pfisBuildUpdateResponse(pfisGetTransaction(transactionId, false), requestId, 'UPDATED', changed, recheck);
+  if (ignoredFields.length) updatedResp.ignoredFields = ignoredFields;
+  return withRedirect(updatedResp);
 }
 
 

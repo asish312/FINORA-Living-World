@@ -47,16 +47,18 @@ flowchart TD
     A[Bank SMS or email] --> B[iPhone Shortcut extracts 12 fields]
     B --> C[Transaction Engine validates, applies Rules & reconciles]
     C --> D[Transaction Log + Source Log + Change Log]
-    C --> E{Backend nextAction}
-    E -->|CLASSIFY_CATEGORY| F[Pick active category & re-route]
-    E -->|ASK_PURPOSE| G[Ask user for short factual reason]
-    E -->|SHOW_RECEIPT| H[Silent banner on secondary alert or receipt]
-    E -->|REVIEW / SHOW_ERROR| I[Flag for calm human review]
+    C --> E{Gate on status & nextAction}
+    E -->|Non-ACCEPTED / silentReceipt / REVIEW / SHOW_ERROR| F[Notification & stop]
+    E -->|Nothing needs enrichment| G[Show receipt & stop]
+    E -->|Needs input| H[Confirm payee, clarify UPI & ask Purpose]
+    H --> I[Optional on-device category classifier]
+    I --> J[Single tolerant update POST]
+    J --> K[Final notification & Notes debug log]
 ```
 
 ### Build the iOS Shortcut from scratch
 
-The iPhone Shortcut is a thin capture-and-routing client. All deterministic matching, deduplication, Rules/Config mapping, ledger writes, and auditing live in [TransactionEngine.gs](src/transaction-engine/TransactionEngine.gs).
+The iPhone Shortcut is a thin, flat capture-and-input client. All deterministic matching, deduplication, Rules/Config mapping, category validation, quote stripping, ledger writes, and auditing live in [TransactionEngine.gs](src/transaction-engine/TransactionEngine.gs).
 
 1. **Prerequisites**
    - A private copy of the FINORA Google Sheet with tabs: `Transaction Log` (`A:AQ`), `Source Log` (`A:V`), `Change Log` (`A:J`), `Rules` (`A:V`), `Config` (`A:J`), `Categories` (`A:B`), and `Rejected & Archive Log` (`A:AR`, with `AR = Archived At`).
@@ -68,17 +70,30 @@ The iPhone Shortcut is a thin capture-and-routing client. All deterministic matc
    - Always pass `capturedAt` = **Current Date** (ISO 8601 with `+05:30`) and **Get Device Is Locked** as JSON Boolean `isReviewNeeded`.
 3. **Shortcut flow (`PFIS - Process Transaction`)**
    1. Run **Prompt 1** from [ios-transaction-capture.md](prompts/capture/ios-transaction-capture.md) on the raw message. Output is either `IGNORE` (stop immediately) or 12 pipe-separated fields:
-      `datetime | signed_amount | bank | account_type | account_alias | instrument | type | merchant_name | counterparty | ref_no | balance_after | datetime_basis`
-   2. `POST` JSON to `/exec` with `Content-Type: application/json` and keys: `action: "ingest"`, `token` (`WEB_APP_SECRET`), `sourceType`, `txnString`, `originalText`, `sender`, `subject`, `receivedAt`, `capturedAt`, `requestId` (UUID), `isReviewNeeded`.
-   3. Read `nextAction`, `status` (save as `txnStatus`), `silentReceipt`, `displayText`, `transactionId`, `allowedCategories`, `purposeQuestion`, and `purposeSuggestion`.
-   4. Route on `nextAction`:
-      - **`SHOW_RECEIPT`:** If `silentReceipt` is `true` **or** `txnStatus` is `RECONCILED`, `DUPLICATE_SUPPRESSED`, `IDEMPOTENT_REPLAY`, `ARCHIVED_REPLAY`, or `NON_FINANCIAL_IGNORED` → use **Show Notification** (passive banner only — never a modal alert that steals focus from an open SMS typing prompt) and stop. Otherwise show `displayText` and stop.
-      - **`CLASSIFY_CATEGORY`:** Run **Prompt 2** from [ios-transaction-capture.md](prompts/capture/ios-transaction-capture.md), require an exact case-sensitive match in `allowedCategories`, `POST` `{ action: "update", token, transactionId, category, actor: "user", reason: "shortcut_category_classification" }`, then re-route on the updated response's `nextAction`.
-      - **`ASK_PURPOSE`:** Prompt the user with `purposeQuestion` (default: `purposeSuggestion`). If blank/cancelled, stop safely — the row is already saved and purpose can be added later in the web app. Otherwise `POST` `{ action: "update", token, transactionId, purpose, actor: "user", reason: "shortcut_enrichment" }` and show `displayText`.
-      - **`REVIEW` / `SHOW_ERROR`:** Show `displayText` and stop (never auto-approve, archive, or delete).
+      `datetime|signed_amount|bank|account_type|account_alias|instrument|type|merchant_name|counterparty|ref_no|balance_after|datetime_basis`
+   2. `POST` JSON to `/exec` with `Content-Type: application/json` and keys: `action: "ingest"`, `token` (`WEB_APP_SECRET`), `sourceType`, `txnString`, `originalText`, `sender`, `subject`, `receivedAt`, `capturedAt`, `requestId` (optional), `isReviewNeeded`.
+   3. Read top-level keys (`nextAction`, `status` → `txnStatus`, `silentReceipt`, `displayText`, `transactionId`, `needsEnrichment`, `requiresPurpose`, `requiresPaymentClarification`, `requiresCategoryClassification`, `allowedCategories`, `purposeQuestion`, `purposeSuggestion`) and nested `transaction` keys (`merchant`, `amount`, `userNotes`, `category`, `type`, `counterparty`).
+   4. Apply **3 flat early-exit gates** (no deep nesting):
+      - **`txnStatus` is not `ACCEPTED`:** If `silentReceipt` is `true` (`RECONCILED`, `DUPLICATE_SUPPRESSED`, `IDEMPOTENT_REPLAY`, `ARCHIVED_REPLAY`), show `displayText` silently (Play Sound OFF) and stop; otherwise show `displayText` (or `message`) and stop.
+      - **`nextAction` is `REVIEW` or `SHOW_ERROR`:** Show `displayText` (or `message` for errors) and stop (never auto-approve, archive, or delete).
+      - **All true (`needsEnrichment` is `false`, `merchantName` has value, `merchantName` is not `Unspecified`):** Show `displayText` and stop.
+   5. Collect only needed human input (log draft Purpose to your debug Note before running AI):
+      - Missing/`Unspecified` merchant → single `Ask for Text` with default `counterparty` (save to `newMerchant` only if non-empty and not `NA`).
+      - `requiresPaymentClarification` is `true` (ambiguous outgoing UPI transfer) → `Choose from Menu`: **Purchase** (`newType = "expense"`) or **Transfer** (`skipAI = true`).
+      - `requiresPurpose` or `requiresPaymentClarification` is `true` → `Ask for Text` for `newPurpose` (default: `purposeSuggestion`).
+   6. Run **on-device category classification** (`PFIS - Classify Category`) **only when all are true**: classification is needed (`requiresCategoryClassification` is `true` or `newType` is `"expense"`), `skipAI` is `false`, `effectiveType` is `"expense"`, and `allowedCategories` has values. Pass **only** `purpose`, `merchant`, `amount`, `type`, and `categoryListText` (no raw bank alert). Return one exact label or `NO_RELIABLE_CATEGORY` (never `ASK_PURPOSE` or `Miscellaneous`).
+   7. Send **one single `update` POST** with `ignoreBlankOptionalFields: true` (JSON Boolean), `action: "update"`, `token`, `transactionId`, `merchant`, `type`, `purpose`, and `category`. The backend automatically:
+      - generates `requestId` (`Utilities.getUuid()`) and defaults `actor = "user"` / `reason = "user_update"` if omitted;
+      - strips matching quotes/whitespace and validates exact case-sensitive membership in `allowedCategories`;
+      - skips blank/sentinel/invalid optional fields (`ignoredFields`) without forcing `Miscellaneous` or rejecting valid `purpose` / `merchant` / `type`;
+      - clears `isInternalTransfer` (col `N`) whenever `type` changes away from `transfer` or `card_payment`;
+      - returns `status: "NO_CHANGE"` if every supplied field was skipped or unchanged.
+   8. Log `status`, `categoryToSend`, and `ignoredFields` to Notes, and show `displayText` as a notification.
+   9. Legacy strict `update` callers (omitting `ignoreBlankOptionalFields`) remain supported — including `expectedLastUpdatedAt`, `shouldRecheckCategory`, `gettransaction` with `includeCategories: true`, and two-step Purpose-first updates.
 4. **Timeout & privacy rules**
-   - On HTTP timeout, retry the exact same `txnString`, `originalText`, and `requestId` — source hashing guarantees idempotency.
-   - Never place `WEB_APP_SECRET`, full card numbers, or raw bank alerts in notifications or AI prompts.
+   - `ingest` saves the transaction before any Shortcut prompts run; if an update fails, the row remains safely in Sheets and surfaces in `getneedsenrichment` (`includeMissingPurpose: true`).
+   - On `ingest` timeout, retry the exact same `txnString`, `originalText`, and `requestId` — source hashing guarantees idempotency.
+   - Never place `WEB_APP_SECRET`, full card numbers, or raw bank alerts in notifications or category-classification prompts.
 5. **Weekly cleanup (optional)**
    - Run `archiveRejectedTransactionsDryRun()` then `installWeeklyArchiveTrigger()` from [Archive.gs](src/transaction-engine/Archive.gs) (Sunday 02:00 IST, 7-day cooldown, `Source Log` flagging, `Change Log` auditing).
 

@@ -779,3 +779,46 @@ test('pending review limit returns the ordered transaction then source prefix us
   }
   assert.equal(reads, 1);
 });
+
+test('ignoreBlankOptionalFields keeps valid purpose and skips blank/invalid optional fields', () => {
+  const {w, id} = demoPayment();
+  const saved = w.update(id, {
+    ignoreBlankOptionalFields: true,
+    merchant: '',
+    type: '',
+    purpose: 'Taxi fare to airport',
+    category: 'NO_RELIABLE_CATEGORY'
+  });
+  assert.equal(saved.success, true);
+  assert.equal(saved.status, 'UPDATED');
+  assert.equal(saved.transaction.userNotes, 'Taxi fare to airport');
+  assert.equal(saved.transaction.category, 'Miscellaneous');
+  assert.equal(saved.isDefaultCategoryFallback, true);
+  assert.deepEqual(Array.from(saved.ignoredFields).sort(), ['category', 'merchant', 'type']);
+
+  const quoted = w.update(id, {
+    ignoreBlankOptionalFields: true,
+    merchant: 'NA',
+    purpose: '',
+    type: 'expense',
+    category: '\u201CTransportation\u201D'
+  });
+  assert.equal(quoted.success, true);
+  assert.equal(quoted.transaction.userNotes, 'Taxi fare to airport');
+  assert.equal(quoted.transaction.type, 'expense');
+  assert.equal(quoted.transaction.category, 'Transportation');
+  assert.deepEqual(Array.from(quoted.ignoredFields).sort(), ['merchant', 'purpose']);
+
+  const allIgnored = w.update(id, {
+    ignoreBlankOptionalFields: true,
+    merchant: 'Unspecified',
+    type: '',
+    purpose: 'NA',
+    category: 'BadLabel'
+  });
+  assert.equal(allIgnored.success, true);
+  assert.equal(allIgnored.status, 'NO_CHANGE');
+  assert.equal(allIgnored.transaction.userNotes, 'Taxi fare to airport');
+  assert.equal(allIgnored.transaction.category, 'Transportation');
+  assert.deepEqual(Array.from(allIgnored.ignoredFields).sort(), ['category', 'merchant', 'purpose', 'type']);
+});
