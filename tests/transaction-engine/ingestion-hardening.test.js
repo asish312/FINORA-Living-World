@@ -822,3 +822,24 @@ test('ignoreBlankOptionalFields keeps valid purpose and skips blank/invalid opti
   assert.equal(allIgnored.transaction.category, 'Transportation');
   assert.deepEqual(Array.from(allIgnored.ignoredFields).sort(), ['category', 'merchant', 'purpose', 'type']);
 });
+
+test('pfisParseTxnString normalizes NA bank, date-only basis mismatch, and outer backticks', () => {
+  const {ctx} = setup();
+  const naBank = ctx.pfisParseTxnString('2026-12-30 12:45:39|-1120.00|NA|Savings Account|NA|UPI|expense|DEMO PAYEE|DEMO PAYEE|503303721842|NA|TRANSACTION_TIME');
+  assert.ok(naBank);
+  assert.equal(naBank.bank, 'Other');
+  assert.equal(naBank.amount, -1120);
+  assert.equal(naBank.datetimeBasis, 'TRANSACTION_TIME');
+
+  const dateOnlyMismatch = ctx.pfisParseTxnString('`2026-10-31|-37800.00|SBI Card|Credit Card|SBICASHBACKCC|Credit Card|expense|DEMO STORE|DEMO STORE|NA|NA|TRANSACTION_TIME`');
+  assert.ok(dateOnlyMismatch);
+  assert.equal(dateOnlyMismatch.datePrecision, 'DATE_ONLY');
+  assert.equal(dateOnlyMismatch.datetimeBasis, 'DATE_ONLY');
+
+  const missingBasis = ctx.pfisParseTxnString('2026-10-31|-100.00|Unknown|Savings Account|NA|UPI|expense|DEMO SHOP|DEMO SHOP|NA|NA|NA');
+  assert.ok(missingBasis);
+  assert.equal(missingBasis.bank, 'Other');
+  assert.equal(missingBasis.datetimeBasis, 'DATE_ONLY');
+
+  assert.equal(ctx.pfisParseTxnString('2026-12-11|-100||Savings Account|UPI|expense|DEMO SHOP|||'), null);
+});

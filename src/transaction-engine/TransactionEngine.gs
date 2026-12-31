@@ -4910,7 +4910,11 @@ function pfisRestoreSourceTimeMetadata_(params, source) {
 
 function pfisParseTxnString(raw) {
   if (typeof raw !== 'string') return null;
-  const parts = raw.split('|').map(function (value) { return String(value === undefined || value === null ? '' : value).trim(); });
+  let cleaned = raw.trim();
+  if (cleaned.length >= 2 && cleaned[0] === '`' && cleaned[cleaned.length - 1] === '`') {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  const parts = cleaned.split('|').map(function (value) { return String(value === undefined || value === null ? '' : value).trim(); });
   // Some Shortcut versions prepend one empty value. Accept only this exact,
   // unambiguous case for both supported layouts; never shift missing middle fields.
   if ((parts.length === 11 || parts.length === 13) && parts[0] === '') parts.shift();
@@ -4919,7 +4923,9 @@ function pfisParseTxnString(raw) {
 
   const dateInfo = pfisParseInputDate(parts[0]);
   const amount = pfisParseAmount(parts[1], false);
-  const bank = pfisCleanText(parts[2]);
+  const rawBank = pfisString(parts[2]);
+  const bankPlaceholder = rawBank && /^(?:na|n\/a|unknown|none|null|unspecified|notavailable|notprovided|unavailable|-|--|—|–)$/i.test(rawBank.replace(/[.\s]/g, ''));
+  const bank = pfisCleanText(rawBank) || (bankPlaceholder ? 'Other' : '');
   const accountType = pfisCleanText(parts[3]);
   const accountAliasRaw = isLegacyTenField ? '' : pfisCleanText(parts[4]);
   const accountAlias = /^(?:na|n\/a|unknown|none|null|notavailable|unavailable|-)$/i.test(accountAliasRaw) ? '' : accountAliasRaw;
@@ -4931,13 +4937,18 @@ function pfisParseTxnString(raw) {
   const balanceAfter = pfisParseAmount(parts[isLegacyTenField ? 9 : 10], true);
   const basisRaw = isLegacyTenField ? '' : pfisCleanText(parts[11]).toUpperCase();
   const allowedDateBases = ['TRANSACTION_TIME', 'RECEIVED_TIME_FALLBACK', 'CAPTURED_TIME_FALLBACK', 'DATE_ONLY'];
-  const datetimeBasis = isLegacyTenField
+  let datetimeBasis = isLegacyTenField
     ? (dateInfo && dateInfo.precision === 'DATETIME' ? 'TRANSACTION_TIME' : 'DATE_ONLY')
     : (basisRaw === 'NA' || basisRaw === '' ? '' : basisRaw);
 
   if (!dateInfo || !isFinite(amount) || amount === 0 || !bank) return null;
+  if (!isLegacyTenField && !datetimeBasis) {
+    datetimeBasis = dateInfo.precision === 'DATETIME' ? 'TRANSACTION_TIME' : 'DATE_ONLY';
+  }
   if (!isLegacyTenField && allowedDateBases.indexOf(datetimeBasis) < 0) return null;
-  if (datetimeBasis === 'TRANSACTION_TIME' && dateInfo.precision !== 'DATETIME') return null;
+  if (datetimeBasis === 'TRANSACTION_TIME' && dateInfo.precision !== 'DATETIME') {
+    datetimeBasis = 'DATE_ONLY';
+  }
   if (datetimeBasis === 'DATE_ONLY' && dateInfo.precision !== 'DATE_ONLY') {
     if (Utilities.formatDate(dateInfo.date, PFIS_TIME_ZONE, 'HH:mm:ss') !== '00:00:00' ||
         dateInfo.date.getMilliseconds() !== 0) return null;
