@@ -867,8 +867,8 @@ function shortcutFixture(type = 'transfer', merchant = 'DEMO RECIPIENT', book = 
     return response;
   }
   function answer(purpose, suggestion, extra={}) {
-    return post({action:'resolvepurpose',transactionId:id,expectedLastUpdatedAt:a.transaction.lastUpdatedAt.toISOString(),
-      purpose,suggestion,...extra});
+    return ctx.finoraRouteRequest({action:'resolvepurpose',token:'test-only',transactionId:id,
+      expectedLastUpdatedAt:a.transaction.lastUpdatedAt.toISOString(),purpose,suggestion,...extra},'POST',{isHttp:true});
   }
   return {...fixture,answer,post};
 }
@@ -903,40 +903,68 @@ test('explicit transfer corrects an unmatched UPI expense guess but never overri
   assert.equal(known.transaction.category,'Transportation');
 });
 
-test('optional expense permissions restrict both the prompt and the live update without changing ledger categories',()=>{
-  const w=workbook();
-  const sheet=mutableSheet('Categories',
-    ['Category','Active','Super Category','Allow Expense Classification'],[
-      ['Transportation',true,'Travel',true],['Business',true,'Work',false],
-      ['Dormant',false,'Work',true],['Salary',true,'Income',''],
-      ['Miscellaneous',true,'Other',true],['Transfers',true,'Transfer',true]
-    ]);
-  w.tables.Categories=sheet;
-  const {a,answer}=shortcutFixture('transfer','DEMO RECIPIENT',w);
-  assert.match(a.classificationPrompt,/ALLOWED_CATEGORIES: \["Transportation"\]/);
-  assert.ok(w.ctx.finoraGetCategoryList().includes('Business'));
-  sheet.rows[1][3]=false;
-  const updated=answer('Trip to work','Transportation');
-  assert.equal(updated.transaction.category,'Miscellaneous');
-  assert.equal(updated.requiresPaymentClarification,true);
-  assert.equal(updated.transaction.userNotes,'Trip to work');
-  assert.equal(w.ctx.finoraExpenseCategories_(w.ctx.finoraGetCategoryList()).length,0);
-});
-
-test('duplicate expense permission headers fail closed and unrelated headers preserve the original category list',()=>{
-  for (const [headers,enabled] of [
-    [['Super Category','Description'],true],
-    [['Allow Expense Classification','allow expense classification'],false]
-  ]) {
-    const w=workbook();
-    w.tables.Categories=mutableSheet('Categories',['Category','Active',...headers],
-      [['Transportation',true,true,true],['Miscellaneous',true,false,false]]);
-    const {a}=shortcutFixture('transfer','DEMO RECIPIENT',w);
-    assert.equal(Boolean(a.classificationPrompt),enabled);
+test('compact HTTP capture asks once, rechecks active categories and returns only a receipt',()=>{
+  for (const enabled of [true,false]) {
+    const {w,ctx,post,input}=shortcutFixture();
+    const payload={action:'capture',sourceType:'SMS',txnString:input[1].replace('123456789101','123456789102')
+      .replace('|Axis|','|Other|').replace('|AXIS_SAVINGS|','|NA|').replace('23:04:26','13:04:26'),
+      originalText:'Other bank: UPI INR 1120 debited 12/12/26 13:04:26 to DEMO RECIPIENT ref 123456789102'};
+    const a=post(payload);
+    assert.deepEqual(Object.keys(a).sort(),['classificationPrompt','expectedLastUpdatedAt','purposeQuestion','transactionId']);
+    assert.match(a.purposeQuestion,/1,120.*DEMO RECIPIENT/);
+    assert.match(a.classificationPrompt,/Transportation/);
+    assert.doesNotMatch(JSON.stringify(a),/123456789102|test-only|config_mapping|purposeExamples|allowedCategories/);
+    assert.equal(a.expectedLastUpdatedAt,w.get(a.transactionId).lastUpdatedAt.toISOString());
+    if (!enabled) w.tables.Categories.rows[1][1]=false;
+    const reply=post({action:'resolvepurpose',transactionId:a.transactionId,expectedLastUpdatedAt:a.expectedLastUpdatedAt,
+      purpose:'Taxi to airport',suggestion:'Transportation'});
+    assert.deepEqual(Object.keys(reply),['displayText']);
+    assert.match(reply.displayText,/Check account mapping/);
+    const saved=w.get(a.transactionId);
+    assert.equal(saved.type,'expense');
+    assert.equal(saved.category,enabled?'Transportation':'Miscellaneous');
+    assert.equal(saved.reviewReason,'config_mapping_unresolved');
+    assert.equal(saved.userNotes,'Taxi to airport');
+    const replay=post(payload);
+    assert.deepEqual(replay,{purposeQuestion:'',displayText:'Alert already processed.'});
+    assert.equal(w.active().length,2);
+    assert.equal(ctx.finoraRouteRequest({action:'capture',token:'test-only'},'GET').error,'METHOD_NOT_ALLOWED');
   }
 });
 
-test('public capture uses one prompt, one safe update, one ledger row and no prompt on replay or reconciliation',()=>{
+test('compact API keeps terminal branches private and bypasses the historical purpose scan',()=>{
+  const {ctx,post,input,w}=shortcutFixture();
+  const request={action:'capture',sourceType:'SMS',txnString:input[1].replace('123456789101','222222222222')
+    .replace('23:04:26','18:04:26').replace('|transfer|','|expense|'),
+    originalText:'UPI paid DEMO RECIPIENT at 18:04:26 on 12/12/2026 ref 222222222222'};
+  let scans=0;
+  ctx.finoraFindPurposeExamples=()=>{scans++;return []};
+  const denied=post({...request,token:'bad'});
+  assert.deepEqual(denied,{purposeQuestion:'',displayText:'Check the FINORA Shortcut token.'});
+  assert.equal(w.active().length,1);
+  const parsed=post({...request,txnString:'invalid',originalText:'A debit alert with no usable date'});
+  assert.match(parsed.displayText,/Source Log/);
+  assert.equal(parsed.purposeQuestion,'');
+  const pending=post(request);
+  assert.ok(pending.purposeQuestion);
+  assert.equal(scans,0);
+  const stale=post({action:'resolvepurpose',transactionId:pending.transactionId,
+    expectedLastUpdatedAt:'2020-01-01T00:00:00Z',purpose:'taxi',suggestion:'Transportation'});
+  assert.deepEqual(stale,{displayText:'Transaction changed. Check FINORA before editing.'});
+  assert.equal(w.get(pending.transactionId).userNotes,'');
+  const locked=post({...request,txnString:request.txnString.replace('222222222222','333333333333').replace('18:04:26','10:04:26'),
+    originalText:'UPI paid DEMO RECIPIENT at 10:04:26 on 12/12/2026 ref 333333333333',isReviewNeeded:true});
+  assert.equal(locked.purposeQuestion,'');
+  assert.match(locked.displayText,/Review needed/);
+  assert.equal(scans,0);
+  const detailed=post({...request,action:'ingest',txnString:request.txnString.replace('222222222222','444444444444')
+    .replace('18:04:26','08:04:26'),originalText:'UPI paid DEMO RECIPIENT 08:04:26 on 12/12/26 ref 444444444444'});
+  assert.equal(detailed.nextAction,'ASK_PURPOSE');
+  assert.equal(scans,1);
+  assert.ok(detailed.transaction && detailed.allowedCategories);
+});
+
+test('engine capture uses one prompt, one safe update, one ledger row and no prompt on replay or reconciliation',()=>{
   const {w,a,id,post,answer,input,ctx}=shortcutFixture();
   assert.equal(a.nextAction,'ASK_PURPOSE');
   assert.match(a.purposeQuestion,/1,120.*DEMO RECIPIENT/);
@@ -1112,6 +1140,7 @@ test('single-label prompt uses live labels, minimal context, and accepts the six
   for (const [purpose,merchant,label] of examples) {
     const w=workbook();
     w.ctx.finoraGetCategoryList=()=>['Transportation','Food & dining','Housing & utilities','Healthcare',
+      'Income','Cash','Reimbursements & Allowances','Opening Balance','Debt Service',
       'Transfers','Miscellaneous','ASK_PURPOSE','NO_RELIABLE_CATEGORY','Credit Card Payments','Investment & Savings'];
     const f=shortcutFixture('transfer',merchant,w);
     const prompt=f.a.classificationPrompt;

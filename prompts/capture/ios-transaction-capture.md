@@ -56,7 +56,7 @@ IGNORE
 Output:
 ~~~
 
-`IGNORE` stops capture. Send the other result untouched with the original evidence to `ingest`. FINORA keeps a missing date or invalid mandatory amount in Source Log for correction. Never make up a value to get a row inserted.
+`IGNORE` stops capture. Send the other result untouched with the original evidence to `capture`. FINORA keeps a missing date or invalid mandatory amount in Source Log for correction. Never make up a value to get a row inserted.
 
 ## Prompt 2 — Choose one spending category
 
@@ -67,7 +67,7 @@ Use the following **only** when the returned `classificationPrompt` has a value 
 </data>
 ~~~
 
-FINORA builds the prefix for each eligible payment. It includes the [permitted active spending labels](../../docs/operations/ingestion-workflow.md#configure-expense-categories), a filtered merchant or payee, signed amount and type. For unclear UPI payments the type reads `UPI debit, intent unknown`. This avoids bias from the provisional ledger type. The answer is the primary signal. Receipt text, account numbers, UPI IDs, credentials, old notes and transaction references have no place in this prompt.
+FINORA builds the prefix for each eligible payment. It includes the active spending labels from Categories, a filtered merchant or payee, signed amount and type. For unclear UPI payments the type reads `UPI debit, intent unknown`. This avoids bias from the provisional ledger type. The answer is the primary signal. Receipt text, account numbers, UPI IDs, credentials, old notes and transaction references have no place in this prompt.
 
 The only acceptable model answer is one exact spending label or `NO_RELIABLE_CATEGORY`. Pass the unedited Text response to `resolvepurpose` as `suggestion`. A blank suggestion is valid. The engine checks current category membership again and handles explicit transfers separately. Never split model output or ask the model to write the user's purpose.
 

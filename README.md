@@ -56,13 +56,13 @@ Say “Taxi to airport” for a purchase or “Transfer to brother” for a tran
 | Category still needed | On-device model suggests one active spending label. FINORA checks it before updating the original row. |
 | Locked phone, conflict or possible duplicate | Review without interruption |
 
-To limit suggestions to your own expense labels, use the optional [Allow Expense Classification column](docs/operations/ingestion-workflow.md#configure-expense-categories). The same sheet controls the phone prompt and the final update.
-
 ### Set up the iPhone Shortcut
 
-1. [Update the two Apps Script deployments](docs/deployment.md) together with the matching files. The ingestion project serves the Shortcut. The separate mobile project displays the ledger.
-2. Open **FINORA – Process Transaction**. Use [Prompt 1](prompts/capture/ios-transaction-capture.md) with the complete original alert. Send one `ingest` POST unless the result is `IGNORE`.
-3. Only `nextAction = ASK_PURPOSE` opens **Ask for Input**. Use the backend's `purposeQuestion` and optional `classificationPrompt`. Send one `resolvepurpose` POST with the original transaction ID, version, answer and optional category suggestion.
+1. [Update both Apps Script deployments](docs/deployment.md). The ingestion project serves the Shortcut. The separate mobile project displays the ledger.
+2. In **FINORA – Process Transaction**, use [Prompt 1](prompts/capture/ios-transaction-capture.md) on the complete alert. Stop on `IGNORE`. Change the first POST action from `ingest` to `capture`.
+3. If `purposeQuestion` is empty, show `displayText` and stop. Otherwise ask once, run the on-device classifier only when `classificationPrompt` has a value and send the answer to `resolvepurpose`.
+
+The question response has four fields. The final receipt has one. Active categories still come from **Categories**. No additional spreadsheet column, feature flag or category list on the phone is needed. Existing integrations can still call `ingest` for the full response.
 
 **[Follow the exact Shortcut actions and JSON field mappings](docs/integrations/ios-shortcut-setup.md)** · [How unresolved rows and retries work](docs/operations/ingestion-workflow.md)
 

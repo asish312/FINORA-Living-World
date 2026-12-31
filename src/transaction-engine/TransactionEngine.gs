@@ -35,7 +35,8 @@
  * API CONTRACT
  * - GET: health/schema/read actions only. Never use GET for a write.
  * - POST: JSON body contains action plus all fields. For ingestion use action
- *   "ingest", sourceType (SMS or EMAIL), txnString, originalText, sender, subject.
+ *   "capture" for Shortcuts or "ingest" for a detailed response. Both use the same
+ *   sourceType (SMS or EMAIL), txnString, originalText and optional sender/subject.
  * - For updates use action "update" and transactionId. Category must match an active
  *   category, with blank category falling back to Miscellaneous when available. Purpose /
  *   userNotes is optional; blank purpose is accepted. Do not update backend-owned flags.
@@ -255,14 +256,30 @@ function doPost(e) {
     });
   }
 
-  return finoraJsonOutput(finoraRouteRequest(params, 'POST', { isHttp: true }));
+  const action = finoraNormalizeAction(params.action);
+  const result = finoraRouteRequest(params, 'POST', { isHttp: true });
+  return finoraJsonOutput(result, action);
+}
+
+// Only detailed clients use approved history. Do not scan the ledger for
+// examples on the one-question capture path or during a deferred review.
+function finoraWithPurposeExamples_(response) {
+  if (response && response.purposeQuestion && !response.requiresPaymentClarification) {
+    const tx = response.transaction;
+    const examples = finoraFindPurposeExamples(tx.transactionId, tx.merchant, tx.type, 3);
+    response.purposeExamples = examples;
+    response.purposeSuggestion = examples.length ? examples[0].purpose : '';
+  }
+  return response;
 }
 
 function finoraRouteRequest(input, method, options) {
   const params = input && typeof input === 'object' ? input : {};
   const routeOpts = options && typeof options === 'object' ? options : {};
   const requestId = finoraString(params.requestId) || Utilities.getUuid();
-  const action = finoraNormalizeAction(params.action);
+  const requested = finoraNormalizeAction(params.action);
+  // The compact client shares every validation, authorization and write path.
+  const action = requested === 'capture' ? 'ingest' : requested;
   const previousPerfContext = FINORA_PERF_CONTEXT;
   const perfContext = finoraPerfBegin(requestId, action, method);
   FINORA_PERF_CONTEXT = perfContext;
@@ -378,30 +395,33 @@ function finoraRouteRequest(input, method, options) {
     heldWriteLock = lock;
     try {
       finoraAssertSchema();
+      let result;
       if (action === 'update' || action === 'updatetransaction' || action === 'resolvepurpose') {
-        return finoraPerfMeasure('update_pipeline', function () {
-          const result = finoraUpdateTransaction(params, requestId);
-          if (action === 'resolvepurpose' && result.success) {
-            // One interaction per capture. Keep unresolved work in the queue.
-            result.nextAction = result.needsReview ? 'REVIEW' : 'SHOW_RECEIPT';
-            result.purposeQuestion = result.classificationPrompt = result.purposeSuggestion = '';
-            result.purposeExamples = [];
-          }
-          return result;
+        result = finoraPerfMeasure('update_pipeline', function () {
+          return finoraUpdateTransaction(params, requestId);
+        });
+        if (action === 'resolvepurpose' && result.success) {
+          // One interaction per capture. Keep unresolved work in the queue.
+          result.nextAction = result.needsReview ? 'REVIEW' : 'SHOW_RECEIPT';
+          result.purposeQuestion = result.classificationPrompt = result.purposeSuggestion = '';
+          result.purposeExamples = [];
+        }
+      } else if (action === 'reclassifyfromevidence') {
+        result = finoraPerfMeasure('reclassify_evidence_pipeline', function () {
+          return finoraReclassifyTransactionFromEvidence(params, requestId);
+        });
+      } else if (action === 'resolveexception') {
+        result = finoraPerfMeasure('resolve_exception_pipeline', function () {
+          return finoraResolveTransactionException(params, requestId);
+        });
+      } else {
+        const reprocess = action === 'reprocesssource';
+        result = finoraPerfMeasure(reprocess ? 'reprocess_pipeline' : 'ingest_pipeline', function () {
+          const saved = reprocess ? finoraReprocessSource(params, requestId) : finoraIngestSource(params, requestId);
+          return finoraApplyClientReviewIntent(saved, params, requestId);
         });
       }
-      if (action === 'reclassifyfromevidence') return finoraPerfMeasure('reclassify_evidence_pipeline', function () {
-        return finoraReclassifyTransactionFromEvidence(params, requestId);
-      });
-      if (action === 'resolveexception') return finoraPerfMeasure('resolve_exception_pipeline', function () { return finoraResolveTransactionException(params, requestId); });
-      if (action === 'reprocesssource') return finoraPerfMeasure('reprocess_pipeline', function () {
-        const result = finoraReprocessSource(params, requestId);
-        return finoraApplyClientReviewIntent(result, params, requestId);
-      });
-      return finoraPerfMeasure('ingest_pipeline', function () {
-        const result = finoraIngestSource(params, requestId);
-        return finoraApplyClientReviewIntent(result, params, requestId);
-      });
+      return requested === 'capture' || requested === 'resolvepurpose' ? result : finoraWithPurposeExamples_(result);
     } finally {
       // Commit pending Spreadsheet service writes before another ingestion
       // execution can acquire the lock. A flush error follows the error path.
@@ -4777,17 +4797,10 @@ function finoraResolveCanonicalAccount(ruleResult, configResult) {
 }
 
 function finoraGetCategoryList() {
-  if (FINORA_RUNTIME_CATEGORY_CACHE !== null) return FINORA_RUNTIME_CATEGORY_CACHE.categories.slice();
+  if (FINORA_RUNTIME_CATEGORY_CACHE !== null) return FINORA_RUNTIME_CATEGORY_CACHE.slice();
   const sheet = finoraGetRequiredSheet(FINORA_SHEETS.categories);
-  // Optional opt-in column after A:B. Existing notes and mobile metadata stay in place.
-  const width = FINORA_CATEGORY_FIELDS.length;
-  const headers = sheet.getRange(1, 1, 1, Math.max(width, sheet.getLastColumn())).getValues()[0].map(finoraHeaderToken);
-  const permission = finoraHeaderToken('Allow Expense Classification');
-  const column = headers.indexOf(permission, width);
-  const uniqueColumn = column >= 0 && headers.lastIndexOf(permission) === column;
-  const expenseLabels = column >= 0 ? new Set() : null;
   const categories = [];
-  finoraReadFixedRows(sheet, uniqueColumn ? column + 1 : width).forEach(function (row) {
+  finoraReadFixedRows(sheet, FINORA_CATEGORY_FIELDS.length).forEach(function (row) {
     const category = finoraCleanText(row[0]);
     const active = row[1];
     if (!category) return;
@@ -4795,9 +4808,8 @@ function finoraGetCategoryList() {
     // FALSE/INACTIVE disables the category. Do not fall back to hidden defaults.
     if (finoraString(active) && !finoraIsActive(active)) return;
     if (categories.indexOf(category) < 0) categories.push(category);
-    if (uniqueColumn && finoraTruthy(row[column])) expenseLabels.add(category);
   });
-  FINORA_RUNTIME_CATEGORY_CACHE = { categories: categories, expenseLabels: expenseLabels };
+  FINORA_RUNTIME_CATEGORY_CACHE = categories;
   return categories.slice();
 }
 
@@ -6536,19 +6548,12 @@ function finoraBuildTransactionResponse(transaction, requestId, status, changedF
   if (enrichment.requiresCategoryClassification || response.requiresPaymentClarification ||
       enrichment.purposePromptReason === 'MERCHANT_RULE_VARIANCE') response.allowedCategories = categories;
 
-  // Stable top-level keys support the existing Shortcut's default-answer field.
-  // Suggestions come only from approved history for the exact normalized merchant
-  // and semantic type; the backend never saves the suggestion automatically.
+  // Detailed responses can include approved history. Never save it as user input.
   response.purposeSuggestion = '';
   response.purposeExamples = [];
   if (response.nextAction === 'ASK_PURPOSE' && transaction) {
     response.purposeQuestion = finoraPurposeQuestion_(transaction, response.purposePromptReason);
     response.classificationPrompt = finoraClassificationPrompt_(transaction, enrichment, categories);
-  }
-  if (response.purposeQuestion && !clarify) {
-    const examples = finoraFindPurposeExamples(transaction.transactionId, transaction.merchant, transaction.type, 3);
-    response.purposeExamples = examples;
-    response.purposeSuggestion = examples.length ? examples[0].purpose : '';
   }
   if (Array.isArray(changedFields) && changedFields.length) response.changedFields = changedFields;
   return response;
@@ -6692,10 +6697,8 @@ function finoraTransactionEnrichment_(tx, categories) {
 
 // Only active spending labels can cross the classifier boundary, in either direction.
 function finoraExpenseCategories_(categories) {
-  const allowed = FINORA_RUNTIME_CATEGORY_CACHE && FINORA_RUNTIME_CATEGORY_CACHE.expenseLabels;
   return categories.filter(function (label) {
-    if (allowed && !allowed.has(label)) return false;
-    return !/^(?:miscellaneous|uncategorized|transfers?|opening balance|credit card payments?|investment & savings|investments?|debt service|income|salary|reimbursements & allowances|refunds?|no_reliable_category|ask_purpose|na)$/i.test(label) &&
+    return !/^(?:miscellaneous|uncategorized|transfers?|opening balance|cash|credit card payments?|investment & savings|investments?|debt service|income|salary|reimbursements & allowances|refunds?|no_reliable_category|ask_purpose|na)$/i.test(label) &&
       !/[|<>\r\n]/.test(label);
   });
 }
@@ -6897,7 +6900,58 @@ function finoraAuthorize(params, action, options) {
   }
 }
 
-function finoraJsonOutput(payload) {
+// Allowlist the phone's response instead of forwarding the ledger and audit metadata.
+// A nonempty question is the only interactive route. A version protects the
+// original row if another client edits it while the user is answering.
+function finoraShortcutResponse_(action, result) {
+  const tx = result.transaction || {};
+  if (action === 'capture' && result.success && result.nextAction === 'ASK_PURPOSE' &&
+      result.purposeQuestion && result.transactionId && tx.lastUpdatedAt) {
+    return {
+      purposeQuestion: result.purposeQuestion,
+      transactionId: result.transactionId,
+      expectedLastUpdatedAt: tx.lastUpdatedAt,
+      classificationPrompt: result.classificationPrompt || ''
+    };
+  }
+  const reply = action === 'capture' ? { purposeQuestion: '' } : {};
+  reply.displayText = finoraShortcutReceipt_(result, tx);
+  return reply;
+}
+
+function finoraShortcutReceipt_(result, tx) {
+  if (result.status === 'PARSE_FAILED') return 'Check Source Log. No transaction created.';
+  if (result.status === 'NON_FINANCIAL_IGNORED') return 'No transaction detected.';
+  if (result.status === 'CONFLICT' || result.status === 'SOURCE_CONFLICT') return 'Conflicting alerts. Review in FINORA.';
+  if (result.status === 'DUPLICATE_CANDIDATE') return 'Possible duplicate. Review in FINORA.';
+  if (result.status === 'RECONCILED') return 'Matched the existing transaction.';
+  if (result.silentReceipt) return 'Alert already processed.';
+  if (!result.success) {
+    if (result.error === 'CONCURRENT_USER_EDIT' || result.error === 'PURPOSE_NOT_REQUESTED') {
+      return 'Transaction changed. Check FINORA before editing.';
+    }
+    if (result.error === 'UNAUTHORIZED') return 'Check the FINORA Shortcut token.';
+    return 'Request failed. Check FINORA before retrying.';
+  }
+  const label = result.requiresPaymentClarification ? 'Purpose unclear' :
+    tx.type === 'transfer' ? 'Transfer' :
+    result.requiresCategoryClassification ? 'Category pending' : finoraCleanText(tx.category);
+  const note = finoraReviewReasonCode_(tx.reviewReason) === 'config_mapping_unresolved'
+    ? 'Check account mapping' : result.needsReview || result.nextAction === 'REVIEW' ? 'Review needed' : '';
+  const amount = Math.abs(Number(tx.amount));
+  return [amount ? '₹' + amount.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : 'FINORA',
+    label, note || (result.status === 'NO_CHANGE' ? 'No change' : 'Saved')].filter(Boolean).join(' · ');
+}
+
+function finoraJsonOutput(payload, action) {
+  const output = action === 'capture' || action === 'resolvepurpose'
+    ? finoraShortcutResponse_(action, payload)
+    : finoraDetailedResponse_(payload);
+  return ContentService.createTextOutput(JSON.stringify(output))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function finoraDetailedResponse_(payload) {
   const output = payload && typeof payload === 'object' && !Array.isArray(payload)
     ? Object.assign({}, payload)
     : { success: false, message: 'Invalid response.' };
@@ -6914,8 +6968,7 @@ function finoraJsonOutput(payload) {
     output.displayText = finoraBuildDisplayText(output);
   }
 
-  return ContentService.createTextOutput(JSON.stringify(output))
-    .setMimeType(ContentService.MimeType.JSON);
+  return output;
 }
 
 /**

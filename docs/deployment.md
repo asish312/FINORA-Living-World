@@ -43,6 +43,6 @@ Procedure:
 - Replace all scripts in each project together, including Archive.gs and any installed verification files. Reload mobile browser tabs after publishing the new versions. Repoint any custom triggers or third-party callers that reference renamed functions. The weekly archive handler name is unchanged.
 - Current names use `FINORA_`, `finora` and `Finora`. Older Script Properties, the previous context tab and existing browser preferences remain readable. Updated values use the FINORA namespace. New property names take precedence. Keep a single context tab. You may rename the existing one to `FINORA_Context` after upgrading both projects.
 - Keep `SPREADSHEET_ID` and `WEB_APP_SECRET` unchanged. Monthly numbering checks the old and new counters, live ledger and archive. No historical ledger rewrite is needed.
-- Update [FINORA – Process Transaction](integrations/ios-shortcut-setup.md) after deploying the engine. HTTP actions such as `ingest` and `update` retain their names. The new single-reply action is `resolvepurpose`.
+- Update [FINORA – Process Transaction](integrations/ios-shortcut-setup.md) after deploying the engine. Use `capture` for the compact first response. Existing detailed `ingest` and `update` calls remain available. The new single-reply action is `resolvepurpose`.
 - v1.0.0 preserves the engine/parser/schema compatibility contract. Verify the updated capture flow on staging before production use.
 - A source commit does not update a deployed Web App version. Deployment is an explicit separate action.

@@ -12,7 +12,7 @@ flowchart TD
   E -->|Conflict or deferred| G[Review later]
   E -->|Invalid facts| H[Source Log only]
   E -->|Valid new event| I[Save one transaction]
-  I --> J{ASK_PURPOSE?}
+  I --> J{Question returned?}
   J -->|No| F
   J -->|Yes| K[Ask once]
   K --> L[Optional on-device category]
@@ -27,16 +27,24 @@ The Shortcut sends the original SMS or email body unchanged alongside the extrac
 
 The engine checks exact replays and strong reference or supported cross-channel matches before inserting a new event. Amount and date alone cannot prove identity. An ambiguous same-channel event can create a separate candidate for human review. Retry timeouts with identical evidence, extraction and request ID. If the ID is known, read `gettransaction` before retrying.
 
-## Configure expense categories
+## What the phone needs
 
-Existing workbooks work as they are. FINORA reads active labels from **Categories** and excludes reserved or non-spending labels. Keep merchant-specific decisions, type overrides and trusted purposes in **Rules**. Use **Config** for account ownership and mappings.
+The first POST uses `capture`. It runs the same authenticated ingestion pipeline as `ingest`. The phone receives only the fields used in the current step.
 
-To restrict expense classification further, append one column named **Allow Expense Classification** after all existing columns on **Categories**. Leave the first two columns and mobile metadata in place. Check only the active spending labels you want offered. Once the header is present, blank or unchecked cells are excluded. Duplicate permission headers or no eligible rows disable category suggestions. The engine reads the current permissions again on the answer POST. Removing the column restores the standard filter. Other category lists, direct rules and manual edits stay independent.
+| Response | Fields | Shortcut behaviour |
+|---|---|---|
+| One question | `purposeQuestion`, `classificationPrompt`, `transactionId`, `expectedLastUpdatedAt` | Ask once. A blank model prompt skips classification. The ID and unchanged timestamp protect against updating the wrong row or overwriting a later edit. |
+| No question | Empty `purposeQuestion`, `displayText` | Notify and stop. |
+| Answer to `resolvepurpose` | `displayText` | Notify and stop, including on failure. |
+
+No new columns or settings are required. Existing **Categories** and **Active** values determine available labels. Reserved and non-spending labels are excluded. **Rules** controls merchant matches, type overrides and trusted purposes. **Config** controls account mapping. The answer POST checks the current active list again.
+
+Detailed clients can still call `ingest` or `gettransaction`. The full record retains evidence, duplicate detection, accounting and review information. Neither the category array nor the original alert is repeated in the Shortcut response. Approved history suggestions are skipped on the compact route.
 
 ## Purpose, category and verification
 
 - In the 12-field SMS or email format, a UPI debit with explicit type `NA` follows the same provisional path as an unresolved outgoing UPI transfer. A blank or invalid type, an untyped credit or a different untyped rail still requires review. A clear transfer answer can also correct an unmatched UPI expense guess. It cannot override a specific merchant rule.
-- Only `ASK_PURPOSE` opens a capture question. A trusted configured purpose can complete an expense. A category-only rule cannot establish the economic intent of an outgoing UPI payment. Confirmed transfers, incoming payments, hard conflicts and secondary alerts never start a second conversation.
+- Only the internal `ASK_PURPOSE` decision produces a nonempty `purposeQuestion`. A trusted configured purpose can complete an expense. A category-only rule cannot establish the economic intent of an outgoing UPI payment. Confirmed transfers, incoming payments, hard conflicts and secondary alerts never start a second conversation.
 - `classificationPrompt` is empty when a category is already firm and there is no payment ambiguity, or no spending label is available. Otherwise the phone uses the returned prompt and answer to propose one exact active category. The engine rejects invalid, inactive, miscellaneous, transfer and non-spending suggestions. No model runs inside Apps Script.
 - `resolvepurpose` is an authenticated POST under the same write lock as ingestion. It accepts `transactionId`, `expectedLastUpdatedAt`, `purpose` and an optional `suggestion`. The engine derives permitted changes from the current row. Explicit transfer language beats a contrary label. A clear purchase can be an expense even when its category remains open. A missing label alone cannot establish a transfer.
 - The existing Rule Applied column tracks `UPI_INTENT:PENDING` or `UPI_INTENT:TRANSFER`. No schema change is required. An explicit purchase clears the provisional marker. A claim of self-transfer cannot establish ownership. Keep the original amount, merchant, reference, account and source evidence. Record changes in Change Log.

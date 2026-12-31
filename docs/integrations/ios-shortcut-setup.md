@@ -7,9 +7,7 @@ Use one Shortcut named **FINORA – Process Transaction** for SMS and email. A v
 1. In the ingestion Apps Script project replace [TransactionEngine.gs](../../src/transaction-engine/TransactionEngine.gs) and [Archive.gs](../../src/transaction-engine/Archive.gs) together. Update [PreflightTests.gs](../../tests/transaction-engine/PreflightTests.gs) if installed. Retain `SPREADSHEET_ID` and `WEB_APP_SECRET`. Use the same private workbook and schema.
 2. In the separate mobile project replace [code.gs](../../src/mobile-app/code.gs), [MobileDataService.gs](../../src/mobile-app/MobileDataService.gs), [AIAdvisor.gs](../../src/mobile-app/AIAdvisor.gs) and [Index.html](../../src/mobile-app/Index.html) together. Update [VerificationSuite.gs](../../tests/mobile-app/VerificationSuite.gs) if installed.
 3. Follow [deployment and verification](../deployment.md). Edit each existing web app deployment and choose a new version. Use the **ingestion** `/exec` URL below. Retain the existing URL if the deployment ID stays the same.
-4. Rename the existing Shortcut **FINORA – Process Transaction**. Check that both automations target it. Keep capture and the first POST. Replace the old response-handling section, including payee confirmation, Purchase/Transfer, `skipAI`, `newType`, `effectiveType`, the old classifier call and the old update. Keep only one active automation per source.
-
-Optional [expense category permissions](../operations/ingestion-workflow.md#configure-expense-categories) live on the Categories sheet. No list is maintained on the phone.
+4. Rename the existing Shortcut **FINORA – Process Transaction**. Check that both automations target it. Keep your first POST and change its action to `capture`. Replace the old response-handling section, including payee confirmation, Purchase/Transfer, `skipAI`, `newType`, `effectiveType`, the old classifier call and the old update. Keep only one active automation per source.
 
 ## 2. Capture the alert
 
@@ -20,24 +18,20 @@ Optional [expense category permissions](../operations/ingestion-workflow.md#conf
 
 | Key | JSON type | Value |
 |---|---|---|
-| `action` | Text | `ingest` |
+| `action` | Text | `capture` |
 | `token` | Text | Existing private web app secret |
 | `sourceType` | Text | `SMS` or `EMAIL` |
 | `txnString` | Text | Prompt 1 result |
 | `originalText` | Text | Original body without the prompt wrapper |
 | `isReviewNeeded` | Boolean | **Get Device Is Locked** result |
-| `capturedAt` | Text | Current Date formatted as ISO 8601 with offset, for audit only |
-| `receivedAt` | Text | Actual delivery timestamp if available, otherwise omit |
-| `sender`, `subject` | Text | Source metadata if available |
-| `requestId` | Text | Optional stable ID for a retry |
 
-Name the result `Ingest`. Use **Get Dictionary from Input** first if the response is text. Do not pass the secret into either model.
+Keep existing `sender`, `subject`, `receivedAt`, `capturedAt` or stable retry `requestId` values if available. These are optional. Do not fabricate missing dates. Name the result `Capture`. Use **Get Dictionary from Input** first if the response is text. Keep the secret out of both model prompts.
 
 ## 3. Replace the menu with one question
 
-1. Use **Get Dictionary Value** on `Ingest` for `nextAction` and `displayText`. For a missing or invalid response, stop with an error.
-2. **If** `nextAction` **is not** `ASK_PURPOSE`, show `displayText` using **Show Notification** with Play Sound off, then **Stop This Shortcut**. End If. This covers receipts, duplicates, locked review, errors and category-only work. Never interact just because `needsEnrichment` is true.
-3. Read `purposeQuestion`, `classificationPrompt`, `transactionId` and `transaction.lastUpdatedAt` from `Ingest`. For the last value, get `transaction` then get `lastUpdatedAt` from that dictionary. Keep the original ISO string including milliseconds. Do not reformat it as a date.
+1. Use **Get Dictionary Value** on `Capture` for `purposeQuestion`. Stop on a missing or invalid response.
+2. **If** `purposeQuestion` **does not have any value**, get `displayText` from `Capture`, use **Show Notification** with Play Sound off, then **Stop This Shortcut**. End If. The server handles receipts, duplicates, locked review and errors.
+3. Read `classificationPrompt`, `transactionId` and `expectedLastUpdatedAt` directly from `Capture`. Keep the last value as the original ISO text including milliseconds. No nested dictionary or date formatting is needed.
 4. Add **Ask for Input → Text**. Set Prompt to `purposeQuestion`. Leave Default Answer empty. Rename **Provided Input** to `Purpose`. If it has no value, stop. Cancellation also leaves the original row saved.
 5. **If** `classificationPrompt` **has any value**, add **Use Model → On-Device** with Follow Up off and Text output. Insert the two Magic Variables on the first line below. Type the closing tag on the second line.
 
@@ -53,8 +47,8 @@ Name the result `Ingest`. Use **Get Dictionary from Input** first if the respons
 |---|---|
 | `action` | `resolvepurpose` |
 | `token` | Same secret as the first POST |
-| `transactionId` | `Ingest → transactionId` |
-| `expectedLastUpdatedAt` | `Ingest → transaction → lastUpdatedAt` |
+| `transactionId` | `Capture → transactionId` |
+| `expectedLastUpdatedAt` | `Capture → expectedLastUpdatedAt` |
 | `purpose` | `Purpose` from Ask for Input |
 | `suggestion` | `Suggestion` from If Result |
 
