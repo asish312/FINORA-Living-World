@@ -32,16 +32,16 @@ test('shared UI and accounting produce an isolated demo artifact',async()=>{
     assert.ok(!/\blocalStorage\b/.test(html));
     const runner=createDemoRunner(()=>Promise.resolve({data,meta}));
     const call=(name,request)=>new Promise((resolve,reject)=>runner.withSuccessHandler(resolve).withFailureHandler(reject)[name](request));
-    const scope=await call('PFIS_MOBILE_GET_BOOTSTRAP',{period:data.availablePeriods[1],viewMode:'datetime'});
+    const scope=await call('FINORA_MOBILE_GET_BOOTSTRAP',{period:data.availablePeriods[1],viewMode:'datetime'});
     assert.equal(scope.data.period,data.availablePeriods[1]);
     assert.equal(scope.data.viewMode,'datetime');
     assert.equal(scope.data.workbookUrl,'');
-    const detail=await call('PFIS_MOBILE_GET_TRANSACTION_DETAIL',{transactionId:data.transactions[0].transactionId});
+    const detail=await call('FINORA_MOBILE_GET_TRANSACTION_DETAIL',{transactionId:data.transactions[0].transactionId});
     assert.equal(detail.success,true);
     assert.deepEqual(detail.data.evidenceSummary,[]);
-    assert.equal((await call('PFIS_MOBILE_GET_TRANSACTION_DETAIL',{transactionId:'private-id'})).status,404);
-    await assert.rejects(call('PFIS_MOBILE_CREATE_TXN',{}),/read-only/);
-    await assert.rejects(call('PFIS_MOBILE_ASK_AI',{}),/read-only/);
-    await assert.rejects(call('PFIS_MOBILE_SAVE_AI_CONTEXT',{}),/read-only/);
+    assert.equal((await call('FINORA_MOBILE_GET_TRANSACTION_DETAIL',{transactionId:'private-id'})).status,404);
+    await assert.rejects(call('FINORA_MOBILE_CREATE_TXN',{}),/read-only/);
+    await assert.rejects(call('FINORA_MOBILE_ASK_AI',{}),/read-only/);
+    await assert.rejects(call('FINORA_MOBILE_SAVE_AI_CONTEXT',{}),/read-only/);
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

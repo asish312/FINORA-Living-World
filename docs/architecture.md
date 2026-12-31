@@ -69,11 +69,11 @@ All intelligence RPCs require owner authorization and a valid session ticket. Th
 
 | RPC | Purpose |
 |---|---|
-| `PFIS_MOBILE_INVESTIGATE_LEDGER` | Bounded ledger evidence and accounting totals, independent of Gemini. Optional limit (1–50). |
-| `PFIS_MOBILE_GET_INTELLIGENCE` | Provider-independent richer fact catalog, comparable period, category/merchant/daily drivers, review signals, user preferences and conditional forecasts. Optional positive numeric purchaseAmount is a hypothetical INR cash outlay, never a payment. |
-| `PFIS_MOBILE_GET_AI_BRIEF` | Optional narrative interpreting the server fact catalog and prioritized evidence. |
-| `PFIS_MOBILE_ASK_AI` | Scoped questions, bounded recent user-question continuity (intent only), numeric fact references and allowlisted read-only navigation. |
-| `PFIS_MOBILE_EXPLAIN_CHART` | Scoped interpretation for supported chart topics; unsupported data falls back to existing local chart explanation. |
+| `FINORA_MOBILE_INVESTIGATE_LEDGER` | Bounded ledger evidence and accounting totals, independent of Gemini. Optional limit (1–50). |
+| `FINORA_MOBILE_GET_INTELLIGENCE` | Provider-independent richer fact catalog, comparable period, category/merchant/daily drivers, review signals, user preferences and conditional forecasts. Optional positive numeric purchaseAmount is a hypothetical INR cash outlay, never a payment. |
+| `FINORA_MOBILE_GET_AI_BRIEF` | Optional narrative interpreting the server fact catalog and prioritized evidence. |
+| `FINORA_MOBILE_ASK_AI` | Scoped questions, bounded recent user-question continuity (intent only), numeric fact references and allowlisted read-only navigation. |
+| `FINORA_MOBILE_EXPLAIN_CHART` | Scoped interpretation for supported chart topics; unsupported data falls back to existing local chart explanation. |
 
 The evidence response includes a unique observation ID and time, scope, coverage, bounded evidence records and deterministic metrics. Strict intelligence reads validate required headers, raw amount/date, row identity and duplicate IDs. This is a fresh observation, not an atomic cross-project snapshot. Mixed currencies and degraded/ambiguous ledger reads withhold combined totals.
 

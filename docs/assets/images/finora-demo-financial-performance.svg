@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" role="img" aria-labelledby="title desc">
-<title id="title">PFIS financial performance analytics — synthetic demo</title>
+<title id="title">FINORA financial performance analytics — synthetic demo</title>
 <desc id="desc">Four analytical panels showing monthly inflow and outflow, budget allocation, net cash-flow trend, and savings rate using fictional values.</desc>
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1529"/><stop offset="1" stop-color="#1d3150"/></linearGradient>
@@ -9,7 +9,7 @@
 </style></defs>
 <rect width="1600" height="1080" rx="30" fill="url(#bg)"/>
 <rect x="34" y="28" width="1532" height="112" rx="22" fill="url(#teal)"/>
-<g class="ui w"><text x="70" y="76" font-size="30" font-weight="850">Your money, month by month</text><text x="70" y="108" font-size="15" opacity=".9">Follow income, commitments, outflows and progress toward savings</text><text x="1528" y="75" text-anchor="end" font-size="14" font-weight="800">PFIS ANALYTICS</text><text x="1528" y="103" text-anchor="end" font-size="13" opacity=".9">Illustrative data · INR · Not live figures</text></g>
+<g class="ui w"><text x="70" y="76" font-size="30" font-weight="850">Your money, month by month</text><text x="70" y="108" font-size="15" opacity=".9">Follow income, commitments, outflows and progress toward savings</text><text x="1528" y="75" text-anchor="end" font-size="14" font-weight="800">FINORA ANALYTICS</text><text x="1528" y="103" text-anchor="end" font-size="13" opacity=".9">Illustrative data · INR · Not live figures</text></g>
 <!-- KPI -->
 <g class="ui"><rect class="card" x="34" y="164" width="370" height="118" rx="18"/><rect class="card" x="420" y="164" width="370" height="118" rx="18"/><rect class="card" x="806" y="164" width="370" height="118" rx="18"/><rect class="card" x="1192" y="164" width="374" height="118" rx="18"/>
 <g class="m sm"><text x="62" y="202">ALLOCATED INCOME</text><text x="448" y="202">OPERATING SPEND</text><text x="834" y="202">PRE-SWEEP SURPLUS</text><text x="1220" y="202">SAVINGS RATE</text></g>

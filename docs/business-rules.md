@@ -22,19 +22,13 @@ This document is the product's business-rule contract. Code changes, spreadsheet
 
 ## 3. Timestamp precision
 
-Use this evidence priority:
-1. Explicit transaction timestamp in the original notification.
-2. Original notification receipt timestamp combined with the explicit transaction date, labelled as a receipt-time fallback.
-3. Shortcut capture timestamp combined with the explicit transaction date, labelled as a capture-time fallback.
-4. Date-only when no reliable clock exists.
-
-A fallback clock is not an exact bank transaction time. Never replace an explicitly stated transaction date with a different message-received date.
+Use the event date from the alert. A date without a reliable clock stays in DATE_ONLY precision. Keep receipt and capture times as source metadata. Never invent midnight or a calendar day. Keep an undated event in Source Log for correction. Older inputs explicitly labelled with a fallback clock remain imprecise and excluded from exact-time matching.
 
 ## 4. Twelve-field capture contract
 
 New Shortcut output uses exactly this order:
 
-`datetime | signed_amount | bank | account_type | account_alias | instrument | type | merchant_name | counterparty | ref_no | balance_after | datetime_basis`
+`datetime|signed_amount|bank|account_type|account_alias|instrument|type|merchant_name|counterparty|ref_no|balance_after|datetime_basis`
 
 Debits are negative and credits are positive. Optional values use the defined NA representation; fields must never shift position. The backend temporarily accepts legacy ten-field input during migration, but new clients must send twelve fields.
 
@@ -45,7 +39,8 @@ Debits are negative and credits are positive. Optional values use the defined NA
 - Only active configured categories are valid.
 - A fallback category must be distinguishable from a human-confirmed classification.
 - Missing optional Purpose is not automatically a financial-integrity error.
-- A product alias is identity evidence, not a substitute for the canonical account key.
+- A product alias helps identify the account. Config provides the canonical account key.
+- Ask once for missing expense context or ambiguous outgoing UPI. Explicit transfer language overrides the classifier. A vague answer or an abstention alone cannot decide intent. Keep unresolved payments available for follow-up.
 - Never infer account ownership from a merchant phrase.
 
 ## 6. Financial event types
@@ -97,6 +92,6 @@ FINORA plans and reconciles; it does not initiate bank transfers.
 - The transaction engine remains deterministic and does not call Gemini.
 - AI may explain charts, create summaries or propose factual enrichment.
 - AI suggestions are not financial facts.
-- Suggestions must be grounded in source evidence and reviewed by a human.
+- The user supplies payment purpose. The capture client may suggest one spending label for that answer. The engine validates the active label and applies deterministic rules. Separate workbook proposals require human review.
 - Approved changes pass through the normal validation and audit pipeline.
 - AI must never silently change amount, date, merchant, transaction ID, source evidence or account.

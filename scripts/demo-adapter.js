@@ -8,10 +8,10 @@
       return new Proxy({}, {get(_target,key) {
         if(key==='withSuccessHandler') return fn=>runner(fn,failure);
         if(key==='withFailureHandler') return fn=>runner(success,fn);
-        if(typeof key!=='string'||!key.startsWith('PFIS_')) return undefined;
+        if(typeof key!=='string'||!key.startsWith('FINORA_')) return undefined;
         return request=>{
           Promise.resolve().then(getSnapshot).then(snapshot=>{
-            if(key==='PFIS_MOBILE_GET_BOOTSTRAP'||key==='PFIS_MOBILE_GET_OVERVIEW_FAST') {
+            if(key==='FINORA_MOBILE_GET_BOOTSTRAP'||key==='FINORA_MOBILE_GET_OVERVIEW_FAST') {
               const data=clone(snapshot.data);
               const mode=supportedModes.includes(request?.viewMode)?request.viewMode:data.viewMode;
               const period=data.availablePeriods.includes(request?.period)?request.period:data.period;
@@ -21,7 +21,7 @@
               data.workbookUrl='';
               return {success:true,status:200,data,meta:clone(snapshot.meta)};
             }
-            if(key==='PFIS_MOBILE_GET_TRANSACTION_DETAIL') {
+            if(key==='FINORA_MOBILE_GET_TRANSACTION_DETAIL') {
               const txn=snapshot.data.transactions.find(t=>t.transactionId===request?.transactionId);
               if(!txn) return {success:false,status:404,error:'Fictional transaction not found.'};
               const category=snapshot.data.metadata.categoryDetails[txn.category.toLowerCase()]||{};

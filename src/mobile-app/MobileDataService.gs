@@ -1,32 +1,46 @@
 /**
- * PFIS Cash Flow Intelligence & CRUD Server Adapter (v1.0.0 — FINORA Production Release · Preserved Data Contract & Verified Accounting)
+ * FINORA Cash Flow Intelligence & CRUD Server Adapter (v1.0.0 — FINORA Production Release · Preserved Data Contract & Verified Accounting)
  *
  * - Single-batch workbook reads with header-first + exact positional fallback mapping.
  * - Flexible header normalization (ignores casing, punctuation, underscores) & aliases.
- * - Strict server-side PFIS accounting rules (no double-counting).
+ * - Strict server-side FINORA accounting rules (no double-counting).
  * - Supports DateTime (Col B, Asia/Kolkata), Budget Month (Col AN), and Income Month (Col AO).
  * - Owner authorization + CacheService session-ticket validation.
  * - LockService concurrency safety, Request ID idempotency, and Source/Change/Archive audit logs.
  */
 
-const PFIS_TIMEZONE = 'Asia/Kolkata';
-const PFIS_SCRIPT_DEFAULTS = Object.freeze({
-  PFIS_HIDE_INCOME: 'FALSE',
-  PFIS_MASK_DEFAULT: 'TRUE',
-  PFIS_AI_ENABLED: 'TRUE',
-  PFIS_COMPANION_ENABLED: 'TRUE',
+const FINORA_TIMEZONE = 'Asia/Kolkata';
+// Read-only compatibility for previously deployed settings and context tabs.
+// Never copy secrets, change permissions, or seed defaults over older choices.
+const FINORA_LEGACY_PROPERTY_PREFIX = 'PFIS_';
+function finoraSetting_(props, key) {
+  const value = props.getProperty(key);
+  if (value != null || key.indexOf('FINORA_') !== 0) return value;
+  return props.getProperty(FINORA_LEGACY_PROPERTY_PREFIX + key.slice(7));
+}
+
+function finoraContextSheet_(ss) {
+  return ss.getSheetByName(FINORA_SHEET_NAMES.finoraContext) ||
+    ss.getSheetByName(FINORA_LEGACY_PROPERTY_PREFIX + 'Context');
+}
+
+const FINORA_SCRIPT_DEFAULTS = Object.freeze({
+  FINORA_HIDE_INCOME: 'FALSE',
+  FINORA_MASK_DEFAULT: 'TRUE',
+  FINORA_AI_ENABLED: 'TRUE',
+  FINORA_COMPANION_ENABLED: 'TRUE',
   FINORA_ACCESS_LOG: 'FALSE',
-  PFIS_GEMINI_MODEL: 'gemini-2.5-flash',
-  PFIS_TARGET_OP_PCT: '40',
-  PFIS_TARGET_SIP_PCT: '15',
-  PFIS_TARGET_DEBT_PCT: '25',
-  PFIS_TARGET_RETENTION_PCT: '35',
-  PFIS_SMALL_TXN_THRESHOLD: '500',
-  PFIS_UNUSUAL_MULTIPLIER: '2.2',
-  PFIS_UNUSUAL_MIN_AMT: '5000',
-  PFIS_MIN_OPERATING_BUFFER: '15000',
-  PFIS_SAVINGS_GOAL_AMOUNT: '0',
-  PFIS_SAVINGS_GOAL_LABEL: 'Emergency & Wealth Reserve Target'
+  FINORA_GEMINI_MODEL: 'gemini-2.5-flash',
+  FINORA_TARGET_OP_PCT: '40',
+  FINORA_TARGET_SIP_PCT: '15',
+  FINORA_TARGET_DEBT_PCT: '25',
+  FINORA_TARGET_RETENTION_PCT: '35',
+  FINORA_SMALL_TXN_THRESHOLD: '500',
+  FINORA_UNUSUAL_MULTIPLIER: '2.2',
+  FINORA_UNUSUAL_MIN_AMT: '5000',
+  FINORA_MIN_OPERATING_BUFFER: '15000',
+  FINORA_SAVINGS_GOAL_AMOUNT: '0',
+  FINORA_SAVINGS_GOAL_LABEL: 'Emergency & Wealth Reserve Target'
 });
 
 /**
@@ -41,10 +55,10 @@ function initFinoraDefaultProperties() {
   const seeded = [];
   const kept = [];
   const skippedEmpty = [];
-  Object.keys(PFIS_SCRIPT_DEFAULTS).forEach(function (key) {
-    const raw = existing[key];
+  Object.keys(FINORA_SCRIPT_DEFAULTS).forEach(function (key) {
+    const raw = existing[key] == null ? existing[FINORA_LEGACY_PROPERTY_PREFIX + key.slice(7)] : existing[key];
     if (raw === null || raw === undefined || String(raw).trim() === '') {
-      const value = String(PFIS_SCRIPT_DEFAULTS[key]).trim();
+      const value = String(FINORA_SCRIPT_DEFAULTS[key]).trim();
       if (!value) {
         skippedEmpty.push(key);
         return;
@@ -58,14 +72,14 @@ function initFinoraDefaultProperties() {
   console.log(JSON.stringify({ seededCount: seeded.length, seeded: seeded, keptCount: kept.length, skippedEmpty: skippedEmpty }));
   return { seeded: seeded, kept: kept, skippedEmpty: skippedEmpty };
 }
-const PFIS_MAX_LIMIT = 50;
-const PFIS_TICKET_TTL_SEC = 21600; // 6 hours
-const PFIS_IDEMPOTENCY_TTL_SEC = 600; // 10 minutes
-const PFIS_DEFAULT_UNAUTH_REDIRECT_URL = 'https://finora.hello-ishavipanda.workers.dev/';
-const PFIS_ACCESS_LOG_SHEET = 'FINORA_ACCESS_LOG';
-const PFIS_ACCESS_LOG_MAX_ROWS = 2000;
+const FINORA_MAX_LIMIT = 50;
+const FINORA_TICKET_TTL_SEC = 21600; // 6 hours
+const FINORA_IDEMPOTENCY_TTL_SEC = 600; // 10 minutes
+const FINORA_DEFAULT_UNAUTH_REDIRECT_URL = 'https://finora.hello-ishavipanda.workers.dev/';
+const FINORA_ACCESS_LOG_SHEET = 'FINORA_ACCESS_LOG';
+const FINORA_ACCESS_LOG_MAX_ROWS = 2000;
 
-const PFIS_ALLOWED_SECTIONS = {
+const FINORA_ALLOWED_SECTIONS = {
   spend: true,
   trends: true,
   accounts: true,
@@ -73,7 +87,7 @@ const PFIS_ALLOWED_SECTIONS = {
   search: true
 };
 
-const PFIS_ALLOWED_TXN_TYPES = {
+const FINORA_ALLOWED_TXN_TYPES = {
   expense: true,
   income: true,
   refund: true,
@@ -82,7 +96,7 @@ const PFIS_ALLOWED_TXN_TYPES = {
   transfer: true
 };
 
-const PFIS_ALLOWED_REVIEW_STATUSES = {
+const FINORA_ALLOWED_REVIEW_STATUSES = {
   APPROVED: 'Approved',
   PENDING: 'Pending',
   RESOLVED: 'Approved',
@@ -92,7 +106,7 @@ const PFIS_ALLOWED_REVIEW_STATUSES = {
   OK: 'Approved'
 };
 
-const PFIS_ALLOWED_VALIDATION_FLAGS = {
+const FINORA_ALLOWED_VALIDATION_FLAGS = {
   VALID: true,
   NEEDS_REVIEW: true,
   PROVISIONAL: true,
@@ -103,13 +117,13 @@ const PFIS_ALLOWED_VALIDATION_FLAGS = {
   REJECTED: true
 };
 
-function pfisNormalizeMerchant(value) {
+function finoraNormalizeMerchant(value) {
   return String(value === null || value === undefined ? '' : value)
     .replace(/[\s\u00A0]+/g, ' ').trim().toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function pfisResolveReviewTriplet_(state) {
+function finoraResolveReviewTriplet_(state) {
   if (typeof state === 'string') {
     const token = String(state || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
     if (token === 'APPROVED' || token === 'VALID' || token === 'RESOLVED' || token === 'OK') {
@@ -161,8 +175,8 @@ function isCleanReviewRow_(rowObj) {
  * Centralized review-state writer: always writes Col 15 (Needs Review),
  * Col 20 (Review Status), and Col 27 (Validation Flag) together.
  */
-function pfisSyncReviewState_(sheet, rowNumber, state, opts) {
-  const triplet = pfisResolveReviewTriplet_(state);
+function finoraSyncReviewState_(sheet, rowNumber, state, opts) {
+  const triplet = finoraResolveReviewTriplet_(state);
   const o = opts && typeof opts === 'object' ? opts : null;
   if (o && Array.isArray(o.row)) {
     const applyCol = (colIdx, val) => {
@@ -186,7 +200,7 @@ function pfisSyncReviewState_(sheet, rowNumber, state, opts) {
 function syncMerchantCleanedInRow_(row, txIdx, colCount, setRowCell, rawMerchant, rowFormulas) {
   const cClean = findCol_(txIdx, ['merchant cleaned'], 34, colCount);
   if (cClean === -1 || (rowFormulas && rowFormulas[cClean])) return '';
-  const cleaned = pfisNormalizeMerchant(rawMerchant);
+  const cleaned = finoraNormalizeMerchant(rawMerchant);
   if (!cleaned) return '';
   const oldClean = String(row[cClean] || '').trim();
   if (oldClean !== cleaned) {
@@ -220,7 +234,7 @@ function selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, client
   }
   if (!driftedRows.length) return 0;
 
-  const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+  const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
   const changeItems = [];
   let healed = 0;
 
@@ -237,12 +251,12 @@ function selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, client
       row[colIdx] = val;
       modifiedCols[colIdx] = true;
     };
-    pfisSyncReviewState_(txSheet, rowNum, 'APPROVED', {
+    finoraSyncReviewState_(txSheet, rowNum, 'APPROVED', {
       row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
     });
     let merchSynced = false;
     if (cMerch !== -1 && cClean !== -1 && (!rowFormulas || !rowFormulas[cClean])) {
-      const expectedClean = pfisNormalizeMerchant(row[cMerch]);
+      const expectedClean = finoraNormalizeMerchant(row[cMerch]);
       if (expectedClean && String(row[cClean] || '').trim() !== expectedClean) {
         setCell(cClean, expectedClean);
         merchSynced = true;
@@ -255,7 +269,7 @@ function selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, client
     const tid = cId !== -1 ? String(row[cId] || '').trim() : ('ROW-' + rowNum);
     changeItems.push({
       txnId: tid,
-      targetTable: PFIS_SHEET_NAMES.transactions,
+      targetTable: FINORA_SHEET_NAMES.transactions,
       actor: actor || 'system_reconciliation',
       field: 'Validation Flag',
       oldValue: 'NEEDS_REVIEW',
@@ -271,7 +285,7 @@ function selfHealApprovedReviewRows_(ss, txSheet, txValues, txIdx, actor, client
   return healed;
 }
 
-const PFIS_SHEET_NAMES = {
+const FINORA_SHEET_NAMES = {
   transactions: 'Transaction Log',
   sources: 'Source Log',
   changeLog: 'Change Log',
@@ -285,7 +299,7 @@ const PFIS_SHEET_NAMES = {
   rejectedArchive: 'Rejected & Archive Log',
   savingsSweep: 'Savings Sweep Log',
   holidayCalendar: 'Holiday Calendar',
-  pfisContext: 'PFIS_Context',
+  finoraContext: 'FINORA_Context',
   aiActionQueue: 'AI Action Queue',
   aiRunLog: 'AI Run Log',
   investmentHoldings: 'Investment Holdings'
@@ -303,17 +317,17 @@ const PFIS_SHEET_NAMES = {
 /**
  * Structured production logger (never logs secrets, session tickets, or raw SMS/email bodies).
  */
-function pfisLog_(level, fnName, reqId, message, meta) {
+function finoraLog_(level, fnName, reqId, message, meta) {
   try {
     const entry = {
-      ts: Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),
+      ts: Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),
       level: String(level || 'INFO').toUpperCase(),
-      fn: fnName || 'PFIS_MOBILE',
+      fn: fnName || 'FINORA_MOBILE',
       reqId: reqId || '',
       msg: String(message || '').slice(0, 300)
     };
     if (meta && typeof meta === 'object') entry.meta = meta;
-    const line = 'PFIS_MOBILE ' + JSON.stringify(entry);
+    const line = 'FINORA_MOBILE ' + JSON.stringify(entry);
     if (entry.level === 'ERROR') console.error(line);
     else if (entry.level === 'WARN') console.warn(line);
     else console.log(line);
@@ -322,8 +336,8 @@ function pfisLog_(level, fnName, reqId, message, meta) {
   }
 }
 
-function pfisAuthError_(code, detail, meta) {
-  pfisLog_('ERROR', 'assertOwnerAccess_', 'auth', '[' + code + '] ' + detail, meta);
+function finoraAuthError_(code, detail, meta) {
+  finoraLog_('ERROR', 'assertOwnerAccess_', 'auth', '[' + code + '] ' + detail, meta);
   const err = new Error('Unauthorized: [' + code + '] ' + detail);
   err.authCode = code;
   err.isAuthError = true;
@@ -331,20 +345,20 @@ function pfisAuthError_(code, detail, meta) {
 }
 
 /**
- * Reads PFIS_ALLOWED_EMAILS live from Script Properties and validates syntax.
+ * Reads FINORA_ALLOWED_EMAILS live from Script Properties and validates syntax.
  * Absent/blank keeps FINORA in strict owner-only mode (active === effective).
  * Invalid or unreadable non-empty values fail closed.
  */
 function getAllowedEmailsPolicy_(props) {
   let raw = null;
   try {
-    raw = props.getProperty('PFIS_ALLOWED_EMAILS');
+    raw = finoraSetting_(props, 'FINORA_ALLOWED_EMAILS');
   } catch (e) {
     return {
       valid: false,
       restricted: true,
       users: [],
-      issue: 'Unable to read PFIS_ALLOWED_EMAILS from Script Properties.'
+      issue: 'Unable to read FINORA_ALLOWED_EMAILS from Script Properties.'
     };
   }
   const parsed = parseWorldEmails_(raw);
@@ -352,7 +366,7 @@ function getAllowedEmailsPolicy_(props) {
     valid: parsed.valid,
     restricted: parsed.restricted,
     users: parsed.users,
-    issue: parsed.valid ? '' : 'PFIS_ALLOWED_EMAILS requires valid comma-separated Google account emails in Script Properties.'
+    issue: parsed.valid ? '' : 'FINORA_ALLOWED_EMAILS requires valid comma-separated Google account emails in Script Properties.'
   };
 }
 
@@ -361,12 +375,12 @@ function getAllowedEmailsPolicy_(props) {
  * Defaults to the configured public FINORA URL.
  */
 function getUnauthRedirectUrl_() {
-  let legacyFallback = PFIS_DEFAULT_UNAUTH_REDIRECT_URL;
+  let legacyFallback = FINORA_DEFAULT_UNAUTH_REDIRECT_URL;
   try {
-    const legacy = String(PropertiesService.getScriptProperties().getProperty('PFIS_UNAUTH_REDIRECT_URL') || '').trim();
+    const legacy = String(finoraSetting_(PropertiesService.getScriptProperties(), 'FINORA_UNAUTH_REDIRECT_URL') || '').trim();
     if (legacy && /^https:\/\/[^\s"'<>`]+$/i.test(legacy)) legacyFallback = legacy;
   } catch (e) {}
-  return worldUnauthRedirectUrl_(legacyFallback) || PFIS_DEFAULT_UNAUTH_REDIRECT_URL;
+  return worldUnauthRedirectUrl_(legacyFallback) || FINORA_DEFAULT_UNAUTH_REDIRECT_URL;
 }
 
 function assertOwnerAccess_() {
@@ -376,12 +390,12 @@ function assertOwnerAccess_() {
   try {
     props = PropertiesService.getScriptProperties();
   } catch (e) {
-    throw pfisAuthError_('FN-AUTH-01', 'Script Properties could not be read for authorization.', {});
+    throw finoraAuthError_('FN-AUTH-01', 'Script Properties could not be read for authorization.', {});
   }
 
   const policy = getAllowedEmailsPolicy_(props);
   if (!policy.valid) {
-    throw pfisAuthError_('FN-AUTH-01', 'PFIS_ALLOWED_EMAILS is invalid or unavailable. ' + policy.issue, {
+    throw finoraAuthError_('FN-AUTH-01', 'FINORA_ALLOWED_EMAILS is invalid or unavailable. ' + policy.issue, {
       issue: policy.issue
     });
   }
@@ -402,7 +416,7 @@ function assertOwnerAccess_() {
   }
 
   if (!active) {
-    throw pfisAuthError_(
+    throw finoraAuthError_(
       'FN-AUTH-02',
       'Unable to verify active Google account. Ensure Web App access is restricted to "Only myself".',
       { hasEffective: Boolean(effective), restricted: policy.restricted }
@@ -410,7 +424,7 @@ function assertOwnerAccess_() {
   }
   if (policy.restricted) {
     if (policy.users.indexOf(active) === -1 && (!effective || active !== effective)) {
-      throw pfisAuthError_('FN-AUTH-03', 'Account is not in PFIS_ALLOWED_EMAILS.', {
+      throw finoraAuthError_('FN-AUTH-03', 'Account is not in FINORA_ALLOWED_EMAILS.', {
         activeDomain: active.split('@')[1] || '',
         allowedCount: policy.users.length
       });
@@ -418,7 +432,7 @@ function assertOwnerAccess_() {
     return { email: active, role: effective && active === effective ? 'owner' : 'allowed' };
   }
   if (!effective || active !== effective) {
-    throw pfisAuthError_('FN-AUTH-04', 'This PFIS ledger is restricted to the workbook owner.', {
+    throw finoraAuthError_('FN-AUTH-04', 'This FINORA ledger is restricted to the workbook owner.', {
       activeDomain: active.split('@')[1] || '',
       hasEffective: Boolean(effective)
     });
@@ -441,13 +455,13 @@ function logAuthorizedAccess_(accessInfo) {
     if (typeof PropertiesService === 'undefined' || typeof LockService === 'undefined') return false;
     const enabled = parseBoolSetting_(
       PropertiesService.getScriptProperties().getProperty('FINORA_ACCESS_LOG'),
-      parseBoolSetting_(PFIS_SCRIPT_DEFAULTS.FINORA_ACCESS_LOG, false)
+      parseBoolSetting_(FINORA_SCRIPT_DEFAULTS.FINORA_ACCESS_LOG, false)
     );
     if (!enabled) return false;
     lock = LockService.getScriptLock();
     if (!lock.tryLock(500)) return false;
-    const book = openPfisSpreadsheet_();
-    const sheet = book.getSheetByName(PFIS_ACCESS_LOG_SHEET) || book.insertSheet(PFIS_ACCESS_LOG_SHEET);
+    const book = openFinoraSpreadsheet_();
+    const sheet = book.getSheetByName(FINORA_ACCESS_LOG_SHEET) || book.insertSheet(FINORA_ACCESS_LOG_SHEET);
     const header = ['Opened at', 'Google account', 'Access', 'Event'];
     if (!sheet.getLastRow()) {
       sheet.appendRow(header);
@@ -457,13 +471,13 @@ function logAuthorizedAccess_(accessInfo) {
     const email = accessInfo && accessInfo.email ? accessInfo.email : 'Unavailable';
     const role = accessInfo && accessInfo.role ? accessInfo.role : 'authorized';
     sheet.appendRow([new Date(), sanitizeAccessLogCell_(email), sanitizeAccessLogCell_(role), 'App opened']);
-    if (sheet.getLastRow() > PFIS_ACCESS_LOG_MAX_ROWS + 1) {
-      sheet.deleteRows(2, sheet.getLastRow() - (PFIS_ACCESS_LOG_MAX_ROWS + 1));
+    if (sheet.getLastRow() > FINORA_ACCESS_LOG_MAX_ROWS + 1) {
+      sheet.deleteRows(2, sheet.getLastRow() - (FINORA_ACCESS_LOG_MAX_ROWS + 1));
     }
     SpreadsheetApp.flush();
     return true;
   } catch (e) {
-    pfisLog_('WARN', 'logAuthorizedAccess_', 'auth', 'Access log unavailable.');
+    finoraLog_('WARN', 'logAuthorizedAccess_', 'auth', 'Access log unavailable.');
     return false;
   } finally {
     if (lock && typeof lock.hasLock === 'function' && lock.hasLock()) lock.releaseLock();
@@ -477,7 +491,7 @@ function logAuthorizedAccess_(accessInfo) {
  */
 function issueSessionTicket_() {
   const token = Utilities.getUuid();
-  CacheService.getUserCache().put('pfis_ticket_' + token, '1', PFIS_TICKET_TTL_SEC);
+  CacheService.getUserCache().put('finora_ticket_' + token, '1', FINORA_TICKET_TTL_SEC);
   return token;
 }
 
@@ -493,7 +507,7 @@ function verifyRequestAuth_(req) {
   if (!ticket) {
     throw new Error('Missing session ticket. Please reload the app.');
   }
-  const cached = CacheService.getUserCache().get('pfis_ticket_' + ticket);
+  const cached = CacheService.getUserCache().get('finora_ticket_' + ticket);
   if (!cached) {
     throw new Error('Session expired. Please reload the page to refresh your session.');
   }
@@ -503,13 +517,13 @@ function verifyRequestAuth_(req) {
 // Primary Web App Endpoints (Read & Single-Load Bootstrap)
 // ============================================================================
 
-const PFIS_FAST_CACHE_PREFIX = 'finora_fast_boot_v2_';
-const PFIS_FAST_CACHE_TTL_SEC = 300;
-const PFIS_CACHE_EPOCH_KEY = 'finora_boot_epoch_v1';
+const FINORA_FAST_CACHE_PREFIX = 'finora_fast_boot_v3_';
+const FINORA_FAST_CACHE_TTL_SEC = 300;
+const FINORA_CACHE_EPOCH_KEY = 'finora_boot_epoch_v1';
 
 function getMobileCacheEpoch_() {
   try {
-    const val = CacheService.getUserCache().get(PFIS_CACHE_EPOCH_KEY);
+    const val = CacheService.getUserCache().get(FINORA_CACHE_EPOCH_KEY);
     return val ? String(val) : '0';
   } catch (e) {
     return '0';
@@ -518,7 +532,7 @@ function getMobileCacheEpoch_() {
 
 function bumpMobileCacheEpoch_() {
   try {
-    CacheService.getUserCache().put(PFIS_CACHE_EPOCH_KEY, String(Date.now()), 21600);
+    CacheService.getUserCache().put(FINORA_CACHE_EPOCH_KEY, String(Date.now()), 21600);
   } catch (e) {}
 }
 
@@ -535,12 +549,12 @@ function getSheetTailSignature_(sheet) {
 }
 
 function computeFastBootstrapCacheKey_(ss, period, viewMode, hideIncome, privacy) {
-  const txnSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.transactions));
-  const chgSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.changeLog));
-  const cfgSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.config));
-  const srcSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.sources));
-  const cardReconSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.cardRecon));
-  const aqSig = getSheetTailSignature_(ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue));
+  const txnSig = getSheetTailSignature_(ss.getSheetByName(FINORA_SHEET_NAMES.transactions));
+  const chgSig = getSheetTailSignature_(ss.getSheetByName(FINORA_SHEET_NAMES.changeLog));
+  const cfgSig = getSheetTailSignature_(ss.getSheetByName(FINORA_SHEET_NAMES.config));
+  const srcSig = getSheetTailSignature_(ss.getSheetByName(FINORA_SHEET_NAMES.sources));
+  const cardReconSig = getSheetTailSignature_(ss.getSheetByName(FINORA_SHEET_NAMES.cardRecon));
+  const aqSig = getSheetTailSignature_(ss.getSheetByName(FINORA_SHEET_NAMES.aiActionQueue));
   const raw = [
     'cash-check-v3', ss.getId(), getMobileCacheEpoch_(),
     period || 'cur',
@@ -556,7 +570,7 @@ function computeFastBootstrapCacheKey_(ss, period, viewMode, hideIncome, privacy
   ].join('~');
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, raw);
   const hex = bytes.map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('').slice(0, 20);
-  return PFIS_FAST_CACHE_PREFIX + hex;
+  return FINORA_FAST_CACHE_PREFIX + hex;
 }
 
 function readChunkedFastCache_(cacheKey) {
@@ -591,7 +605,7 @@ function writeChunkedFastCache_(cacheKey, dataObj) {
     for (let i = 0; i < count; i++) {
       batch[cacheKey + '_' + i] = json.slice(i * chunkSize, (i + 1) * chunkSize);
     }
-    CacheService.getUserCache().putAll(batch, PFIS_FAST_CACHE_TTL_SEC);
+    CacheService.getUserCache().putAll(batch, FINORA_FAST_CACHE_TTL_SEC);
     return true;
   } catch (e) {
     return false;
@@ -604,9 +618,9 @@ function writeChunkedFastCache_(cacheKey, dataObj) {
  * backed by sheet-signature-validated CacheService chunks so repeat opens load quickly.
  *
  * @param {Object} request - { sessionTicket, period, viewMode }.
- * @returns {Object} Standard PFIS JSON-safe response envelope.
+ * @returns {Object} Standard FINORA JSON-safe response envelope.
  */
-function PFIS_MOBILE_GET_OVERVIEW_FAST(request) {
+function FINORA_MOBILE_GET_OVERVIEW_FAST(request) {
   const started = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
@@ -616,7 +630,7 @@ function PFIS_MOBILE_GET_OVERVIEW_FAST(request) {
 
     const viewMode = normalizeViewMode_(req.viewMode);
     const privacy = getMobilePrivacySettings_();
-    const ss = openPfisSpreadsheet_();
+    const ss = openFinoraSpreadsheet_();
     const currentPeriod = getCurrentPeriodKolkata_();
     const requestedPeriod = normalizePeriod_(req.period) || currentPeriod;
     const cacheKey = computeFastBootstrapCacheKey_(ss, requestedPeriod, viewMode, privacy.hideIncome, privacy);
@@ -640,7 +654,7 @@ function PFIS_MOBILE_GET_OVERVIEW_FAST(request) {
     resp.meta.fastOverview = true;
     return resp;
   } catch (err) {
-    console.error('PFIS_MOBILE_GET_OVERVIEW_FAST [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_GET_OVERVIEW_FAST [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
   }
 }
@@ -648,16 +662,16 @@ function PFIS_MOBILE_GET_OVERVIEW_FAST(request) {
 /**
  * Optional Apps Script time-driven pre-warmer (e.g. every 10-15 min) so first open hits warm CacheService.
  */
-function PFIS_MOBILE_PREWARM_CACHE() {
+function FINORA_MOBILE_PREWARM_CACHE() {
   const warnings = [];
-  const ss = openPfisSpreadsheet_();
+  const ss = openFinoraSpreadsheet_();
   const viewMode = 'budget_month';
   const privacy = getMobilePrivacySettings_();
   const currentPeriod = getCurrentPeriodKolkata_();
   const cacheKey = computeFastBootstrapCacheKey_(ss, currentPeriod, viewMode, privacy.hideIncome, privacy);
   if (readChunkedFastCache_(cacheKey)) return { warmed: true, cacheHit: true };
   const data = buildBootstrapPayload_(ss, {}, viewMode, privacy, currentPeriod, currentPeriod, warnings, { fastOverviewOnly: true });
-  const ok = !warnings.length && writeChunkedFastCache_(cacheKey, {data:data,snapshotAt:Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),warnings:[]});
+  const ok = !warnings.length && writeChunkedFastCache_(cacheKey, {data:data,snapshotAt:Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),warnings:[]});
   return { warmed: ok, cacheHit: false, period: currentPeriod };
 }
 
@@ -667,9 +681,9 @@ function PFIS_MOBILE_PREWARM_CACHE() {
  * Budget Month, and Income Month views for instantaneous client-side switching.
  *
  * @param {Object} request - { sessionTicket, period, viewMode }.
- * @returns {Object} Standard PFIS JSON-safe response envelope.
+ * @returns {Object} Standard FINORA JSON-safe response envelope.
  */
-function PFIS_MOBILE_GET_BOOTSTRAP(request) {
+function FINORA_MOBILE_GET_BOOTSTRAP(request) {
   const started = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
@@ -679,7 +693,7 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
 
     const viewMode = normalizeViewMode_(req.viewMode);
     const privacy = getMobilePrivacySettings_();
-    const ss = openPfisSpreadsheet_();
+    const ss = openFinoraSpreadsheet_();
     const currentPeriod = getCurrentPeriodKolkata_();
     const requestedPeriod = normalizePeriod_(req.period) || currentPeriod;
     const data = buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, currentPeriod, warnings, { fastOverviewOnly: false });
@@ -688,7 +702,7 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
         const current = data.periodAnalytics[viewMode][currentPeriod];
         const goal = current && current.savingsGoal;
         if (goal && goal.targetAmount > 0 && goal.remainingAmount === 0) {
-          return [Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd')];
+          return [Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM-dd')];
         }
         return null;
       });
@@ -698,7 +712,7 @@ function PFIS_MOBILE_GET_BOOTSTRAP(request) {
     resp.meta.elapsedMs = Date.now() - started;
     return resp;
   } catch (err) {
-    console.error('PFIS_MOBILE_GET_BOOTSTRAP [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_GET_BOOTSTRAP [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
   }
 }
@@ -715,7 +729,7 @@ function normalizeIntelligenceScope_(req) {
   const limit = req.limit === undefined ? 12 : req.limit;
   if (!period || ['datetime','budget_month','income_month'].indexOf(mode) === -1 ||
       typeof accountCode !== 'string' || accountCode.length > 100 ||
-      !Number.isInteger(limit) || limit < 1 || limit > PFIS_MAX_LIMIT) return null;
+      !Number.isInteger(limit) || limit < 1 || limit > FINORA_MAX_LIMIT) return null;
   return {period:period,viewMode:mode,accountCode:accountCode.trim(),limit:limit};
 }
 
@@ -778,7 +792,7 @@ function buildIntelligenceEvidence_(transactions, scope, privacy, observedAt, sn
   };
 }
 
-function PFIS_MOBILE_INVESTIGATE_LEDGER(request) {
+function FINORA_MOBILE_INVESTIGATE_LEDGER(request) {
   const reqId=Utilities.getUuid().slice(0,8);
   const warnings=[];
   try {
@@ -787,9 +801,9 @@ function PFIS_MOBILE_INVESTIGATE_LEDGER(request) {
     const scope=normalizeIntelligenceScope_(req);
     if(!scope) return buildResponse_(false,400,null,reqId,warnings,'Provide a valid period, view mode, account code and evidence limit (1–50).');
     const privacy=getMobilePrivacySettings_();
-    const ss=openPfisSpreadsheet_();
+    const ss=openFinoraSpreadsheet_();
     const transactions=readTransactions_(ss,warnings,true);
-    const observedAt=Utilities.formatDate(new Date(),PFIS_TIMEZONE,"yyyy-MM-dd'T'HH:mm:ssXXX");
+    const observedAt=Utilities.formatDate(new Date(),FINORA_TIMEZONE,"yyyy-MM-dd'T'HH:mm:ssXXX");
     const data=buildIntelligenceEvidence_(transactions,scope,privacy,observedAt,Utilities.getUuid(),warnings);
     return buildResponse_(true,200,data,reqId,[],null);
   } catch(err) {
@@ -841,15 +855,15 @@ function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, cur
     const recentPeriods = availablePeriods.slice(0, 12);
     const targetPeriods = fastOnly ? [period] : recentPeriods;
 
-    const pfisBenchCfg = getPfisBenchmarksConfig_();
-    const cashForecast = buildCashFlowForecast_(accounts, ctx.recurringObligations, ctx.transactions, privacy.hideIncome, pfisBenchCfg);
+    const finoraBenchCfg = getFinoraBenchmarksConfig_();
+    const cashForecast = buildCashFlowForecast_(accounts, ctx.recurringObligations, ctx.transactions, privacy.hideIncome, finoraBenchCfg);
     // This compares the entire ledger to the current observation, independent of
     // which month is displayed. Reuse it for every chart and time basis.
     const cashCheck = checkLiquidCash_(accounts, ctx.configBaselines, ctx.transactions, privacy.hideIncome);
     const baseIntegrity = buildDataIntegritySummary_(ctx.transactions, ctx.sources, reviewSummary, null, recentAuditEvents, accounts);
     const wealthBase = precomputeWealthBase_(accounts, ctx.recurringObligations, ctx.transactions);
-    const metricFormulas = buildMetricFormulas_(pfisBenchCfg);
-    const elapsedDayNow = Number(Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'dd')) || 1;
+    const metricFormulas = buildMetricFormulas_(finoraBenchCfg);
+    const elapsedDayNow = Number(Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'dd')) || 1;
     const trajectoryByMode = {};
     viewModes.forEach(mode => {
       periodAnalytics[mode] = {};
@@ -934,13 +948,13 @@ function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, cur
         const heatmap = buildHeatmapData_(monthTxns, p, ctx.recurringObligations);
         const dowCategoryMatrix = buildCategoryDowMatrix_(monthTxns, categories);
         const insights = buildExecutiveInsights_(kpis, accounts, ctx.recurringObligations, ctx.transactions, privacy.hideIncome, modeTxns, p);
-        const spendIntel = buildSpendingAndBudgetIntel_(monthTxns, modeTxns, p, categories, ctx.categoryMap, ctx.monthlySummary, privacy.hideIncome, pfisBenchCfg, ctx.recurringObligations);
+        const spendIntel = buildSpendingAndBudgetIntel_(monthTxns, modeTxns, p, categories, ctx.categoryMap, ctx.monthlySummary, privacy.hideIncome, finoraBenchCfg, ctx.recurringObligations);
         const salaryBurn = buildSalaryBurnDown_(monthTxns, kpis, ctx.recurringObligations, p, privacy.hideIncome);
         const wealthIntel = finalizeWealthIntelligence_(wealthBase, kpis, privacy.hideIncome);
         const dataIntegrity = applyWaterfallToIntegrity_(baseIntegrity, waterfall);
         const mindful = buildMindfulIntelligence_(monthTxns, kpis, wealthIntel, salaryBurn, spendIntel, accounts, dataIntegrity, privacy.hideIncome);
-        const healthScore = buildFinancialHealthScore_(kpis, wealthIntel, insights, dataIntegrity, privacy.hideIncome, pfisBenchCfg);
-        const savingsGoal = buildSavingsGoalProgress_(wealthIntel, trajectoryByMode[mode], privacy.hideIncome, pfisBenchCfg);
+        const healthScore = buildFinancialHealthScore_(kpis, wealthIntel, insights, dataIntegrity, privacy.hideIncome, finoraBenchCfg);
+        const savingsGoal = buildSavingsGoalProgress_(wealthIntel, trajectoryByMode[mode], privacy.hideIncome, finoraBenchCfg);
         const story = buildFinancialStory_(p, kpis, prevEquivalentKpis, categories, merchants, spendIntel, wealthIntel, cashForecast, dataIntegrity, privacy.hideIncome, salaryBurn, comparisonMeta);
         const periodAccountBreakdown = buildPeriodAccountBreakdown_(monthTxns, accounts);
 
@@ -1010,12 +1024,12 @@ function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, cur
       .map(sanitizeTransactionFull_);
 
     const metadata = buildDynamicMetadata_(ctx);
-    const pfisCtxEntries = (typeof readPfisContextRows_ === 'function') ? readPfisContextRows_(ss).entries : [];
+    const finoraCtxEntries = (typeof readFinoraContextRows_ === 'function') ? readFinoraContextRows_(ss).entries : [];
     const companionConfig = (typeof parseCompanionConfigFromContext_ === 'function')
-      ? parseCompanionConfigFromContext_(pfisCtxEntries)
+      ? parseCompanionConfigFromContext_(finoraCtxEntries)
       : null;
     const companionPreferences = (typeof parseCompanionPreferencesFromContext_ === 'function')
-      ? parseCompanionPreferencesFromContext_(pfisCtxEntries)
+      ? parseCompanionPreferencesFromContext_(finoraCtxEntries)
       : null;
     if (companionConfig && typeof cacheCompanionBootConfig_ === 'function') {
       cacheCompanionBootConfig_(companionConfig);
@@ -1045,9 +1059,9 @@ function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, cur
       periodAnalytics: periodAnalytics,
       trajectoryByMode: trajectoryByMode,
       forecast: cashForecast,
-      benchmarkConfig: pfisBenchCfg,
+      benchmarkConfig: finoraBenchCfg,
       philosophyState: (typeof parsePhilosophyStateFromContext_ === 'function')
-        ? parsePhilosophyStateFromContext_(pfisCtxEntries)
+        ? parsePhilosophyStateFromContext_(finoraCtxEntries)
         : null,
       companionConfig: companionConfig,
       companionPreferences: companionPreferences,
@@ -1081,9 +1095,9 @@ function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, cur
  * Lazy-loads an allowlisted mobile section (preserved for backwards compatibility).
  *
  * @param {Object} request - Section query parameters.
- * @returns {Object} Standard PFIS JSON-safe response envelope.
+ * @returns {Object} Standard FINORA JSON-safe response envelope.
  */
-function PFIS_MOBILE_GET_SECTION(request) {
+function FINORA_MOBILE_GET_SECTION(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   try {
@@ -1091,13 +1105,13 @@ function PFIS_MOBILE_GET_SECTION(request) {
     verifyRequestAuth_(req);
 
     const section = String(req.section || '').trim().toLowerCase();
-    if (PFIS_ALLOWED_SECTIONS[section] !== true) {
+    if (FINORA_ALLOWED_SECTIONS[section] !== true) {
       return buildResponse_(false, 400, null, reqId, warnings, 'Unsupported section requested.');
     }
 
     const period = normalizePeriod_(req.period) || getCurrentPeriodKolkata_();
     const privacy = getMobilePrivacySettings_();
-    const ss = openPfisSpreadsheet_();
+    const ss = openFinoraSpreadsheet_();
     const includeSources = section === 'review' && !privacy.hideIncome;
     const ctx = loadWorkbookContext_(ss, warnings, includeSources, false);
     if (privacy.hideIncome && section !== 'accounts') ctx.transactions = privateSpendingRows_(ctx.transactions);
@@ -1120,7 +1134,7 @@ function PFIS_MOBILE_GET_SECTION(request) {
 
     return buildResponse_(true, 200, data, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_GET_SECTION [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_GET_SECTION [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
   }
 }
@@ -1130,9 +1144,9 @@ function PFIS_MOBILE_GET_SECTION(request) {
  * and Change Log audit history for a single canonical transaction ID.
  *
  * @param {Object} request - { sessionTicket, transactionId }.
- * @returns {Object} Standard PFIS JSON-safe response envelope.
+ * @returns {Object} Standard FINORA JSON-safe response envelope.
  */
-function PFIS_MOBILE_GET_TRANSACTION_DETAIL(request) {
+function FINORA_MOBILE_GET_TRANSACTION_DETAIL(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   try {
@@ -1145,7 +1159,7 @@ function PFIS_MOBILE_GET_TRANSACTION_DETAIL(request) {
     }
 
     const privacy = getMobilePrivacySettings_();
-    const ss = openPfisSpreadsheet_();
+    const ss = openFinoraSpreadsheet_();
     const ctx = loadWorkbookContext_(ss, warnings, !privacy.hideIncome, false);
     const txn = ctx.transactions.find(t => t.transactionId === txnId);
     if (!txn) {
@@ -1177,7 +1191,7 @@ function PFIS_MOBILE_GET_TRANSACTION_DETAIL(request) {
 
     return buildResponse_(true, 200, detail, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_GET_TRANSACTION_DETAIL [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_GET_TRANSACTION_DETAIL [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
   }
 }
@@ -1186,9 +1200,9 @@ function PFIS_MOBILE_GET_TRANSACTION_DETAIL(request) {
  * Fetches a single Source Log row by sourceId for the Queue parse-failure resolution modal.
  *
  * @param {Object} request - { sessionTicket, sourceId }.
- * @returns {Object} Standard PFIS JSON-safe response envelope.
+ * @returns {Object} Standard FINORA JSON-safe response envelope.
  */
-function PFIS_MOBILE_GET_SOURCE_DETAIL(request) {
+function FINORA_MOBILE_GET_SOURCE_DETAIL(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   try {
@@ -1205,8 +1219,8 @@ function PFIS_MOBILE_GET_SOURCE_DETAIL(request) {
       return buildResponse_(false, 400, null, reqId, warnings, 'sourceId is required.');
     }
 
-    const ss = openPfisSpreadsheet_();
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    const ss = openFinoraSpreadsheet_();
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
     if (!sheet) {
       return buildResponse_(false, 404, null, reqId, warnings, 'Source Log sheet not found.');
     }
@@ -1247,7 +1261,7 @@ function PFIS_MOBILE_GET_SOURCE_DETAIL(request) {
 
     return buildResponse_(false, 404, null, reqId, warnings, 'Source Log entry not found.');
   } catch (err) {
-    console.error('PFIS_MOBILE_GET_SOURCE_DETAIL [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_GET_SOURCE_DETAIL [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 500, null, reqId, warnings, safeErrorMessage_(err));
   }
 }
@@ -1262,9 +1276,9 @@ function PFIS_MOBILE_GET_SOURCE_DETAIL(request) {
  * with LockService concurrency safety and Request ID idempotency.
  *
  * @param {Object} request - Transaction creation payload.
- * @returns {Object} Standard PFIS response containing created ID and refreshed bootstrap.
+ * @returns {Object} Standard FINORA response containing created ID and refreshed bootstrap.
  */
-function PFIS_MOBILE_CREATE_TXN(request) {
+function FINORA_MOBILE_CREATE_TXN(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -1283,19 +1297,19 @@ function PFIS_MOBILE_CREATE_TXN(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
+    const ss = openFinoraSpreadsheet_();
     const categoryMap = readCategories_(ss, warnings);
     const configData = readConfigSheet_(ss, warnings);
     const validated = validateCreatePayload_(req, categoryMap, configData);
 
-    const txnSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    const txnSheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
     if (!txnSheet) throw new Error('Transaction Log sheet not found.');
 
     const now = new Date();
-    const nowIso = Utilities.formatDate(now, PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
-    const txnId = 'TXN-MAN-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
+    const nowIso = Utilities.formatDate(now, FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const txnId = 'TXN-MAN-' + Utilities.formatDate(now, FINORA_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
     const srcId = 'SRC-MAN-' + Utilities.getUuid().slice(0, 8).toUpperCase();
-    const batchId = 'BATCH-MAN-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMdd');
+    const batchId = 'BATCH-MAN-' + Utilities.formatDate(now, FINORA_TIMEZONE, 'yyyyMMdd');
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const signedAmt = computeSignedAmount_(validated.txnType, validated.amount);
 
@@ -1313,7 +1327,7 @@ function PFIS_MOBILE_CREATE_TXN(request) {
       account: validated.accountCode,
       cardName: validated.cardName,
       isRecurring: Boolean(validated.isRecurring),
-      isInternalTransfer: validated.txnType === 'transfer',
+      isInternalTransfer: false,
       needsReview: false,
       counterparty: validated.merchant,
       refNo: validated.referenceNo,
@@ -1333,7 +1347,7 @@ function PFIS_MOBILE_CREATE_TXN(request) {
       batchId: batchId,
       messageHash: srcId,
       canonicalKey: txnId,
-      merchantCleaned: pfisNormalizeMerchant(validated.merchant) || validated.merchant,
+      merchantCleaned: finoraNormalizeMerchant(validated.merchant) || validated.merchant,
       isInvestment: validated.txnType === 'investment',
       isCardPayment: validated.txnType === 'card_payment',
       flowDirection: signedAmt >= 0 ? 'INFLOW' : 'OUTFLOW',
@@ -1367,7 +1381,7 @@ function PFIS_MOBILE_CREATE_TXN(request) {
 
     appendChangeLogRow_(ss, {
       txnId: txnId,
-      targetTable: PFIS_SHEET_NAMES.transactions,
+      targetTable: FINORA_SHEET_NAMES.transactions,
       actor: actor,
       field: 'ALL',
       oldValue: '',
@@ -1382,10 +1396,10 @@ function PFIS_MOBILE_CREATE_TXN(request) {
     });
 
     SpreadsheetApp.flush();
-    pfisLog_('INFO', 'PFIS_MOBILE_CREATE_TXN', reqId, 'Created manual transaction', { txnId: txnId, signedAmt: signedAmt });
+    finoraLog_('INFO', 'FINORA_MOBILE_CREATE_TXN', reqId, 'Created manual transaction', { txnId: txnId, signedAmt: signedAmt });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period || validated.date.slice(0, 7),
       viewMode: req.viewMode
@@ -1397,7 +1411,7 @@ function PFIS_MOBILE_CREATE_TXN(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_CREATE_TXN [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_CREATE_TXN [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -1409,9 +1423,9 @@ function PFIS_MOBILE_CREATE_TXN(request) {
  * validating Category, Type, and state transitions, and appending a Change Log row per field.
  *
  * @param {Object} request - { sessionTicket, requestId, transactionId, updates, reason }.
- * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ * @returns {Object} Standard FINORA response with refreshed bootstrap.
  */
-function PFIS_MOBILE_UPDATE_TXN(request) {
+function FINORA_MOBILE_UPDATE_TXN(request) {
   const mutationStarted = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
@@ -1435,8 +1449,8 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    const ss = openFinoraSpreadsheet_();
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
     if (!sheet) throw new Error('Transaction Log sheet not found.');
 
     const found = findTxnRowById_(sheet, txnId);
@@ -1465,7 +1479,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
     const oldFlagBeforeEdit = cPreFlagCol !== -1 ? formatRawCellForAudit_(row[cPreFlagCol]).toUpperCase() : '';
     const wasConflictOrDup = oldFlagBeforeEdit === 'SOURCE_CONFLICT' || oldFlagBeforeEdit === 'DUPLICATE_CANDIDATE' || oldFlagBeforeEdit === 'DUPLICATE';
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
-    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     const changedFields = [];
     const modifiedCols = {};
     const setRowCell = (colIdx, val) => {
@@ -1512,7 +1526,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         isDifferent = (oldBool !== newVal) || (typeof row[col] !== 'boolean' && oldVal === '');
       } else if (spec.isType) {
         const normType = String(newVal || '').trim().toLowerCase();
-        if (PFIS_ALLOWED_TXN_TYPES[normType] !== true) {
+        if (FINORA_ALLOWED_TXN_TYPES[normType] !== true) {
           throw new Error('Invalid transaction type: ' + normType);
         }
         newVal = normType;
@@ -1531,15 +1545,15 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         isDifferent = oldVal !== newVal;
       } else if (spec.isReviewStatus) {
         const up = String(newVal || '').trim().toUpperCase();
-        if (!PFIS_ALLOWED_REVIEW_STATUSES[up]) {
+        if (!FINORA_ALLOWED_REVIEW_STATUSES[up]) {
           throw new Error('Invalid Review Status: ' + up);
         }
-        newVal = PFIS_ALLOWED_REVIEW_STATUSES[up];
+        newVal = FINORA_ALLOWED_REVIEW_STATUSES[up];
         reviewTouched = true;
         isDifferent = oldVal !== String(newVal);
       } else if (spec.isValFlag) {
         const upF = String(newVal || '').trim().toUpperCase();
-        if (!PFIS_ALLOWED_VALIDATION_FLAGS[upF]) {
+        if (!FINORA_ALLOWED_VALIDATION_FLAGS[upF]) {
           throw new Error('Invalid Validation Flag: ' + upF);
         }
         newVal = upF;
@@ -1547,7 +1561,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         isDifferent = oldVal.toUpperCase() !== String(newVal);
       } else if (spec.key === 'merchantCleaned') {
         newVal = String(newVal || '').trim();
-        const normalizedClean = pfisNormalizeMerchant(newVal) || newVal;
+        const normalizedClean = finoraNormalizeMerchant(newVal) || newVal;
         isDifferent = oldVal !== normalizedClean;
         if (updates.merchant === undefined && newVal) {
           const cMerchCol = findCol_(idx, ['merchant'], 5, colCount);
@@ -1599,6 +1613,24 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
       }
     });
 
+    const ruleCol = findCol_(idx, ['rule applied'], 23, colCount);
+    if (ruleCol !== -1 && changedFields.some(f => ['txnType','category','isInternalTransfer'].includes(f.field))) {
+      const oldRule = String(row[ruleCol] || '');
+      const nextCategory = String(row[findCol_(idx, ['category'], 6, colCount)] || '').trim();
+      const confirmed = effectiveTxnType === 'transfer' && (/^transfers?$/i.test(nextCategory) ||
+        parseBool_(row[findCol_(idx, ['is internal transfer'], 13, colCount)]));
+      const nextRule = oldRule.split('|').map(s => s.trim()).filter(Boolean).map(part => {
+        if (part === 'DEFAULT_CATEGORY:MISCELLANEOUS' && nextCategory !== 'Miscellaneous') return '';
+        if (!/^UPI_INTENT:(PENDING|TRANSFER)$/.test(part)) return part;
+        if (effectiveTxnType !== 'transfer') return '';
+        return confirmed ? 'UPI_INTENT:TRANSFER' : part;
+      }).filter(Boolean).join(' | ');
+      if (oldRule !== nextRule && /UPI_INTENT:|DEFAULT_CATEGORY:MISCELLANEOUS/.test(oldRule)) {
+        setRowCell(ruleCol, nextRule);
+        changedFields.push({field:'ruleApplied', oldValue:oldRule, newValue:nextRule});
+      }
+    }
+
     if (changedFields.length > 0) {
       const cUpdated = findCol_(idx, ['last updated at'], 28, colCount);
       if (cUpdated !== -1) setRowCell(cUpdated, nowIso);
@@ -1610,8 +1642,8 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
         const preSyncNeeds = cNeedsCol !== -1 ? parseBool_(row[cNeedsCol]) : false;
         const preSyncRev = cRevCol !== -1 ? formatRawCellForAudit_(row[cRevCol]) : '';
         const preSyncFlag = cFlagCol !== -1 ? formatRawCellForAudit_(row[cFlagCol]).toUpperCase() : '';
-        const syncedTriplet = pfisSyncReviewState_(sheet, rowNum, {
-          reviewStatus: updates.reviewStatus !== undefined ? (PFIS_ALLOWED_REVIEW_STATUSES[String(updates.reviewStatus).trim().toUpperCase()] || row[cRevCol]) : row[cRevCol],
+        const syncedTriplet = finoraSyncReviewState_(sheet, rowNum, {
+          reviewStatus: updates.reviewStatus !== undefined ? (FINORA_ALLOWED_REVIEW_STATUSES[String(updates.reviewStatus).trim().toUpperCase()] || row[cRevCol]) : row[cRevCol],
           validationFlag: updates.validationFlag !== undefined ? String(updates.validationFlag).trim().toUpperCase() : row[cFlagCol],
           needsReview: updates.needsReview !== undefined ? parseBool_(updates.needsReview) : (cNeedsCol !== -1 ? row[cNeedsCol] : undefined)
         }, {
@@ -1651,7 +1683,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
 
     appendChangeLogRows_(ss, changedFields.map(cf => ({
       txnId: txnId,
-      targetTable: PFIS_SHEET_NAMES.transactions,
+      targetTable: FINORA_SHEET_NAMES.transactions,
       actor: actor,
       field: cf.field,
       oldValue: cf.oldValue,
@@ -1672,15 +1704,15 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
     });
 
     SpreadsheetApp.flush();
-    pfisLog_('INFO', 'PFIS_MOBILE_UPDATE_TXN', reqId, 'Updated transaction', { txnId: txnId, changedCount: changedFields.length });
+    finoraLog_('INFO', 'FINORA_MOBILE_UPDATE_TXN', reqId, 'Updated transaction', { txnId: txnId, changedCount: changedFields.length });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
     if (req.receiptOnly === true) {
       const elapsedMs = Date.now() - mutationStarted;
-      pfisLog_('INFO', 'PFIS_MOBILE_UPDATE_TXN', reqId, 'Compact mutation receipt', { elapsedMs: elapsedMs });
+      finoraLog_('INFO', 'FINORA_MOBILE_UPDATE_TXN', reqId, 'Compact mutation receipt', { elapsedMs: elapsedMs });
       return buildResponse_(true, 200, { transactionId: txnId, changedCount: changedFields.length, receiptOnly: true, elapsedMs: elapsedMs }, reqId, warnings, null);
     }
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -1692,7 +1724,7 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_UPDATE_TXN [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_UPDATE_TXN [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -1704,9 +1736,9 @@ function PFIS_MOBILE_UPDATE_TXN(request) {
  * marks it REJECTED_ARCHIVED in Transaction Log, and logs to Change Log.
  *
  * @param {Object} request - { sessionTicket, requestId, transactionId, reason }.
- * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ * @returns {Object} Standard FINORA response with refreshed bootstrap.
  */
-function PFIS_MOBILE_ARCHIVE_TXN(request) {
+function FINORA_MOBILE_ARCHIVE_TXN(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -1728,8 +1760,8 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    const ss = openFinoraSpreadsheet_();
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
     if (!sheet) throw new Error('Transaction Log sheet not found.');
 
     const found = findTxnRowById_(sheet, txnId);
@@ -1759,7 +1791,7 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
       return buildResponse_(false, 409, null, reqId, warnings, 'Transaction is already archived/rejected.');
     }
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
-    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     const modifiedCols = {};
     const setArchiveCell = (colIdx, val) => {
       if (colIdx < 0 || colIdx >= colCount) return;
@@ -1767,7 +1799,7 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
       modifiedCols[colIdx] = true;
     };
 
-    const syncedArchive = pfisSyncReviewState_(sheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'REJECTED' }, {
+    const syncedArchive = finoraSyncReviewState_(sheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'REJECTED' }, {
       row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
     });
     setArchiveCell(cRevReason, reason);
@@ -1784,7 +1816,7 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
 
     appendChangeLogRow_(ss, {
       txnId: txnId,
-      targetTable: PFIS_SHEET_NAMES.transactions,
+      targetTable: FINORA_SHEET_NAMES.transactions,
       actor: actor,
       field: 'reviewStatus',
       oldValue: oldStatus,
@@ -1800,7 +1832,7 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
     checkAndRecordRequestId_(clientReqId, { transactionId: txnId });
 
     SpreadsheetApp.flush();
-    pfisLog_('INFO', 'PFIS_MOBILE_ARCHIVE_TXN', reqId, 'Archived transaction', { txnId: txnId });
+    finoraLog_('INFO', 'FINORA_MOBILE_ARCHIVE_TXN', reqId, 'Archived transaction', { txnId: txnId });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
     if (req.receiptOnly === true) {
@@ -1812,7 +1844,7 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
         receiptOnly: true
       }, reqId, warnings, null);
     }
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -1826,7 +1858,7 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_ARCHIVE_TXN [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_ARCHIVE_TXN [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -1838,9 +1870,9 @@ function PFIS_MOBILE_ARCHIVE_TXN(request) {
  * and removes its duplicate copy from Rejected & Archive Log.
  *
  * @param {Object} request - { sessionTicket, requestId, transactionId, reason }.
- * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ * @returns {Object} Standard FINORA response with refreshed bootstrap.
  */
-function PFIS_MOBILE_RESTORE_TXN(request) {
+function FINORA_MOBILE_RESTORE_TXN(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -1862,8 +1894,8 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    const ss = openFinoraSpreadsheet_();
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
     if (!sheet) throw new Error('Transaction Log sheet not found.');
 
     const found = findTxnRowById_(sheet, txnId);
@@ -1887,7 +1919,7 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     const rowNum = found.rowNum;
     const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
-    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     const modifiedCols = {};
     const setRestoreCell = (colIdx, val) => {
       if (colIdx < 0 || colIdx >= colCount) return;
@@ -1895,7 +1927,7 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
       modifiedCols[colIdx] = true;
     };
 
-    pfisSyncReviewState_(sheet, rowNum, 'APPROVED', {
+    finoraSyncReviewState_(sheet, rowNum, 'APPROVED', {
       row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
     });
     setRestoreCell(cRevReason, '');
@@ -1912,7 +1944,7 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
 
     appendChangeLogRow_(ss, {
       txnId: txnId,
-      targetTable: PFIS_SHEET_NAMES.transactions,
+      targetTable: FINORA_SHEET_NAMES.transactions,
       actor: actor,
       field: 'reviewStatus',
       oldValue: oldStatus,
@@ -1924,13 +1956,13 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
     checkAndRecordRequestId_(clientReqId, { transactionId: txnId });
 
     SpreadsheetApp.flush();
-    pfisLog_('INFO', 'PFIS_MOBILE_RESTORE_TXN', reqId, 'Restored transaction', { txnId: txnId });
+    finoraLog_('INFO', 'FINORA_MOBILE_RESTORE_TXN', reqId, 'Restored transaction', { txnId: txnId });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
     if (req.receiptOnly === true) {
       return buildResponse_(true, 200, { transactionId: txnId, receiptOnly: true }, reqId, warnings, null);
     }
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -1941,7 +1973,7 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_RESTORE_TXN [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_RESTORE_TXN [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -1953,9 +1985,9 @@ function PFIS_MOBILE_RESTORE_TXN(request) {
  * promoting it into a canonical Transaction Log row.
  *
  * @param {Object} request - { sessionTicket, requestId, sourceId, action, ... }.
- * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ * @returns {Object} Standard FINORA response with refreshed bootstrap.
  */
-function PFIS_MOBILE_RESOLVE_SOURCE(request) {
+function FINORA_MOBILE_RESOLVE_SOURCE(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -1979,8 +2011,8 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
-    const srcSheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    const ss = openFinoraSpreadsheet_();
+    const srcSheet = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
     if (!srcSheet) throw new Error('Source Log sheet not found.');
 
     const values = srcSheet.getDataRange().getValues();
@@ -2018,7 +2050,7 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
     const oldStatus = cStatus !== -1 ? String(row[cStatus] || '').trim() : '';
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     const now = new Date();
-    const nowIso = Utilities.formatDate(now, PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const nowIso = Utilities.formatDate(now, FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     let createdTxnId = '';
     let targetPeriod = req.period || '';
 
@@ -2028,7 +2060,7 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
 
       appendChangeLogRow_(ss, {
         txnId: sourceId,
-        targetTable: PFIS_SHEET_NAMES.sources,
+        targetTable: FINORA_SHEET_NAMES.sources,
         actor: actor,
         field: 'parseStatus',
         oldValue: oldStatus,
@@ -2041,7 +2073,7 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
       const configData = readConfigSheet_(ss, warnings);
       const fallbackDate = formatDateCell_(cDate !== -1 ? row[cDate] : null) ||
         formatDateCell_(cRec !== -1 ? row[cRec] : null) ||
-        Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyy-MM-dd');
+        Utilities.formatDate(now, FINORA_TIMEZONE, 'yyyy-MM-dd');
       const fallbackAmt = cAmt !== -1 && row[cAmt] !== '' && row[cAmt] !== null ? Math.abs(parseNumber_(row[cAmt])) : 0;
       const fallbackMerch = String(cMerch !== -1 ? row[cMerch] : '').trim() || 'Resolved Source Entry';
       const fallbackAcc = String(cAccId !== -1 ? row[cAccId] : '').trim();
@@ -2065,11 +2097,11 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
         isRecurring: Boolean(req.isRecurring)
       }, categoryMap, configData);
 
-      const txnSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+      const txnSheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
       if (!txnSheet) throw new Error('Transaction Log sheet not found.');
 
-      createdTxnId = 'TXN-SRC-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
-      const batchId = 'BATCH-SRC-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMdd');
+      createdTxnId = 'TXN-SRC-' + Utilities.formatDate(now, FINORA_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
+      const batchId = 'BATCH-SRC-' + Utilities.formatDate(now, FINORA_TIMEZONE, 'yyyyMMdd');
       const signedAmt = computeSignedAmount_(validated.txnType, validated.amount);
       const srcHash = cHash !== -1 ? String(row[cHash] || '').trim() : sourceId;
       const rawBodySnippet = cBody !== -1 ? String(row[cBody] || '').trim().slice(0, 240) : 'Promoted from Source Log';
@@ -2088,7 +2120,7 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
         account: validated.accountCode,
         cardName: validated.cardName,
         isRecurring: Boolean(validated.isRecurring),
-        isInternalTransfer: validated.txnType === 'transfer',
+        isInternalTransfer: false,
         needsReview: false,
         counterparty: validated.merchant,
         refNo: validated.referenceNo,
@@ -2124,7 +2156,7 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
 
       appendChangeLogRow_(ss, {
         txnId: createdTxnId,
-        targetTable: PFIS_SHEET_NAMES.transactions,
+        targetTable: FINORA_SHEET_NAMES.transactions,
         actor: actor,
         field: 'ALL',
         oldValue: '',
@@ -2135,7 +2167,7 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
 
       appendChangeLogRow_(ss, {
         txnId: sourceId,
-        targetTable: PFIS_SHEET_NAMES.sources,
+        targetTable: FINORA_SHEET_NAMES.sources,
         actor: actor,
         field: 'parseStatus',
         oldValue: oldStatus,
@@ -2154,10 +2186,10 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
     });
 
     SpreadsheetApp.flush();
-    pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_SOURCE', reqId, 'Resolved source', { sourceId: sourceId, action: action, txnId: createdTxnId });
+    finoraLog_('INFO', 'FINORA_MOBILE_RESOLVE_SOURCE', reqId, 'Resolved source', { sourceId: sourceId, action: action, txnId: createdTxnId });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: targetPeriod,
       viewMode: req.viewMode
@@ -2170,7 +2202,7 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_RESOLVE_SOURCE [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_RESOLVE_SOURCE [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -2181,9 +2213,9 @@ function PFIS_MOBILE_RESOLVE_SOURCE(request) {
  * Appends a merchant-to-category matching rule to Rules (A1:AB1) and logs to Change Log.
  *
  * @param {Object} request - { sessionTicket, requestId, merchantContains, category, merchantOverride, isRecurring, typeOverride, priority }.
- * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ * @returns {Object} Standard FINORA response with refreshed bootstrap.
  */
-function PFIS_MOBILE_UPSERT_RULE(request) {
+function FINORA_MOBILE_UPSERT_RULE(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -2202,15 +2234,15 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
+    const ss = openFinoraSpreadsheet_();
     const categoryMap = readCategories_(ss, warnings);
     const validatedCategory = validateCategoryName_(req.category, categoryMap);
     const typeOverride = String(req.typeOverride || '').trim().toLowerCase();
-    if (typeOverride && PFIS_ALLOWED_TXN_TYPES[typeOverride] !== true) {
+    if (typeOverride && FINORA_ALLOWED_TXN_TYPES[typeOverride] !== true) {
       throw new Error('Invalid Type Override: ' + typeOverride);
     }
 
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rules);
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.rules);
     if (!sheet) throw new Error('Rules sheet not found.');
 
     const lastCol = Math.max(23, sheet.getLastColumn());
@@ -2245,7 +2277,7 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
 
     appendChangeLogRow_(ss, {
       txnId: ruleId,
-      targetTable: PFIS_SHEET_NAMES.rules,
+      targetTable: FINORA_SHEET_NAMES.rules,
       actor: actor,
       field: 'ALL',
       oldValue: '',
@@ -2257,10 +2289,10 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
     checkAndRecordRequestId_(clientReqId, { ruleId: ruleId });
 
     SpreadsheetApp.flush();
-    pfisLog_('INFO', 'PFIS_MOBILE_UPSERT_RULE', reqId, 'Appended rule', { ruleId: ruleId, category: validatedCategory });
+    finoraLog_('INFO', 'FINORA_MOBILE_UPSERT_RULE', reqId, 'Appended rule', { ruleId: ruleId, category: validatedCategory });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -2271,7 +2303,7 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_UPSERT_RULE [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_UPSERT_RULE [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -2283,9 +2315,9 @@ function PFIS_MOBILE_UPSERT_RULE(request) {
  * Baseline / Live Balance in Config (L1:P1), logging every mutation to Change Log.
  *
  * @param {Object} request - { sessionTicket, requestId, recordType, ... }.
- * @returns {Object} Standard PFIS response with refreshed bootstrap.
+ * @returns {Object} Standard FINORA response with refreshed bootstrap.
  */
-function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
+function FINORA_MOBILE_ADD_ACCOUNT_RECORD(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -2306,13 +2338,13 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
+    const ss = openFinoraSpreadsheet_();
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
-    const todayStr = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd');
+    const todayStr = Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM-dd');
     let recordId = '';
 
     if (recordType === 'CARD_RECON') {
-      const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.cardRecon);
+      const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.cardRecon);
       if (!sheet) throw new Error('Card Reconciliation Log sheet not found.');
       const lastCol = Math.max(17, sheet.getLastColumn());
       const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
@@ -2348,7 +2380,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
 
       appendChangeLogRow_(ss, {
         txnId: recordId,
-        targetTable: PFIS_SHEET_NAMES.cardRecon,
+        targetTable: FINORA_SHEET_NAMES.cardRecon,
         actor: actor,
         field: 'ALL',
         oldValue: '',
@@ -2357,7 +2389,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
         requestId: clientReqId
       }, warnings);
     } else if (recordType === 'SAVINGS_SWEEP') {
-      const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.savingsSweep);
+      const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.savingsSweep);
       if (!sheet) throw new Error('Savings Sweep Log sheet not found.');
       const lastCol = Math.max(11, sheet.getLastColumn());
       const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
@@ -2393,7 +2425,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
 
       appendChangeLogRow_(ss, {
         txnId: recordId,
-        targetTable: PFIS_SHEET_NAMES.savingsSweep,
+        targetTable: FINORA_SHEET_NAMES.savingsSweep,
         actor: actor,
         field: 'ALL',
         oldValue: '',
@@ -2402,7 +2434,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
         requestId: clientReqId
       }, warnings);
     } else if (recordType === 'UPDATE_BASELINE') {
-      const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.config);
+      const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.config);
       if (!sheet) throw new Error('Config sheet not found.');
       const accountCode = String(req.accountCode || '').trim();
       if (!accountCode) throw new Error('accountCode is required for UPDATE_BASELINE.');
@@ -2443,7 +2475,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
         baseCell.setValue(newBase);
         appendChangeLogRow_(ss, {
           txnId: accountCode,
-          targetTable: PFIS_SHEET_NAMES.config,
+          targetTable: FINORA_SHEET_NAMES.config,
           actor: actor,
           field: 'baselineBalance',
           oldValue: oldBase,
@@ -2467,7 +2499,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
           liveCell.setValue(newLive);
           appendChangeLogRow_(ss, {
             txnId: accountCode,
-            targetTable: PFIS_SHEET_NAMES.config,
+            targetTable: FINORA_SHEET_NAMES.config,
             actor: actor,
             field: 'liveBalance',
             oldValue: oldLive,
@@ -2487,10 +2519,10 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
     checkAndRecordRequestId_(clientReqId, { recordType: recordType, recordId: recordId });
 
     SpreadsheetApp.flush();
-    pfisLog_('INFO', 'PFIS_MOBILE_ADD_ACCOUNT_RECORD', reqId, 'Updated account record', { recordType: recordType, recordId: recordId });
+    finoraLog_('INFO', 'FINORA_MOBILE_ADD_ACCOUNT_RECORD', reqId, 'Updated account record', { recordType: recordType, recordId: recordId });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -2502,7 +2534,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_ADD_ACCOUNT_RECORD [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_ADD_ACCOUNT_RECORD [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -2519,7 +2551,7 @@ function PFIS_MOBILE_ADD_ACCOUNT_RECORD(request) {
  * routes through this function so zero conflicting rules or double-counting can occur.
  *
  * Returns one of:
- *   'excluded' | 'card_settlement' | 'investment' | 'internal_transfer' |
+ *   'excluded' | 'card_settlement' | 'investment' | 'internal_transfer' | 'external_transfer' |
  *   'eligible_income' | 'reimbursement' | 'other_inflow' |
  *   'refund' | 'debt_service' | 'consumption'
  */
@@ -2528,20 +2560,16 @@ function classifyTransaction_(t) {
   if (t.isCardPayment || t.txnType === 'card_payment' || t.categoryKey === 'credit card payments') return 'card_settlement';
   if (t.isInvestment || t.txnType === 'investment' || t.categoryKey === 'investment & savings') return 'investment';
 
-  // Only treat as internal/non-consumption transfer when explicitly flagged as Internal Transfer
-  // OR categorized under Transfers / Opening Balance OR labeled as a Self Transfer.
-  // Real P2A/UPI bills (e.g., monthly Rent, Utilities) have Type='transfer' in the sheet
-  // with Is Internal Transfer=FALSE and Category='Housing & utilities' — those are genuine operating consumption!
-  const transferText = String(t.merchantDisplay || '') + ' ' + String(t.purpose || '');
-  const hasNegatedTransfer = /\bnot\s+(?:an?\s+)?(?:self|internal|own[\s-]*account)\s*transfer\b/i.test(transferText);
-  const isSelfTransferText = !hasNegatedTransfer && /\b(self\s*transfer|internal\s*transfer|own\s*account\s*transfer)\b/i.test(transferText);
-  if (
-    t.isInternalTransfer ||
-    isSelfTransferText ||
-    t.categoryKey === 'transfers' ||
-    (t.txnType === 'transfer' && (!t.categoryKey || t.categoryKey === 'uncategorized' || t.categoryKey === 'transfers' || t.categoryKey === 'opening balance'))
-  ) {
-    return 'internal_transfer';
+  // Only verified ownership makes a transfer internal. Keep legacy person-to-
+  // account bills with a purpose and specific spending category in consumption.
+  if (t.isInternalTransfer) return 'internal_transfer';
+  if (t.txnType === 'transfer') {
+    if (t.signedAmount > 0) return 'other_inflow';
+    if (/\bUPI_INTENT:(PENDING|TRANSFER)\b/.test(t.ruleApplied || '') ||
+        !String(t.purpose || '').trim() || !t.categoryKey ||
+        ['transfer', 'transfers', 'uncategorized', 'miscellaneous', 'opening balance'].includes(t.categoryKey)) {
+      return 'external_transfer';
+    }
   }
 
   if (t.txnType === 'income') {
@@ -2558,9 +2586,6 @@ function classifyTransaction_(t) {
   }
   if (t.txnType === 'refund' || (t.txnType === 'expense' && t.signedAmount > 0)) {
     return 'refund';
-  }
-  if (t.txnType === 'transfer' && t.signedAmount > 0) {
-    return 'other_inflow';
   }
   if (t.txnType === 'expense' || (t.txnType === 'transfer' && t.signedAmount < 0)) {
     if (t.categoryKey === 'debt service') return 'debt_service';
@@ -2911,7 +2936,7 @@ function buildWaterfallData_(kpis, accounts, configBaselines, hideIncome, modeTx
           cashCardBills += t.signedAmount;
         } else if (t.isInvestment || t.txnType === 'investment') {
           cashInvest += t.signedAmount;
-        } else if (t.isInternalTransfer || (t.txnType === 'transfer' && (!t.categoryKey || t.categoryKey === 'uncategorized' || t.categoryKey === 'transfers' || t.categoryKey === 'opening balance'))) {
+        } else if (t.isInternalTransfer || (t.txnType === 'transfer' && classifyTransaction_(t) !== 'consumption')) {
           cashNetTransfers += t.signedAmount;
         } else if (t.txnType === 'income' && t.signedAmount > 0) {
           if (t.categoryKey === 'reimbursements & allowances') {
@@ -3123,7 +3148,7 @@ function buildLongRunTrajectory_(modeTxns, allPeriods, categoryMap, hideIncome) 
 
   (modeTxns || []).forEach(t => {
     const cls = classifyTransaction_(t);
-    if (cls === 'excluded' || cls === 'card_settlement' || cls === 'internal_transfer' || cls === 'other_inflow') return;
+    if (cls === 'excluded' || cls === 'card_settlement' || cls === 'internal_transfer' || cls === 'external_transfer' || cls === 'other_inflow') return;
     const p = t.activePeriod || t.period;
     if (!byMonth[p]) return;
     const m = byMonth[p];
@@ -3213,7 +3238,7 @@ function buildLongRunTrajectory_(modeTxns, allPeriods, categoryMap, hideIncome) 
 }
 
 function buildExecutiveInsights_(kpis, accounts, obligations, allTxns, hideIncome, modeTxns, period) {
-  const cfg = getPfisBenchmarksConfig_();
+  const cfg = getFinoraBenchmarksConfig_();
   const banks = (accounts || []).filter(a => a.group !== 'Credit Card');
   const cards = (accounts || []).filter(a => a.group === 'Credit Card');
   const totalLiquid = round2_(banks.reduce((s, a) => s + (a.signedPosition || 0), 0));
@@ -3361,25 +3386,25 @@ function buildExecutiveInsights_(kpis, accounts, obligations, allTxns, hideIncom
   };
 }
 
-function getPfisBenchmarksConfig_() {
+function getFinoraBenchmarksConfig_() {
   const props = PropertiesService.getScriptProperties();
   const numProp = (k, defVal) => {
-    const raw = props.getProperty(k);
+    const raw = finoraSetting_(props, k);
     if (raw === null || raw === undefined || String(raw).trim() === '') return defVal;
     const n = Number(raw);
     return isNaN(n) ? defVal : n;
   };
   return {
-    opConsumptionTargetPct: numProp('PFIS_TARGET_OP_PCT', Number(PFIS_SCRIPT_DEFAULTS.PFIS_TARGET_OP_PCT)),
-    sipRateTargetPct: numProp('PFIS_TARGET_SIP_PCT', Number(PFIS_SCRIPT_DEFAULTS.PFIS_TARGET_SIP_PCT)),
-    debtBurdenTargetPct: numProp('PFIS_TARGET_DEBT_PCT', Number(PFIS_SCRIPT_DEFAULTS.PFIS_TARGET_DEBT_PCT)),
-    cashRetentionTargetPct: numProp('PFIS_TARGET_RETENTION_PCT', Number(PFIS_SCRIPT_DEFAULTS.PFIS_TARGET_RETENTION_PCT)),
-    smallTxnThreshold: numProp('PFIS_SMALL_TXN_THRESHOLD', Number(PFIS_SCRIPT_DEFAULTS.PFIS_SMALL_TXN_THRESHOLD)),
-    unusualTxnMultiplier: numProp('PFIS_UNUSUAL_MULTIPLIER', Number(PFIS_SCRIPT_DEFAULTS.PFIS_UNUSUAL_MULTIPLIER)),
-    unusualTxnMinAmount: numProp('PFIS_UNUSUAL_MIN_AMT', Number(PFIS_SCRIPT_DEFAULTS.PFIS_UNUSUAL_MIN_AMT)),
-    minOperatingBuffer: numProp('PFIS_MIN_OPERATING_BUFFER', Number(PFIS_SCRIPT_DEFAULTS.PFIS_MIN_OPERATING_BUFFER)),
-    savingsGoalAmount: numProp('PFIS_SAVINGS_GOAL_AMOUNT', Number(PFIS_SCRIPT_DEFAULTS.PFIS_SAVINGS_GOAL_AMOUNT)),
-    savingsGoalLabel: String(props.getProperty('PFIS_SAVINGS_GOAL_LABEL') || PFIS_SCRIPT_DEFAULTS.PFIS_SAVINGS_GOAL_LABEL).trim()
+    opConsumptionTargetPct: numProp('FINORA_TARGET_OP_PCT', Number(FINORA_SCRIPT_DEFAULTS.FINORA_TARGET_OP_PCT)),
+    sipRateTargetPct: numProp('FINORA_TARGET_SIP_PCT', Number(FINORA_SCRIPT_DEFAULTS.FINORA_TARGET_SIP_PCT)),
+    debtBurdenTargetPct: numProp('FINORA_TARGET_DEBT_PCT', Number(FINORA_SCRIPT_DEFAULTS.FINORA_TARGET_DEBT_PCT)),
+    cashRetentionTargetPct: numProp('FINORA_TARGET_RETENTION_PCT', Number(FINORA_SCRIPT_DEFAULTS.FINORA_TARGET_RETENTION_PCT)),
+    smallTxnThreshold: numProp('FINORA_SMALL_TXN_THRESHOLD', Number(FINORA_SCRIPT_DEFAULTS.FINORA_SMALL_TXN_THRESHOLD)),
+    unusualTxnMultiplier: numProp('FINORA_UNUSUAL_MULTIPLIER', Number(FINORA_SCRIPT_DEFAULTS.FINORA_UNUSUAL_MULTIPLIER)),
+    unusualTxnMinAmount: numProp('FINORA_UNUSUAL_MIN_AMT', Number(FINORA_SCRIPT_DEFAULTS.FINORA_UNUSUAL_MIN_AMT)),
+    minOperatingBuffer: numProp('FINORA_MIN_OPERATING_BUFFER', Number(FINORA_SCRIPT_DEFAULTS.FINORA_MIN_OPERATING_BUFFER)),
+    savingsGoalAmount: numProp('FINORA_SAVINGS_GOAL_AMOUNT', Number(FINORA_SCRIPT_DEFAULTS.FINORA_SAVINGS_GOAL_AMOUNT)),
+    savingsGoalLabel: String(finoraSetting_(props, 'FINORA_SAVINGS_GOAL_LABEL') || FINORA_SCRIPT_DEFAULTS.FINORA_SAVINGS_GOAL_LABEL).trim()
   };
 }
 
@@ -3471,7 +3496,7 @@ function buildSpendingAndBudgetIntel_(monthTxns, allModeTxns, period, categories
     }));
 
   // 5. Budget Pace & Category-at-Risk (comparing current spend vs historical monthly avg & Monthly Summary budget)
-  const nowParts = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd').split('-');
+  const nowParts = Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM-dd').split('-');
   const todayPeriod = nowParts[0] + '-' + nowParts[1];
   const pParts = String(period || todayPeriod).split('-');
   const daysInMonth = new Date(Number(pParts[0]), Number(pParts[1]), 0).getDate() || 30;
@@ -3786,7 +3811,7 @@ function buildCashFlowForecast_(accounts, obligations, allTxns, hideIncome, cfg)
   let running = currentLiquid;
   let runningWithPending = currentLiquid;
   let lowestBal = currentLiquid;
-  let lowestDate = Utilities.formatDate(baseDate, PFIS_TIMEZONE, 'yyyy-MM-dd');
+  let lowestDate = Utilities.formatDate(baseDate, FINORA_TIMEZONE, 'yyyy-MM-dd');
   let lowest30dBal = currentLiquid;
   let lowest30dDate = lowestDate;
   const upcomingEvents = [];
@@ -3795,7 +3820,7 @@ function buildCashFlowForecast_(accounts, obligations, allTxns, hideIncome, cfg)
 
   for (let d = 1; d <= 90; d++) {
     const dt = new Date(baseDate.getTime() + d * 86400000);
-    const iso = Utilities.formatDate(dt, PFIS_TIMEZONE, 'yyyy-MM-dd');
+    const iso = Utilities.formatDate(dt, FINORA_TIMEZONE, 'yyyy-MM-dd');
     const dom = dt.getDate();
     const lastDom = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
     let dayDelta = -estDailyVariable;
@@ -3990,7 +4015,7 @@ function buildCashFlowForecast_(accounts, obligations, allTxns, hideIncome, cfg)
 }
 
 function buildSalaryBurnDown_(monthTxns, kpis, obligations, period, hideIncome) {
-  const nowParts = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd').split('-');
+  const nowParts = Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM-dd').split('-');
   const todayPeriod = nowParts[0] + '-' + nowParts[1];
   const pParts = String(period || todayPeriod).split('-');
   const daysInMonth = new Date(Number(pParts[0]), Number(pParts[1]), 0).getDate() || 30;
@@ -4028,7 +4053,7 @@ function buildSalaryBurnDown_(monthTxns, kpis, obligations, period, hideIncome) 
 
   (monthTxns || []).forEach(t => {
     const cls = classifyTransaction_(t);
-    if (cls === 'excluded' || cls === 'card_settlement' || cls === 'internal_transfer' || cls === 'eligible_income' || cls === 'reimbursement' || cls === 'other_inflow') return;
+    if (cls === 'excluded' || cls === 'card_settlement' || cls === 'internal_transfer' || cls === 'external_transfer' || cls === 'eligible_income' || cls === 'reimbursement' || cls === 'other_inflow') return;
     const dom = (t.dateStr && /^\d{4}-\d{2}-\d{2}$/.test(t.dateStr)) ? Math.max(1, Math.min(daysInMonth, Number(t.dateStr.split('-')[2]))) : 1;
     const amt = Math.abs(t.signedAmount);
     const mNorm = normalizeHeaderKey_(t.merchantDisplay || t.merchantRaw || '');
@@ -4164,10 +4189,10 @@ function buildMindfulIntelligence_(monthTxns, kpis, wealthIntel, salaryBurn, spe
     const cls = classifyTransaction_(t);
     const ck = String(t.categoryKey || '').toLowerCase();
     const personHay = [t.counterparty, t.merchantDisplay, t.purpose].join(' ');
-    const isSelfXfer = t.isInternalTransfer || /\b(self\s*transfer|internal\s*transfer|own\s*account\s*transfer)\b/i.test(personHay);
+    const isSelfXfer = t.isInternalTransfer;
     const isFamilyGivingXfer = !isSelfXfer && t.signedAmount < 0 && (
       givingCats[ck] ||
-      (cls === 'internal_transfer' && /\b(mom|dad|mother|father|parent|spouse|family|gift|donat|charity|temple|help)\b/i.test(personHay))
+      (cls === 'external_transfer' && /\b(mom|dad|mother|father|parent|spouse|family|gift|donat|charity|temple|help)\b/i.test(personHay))
     );
 
     if (isFamilyGivingXfer) {
@@ -4420,7 +4445,7 @@ function buildSavingsGoalProgress_(wealth, trajectory, hideIncome, cfg) {
     labels: projLabels,
     projectedSeries: projValues,
     targetSeries: targetLine,
-    configHint: cfg.savingsGoalAmount > 0 ? 'Configured via PFIS_SAVINGS_GOAL_AMOUNT' : 'Auto-sized to 6× confirmed commitments (customizable in Script Properties)'
+    configHint: cfg.savingsGoalAmount > 0 ? 'Configured via FINORA_SAVINGS_GOAL_AMOUNT' : 'Auto-sized to 6× confirmed commitments (customizable in Script Properties)'
   };
 }
 
@@ -4840,13 +4865,12 @@ function buildSpendSection_(ctx, period, req, hideIncome, viewMode) {
   const filterMerchant = String(req.merchant || '').trim().toLowerCase();
 
   const spendTxns = monthTxns
-    .filter(t => !t.isCardPayment && !t.isInvestment && !t.isInternalTransfer)
-    .filter(t => t.txnType === 'expense' || t.txnType === 'refund')
+    .filter(t => ['consumption', 'refund'].includes(classifyTransaction_(t)))
     .filter(t => !filterCat || t.categoryKey === filterCat)
     .filter(t => !filterMerchant || t.merchantDisplay.toLowerCase() === filterMerchant)
     .sort((a, b) => b.sortTs - a.sortTs);
 
-  const expenseCount = spendTxns.filter(t => t.txnType === 'expense' && t.signedAmount < 0).length;
+  const expenseCount = spendTxns.filter(t => classifyTransaction_(t) === 'consumption').length;
   const avgTxnSize = expenseCount > 0 ? round2_(kpis.grossExpenses / expenseCount) : 0;
 
   return {
@@ -4861,7 +4885,7 @@ function buildSpendSection_(ctx, period, req, hideIncome, viewMode) {
     essentialitySplit: essentialitySplit,
     instrumentMix: instrumentMix,
     dayOfWeekSpend: dayOfWeekSpend,
-    transactions: spendTxns.slice(0, PFIS_MAX_LIMIT).map(sanitizeTransactionSummary_)
+    transactions: spendTxns.slice(0, FINORA_MAX_LIMIT).map(sanitizeTransactionSummary_)
   };
 }
 
@@ -4954,7 +4978,7 @@ function buildSearchSection_(transactions, categoryMap, req, hideIncome) {
   const minAmt = req.minAmount !== undefined && req.minAmount !== '' ? Number(req.minAmount) : null;
   const maxAmt = req.maxAmount !== undefined && req.maxAmount !== '' ? Number(req.maxAmount) : null;
   const offset = clampInt_(req.offset, 0, 100000, 0);
-  const limit = clampInt_(req.limit, 1, PFIS_MAX_LIMIT, 20);
+  const limit = clampInt_(req.limit, 1, FINORA_MAX_LIMIT, 20);
 
   const filtered = transactions.filter(t => {
     if (hideIncome && privateInflow_(t)) return false;
@@ -5066,7 +5090,7 @@ function buildReviewCases_(transactions, sources, categoryMap, hideIncome) {
           validationFlag: t.validationFlag,
           reviewStatus: t.reviewStatus,
           reason: t.reviewReason || t.reviewStatus || (missingCat ? 'Missing or unmapped category' : 'Needs verification'),
-          sheetHint: PFIS_SHEET_NAMES.transactions + ' (Row ' + t.rowNum + ')'
+          sheetHint: FINORA_SHEET_NAMES.transactions + ' (Row ' + t.rowNum + ')'
         });
       }
     }
@@ -5112,7 +5136,7 @@ function buildReviewCases_(transactions, sources, categoryMap, hideIncome) {
           amount: s.extractedAmount,
           currency: 'INR',
           reason: s.processingError || ('Source status: ' + pStatus),
-          sheetHint: PFIS_SHEET_NAMES.sources + ' (Row ' + s.rowNum + ')'
+          sheetHint: FINORA_SHEET_NAMES.sources + ' (Row ' + s.rowNum + ')'
         });
       }
     }
@@ -5747,7 +5771,7 @@ function buildAccountIntelligence_(transactions, accounts, configAccounts, confi
       rec.totalOutgoing += amt;
     }
 
-    if (cls === 'card_settlement' || cls === 'internal_transfer') {
+    if (cls === 'card_settlement' || cls === 'internal_transfer' || cls === 'external_transfer') {
       rec.transfersAndPayments += amt;
     } else if (cls === 'investment') {
       rec.investments += amt;
@@ -6045,7 +6069,7 @@ function inferSourceChannelFromTxn_(t) {
 
 function readRecentChangeLogEvents_(ss, limit) {
   try {
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.changeLog);
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.changeLog);
     if (!sheet || sheet.getLastRow() < 2) return [];
     const values = sheet.getDataRange().getValues();
     const colCount = values[0].length;
@@ -6078,7 +6102,7 @@ function readRecentChangeLogEvents_(ss, limit) {
  * Bulk-categorizes or approves multiple canonical transactions in one atomic lock
  * with mandatory explicit audit reason and per-row Change Log entries.
  */
-function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
+function FINORA_MOBILE_BULK_UPDATE_TXNS(request) {
   const mutationStarted = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
@@ -6102,9 +6126,9 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
+    const ss = openFinoraSpreadsheet_();
     const categoryMap = updates.category ? readCategories_(ss, warnings) : null;
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
     if (!sheet) throw new Error('Transaction Log sheet not found.');
 
     const values = sheet.getDataRange().getValues();
@@ -6125,7 +6149,7 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
     const nextCat = updates.category ? validateCategoryName_(updates.category, categoryMap) : '';
     const approveAll = Boolean(updates.approve);
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
-    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
 
     let updatedCount = 0;
     const changeLogItems = [];
@@ -6151,7 +6175,7 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
         if (oldCat !== nextCat) {
           setBulkCell(cCat, nextCat);
           changeLogItems.push({
-            txnId: tid, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+            txnId: tid, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor,
             field: 'category', oldValue: oldCat, newValue: nextCat, reason: reason, requestId: clientReqId
           });
           touched = true;
@@ -6159,14 +6183,14 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
       }
       if (approveAll) {
         const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
-        pfisSyncReviewState_(sheet, rowNum, 'APPROVED', {
+        finoraSyncReviewState_(sheet, rowNum, 'APPROVED', {
           row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
         });
         setBulkCell(cRevReason, '');
         setBulkCell(cRevBy, actor);
         setBulkCell(cRevAt, nowIso);
         changeLogItems.push({
-          txnId: tid, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+          txnId: tid, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor,
           field: 'reviewStatus', oldValue: oldRev, newValue: 'Approved', reason: reason, requestId: clientReqId
         });
         if (preFlagUp === 'SOURCE_CONFLICT' || preFlagUp === 'DUPLICATE_CANDIDATE' || preFlagUp === 'DUPLICATE') {
@@ -6190,16 +6214,16 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
 
     checkAndRecordRequestId_(clientReqId, { updatedCount: updatedCount });
     SpreadsheetApp.flush();
-    pfisLog_('INFO', 'PFIS_MOBILE_BULK_UPDATE_TXNS', reqId, 'Bulk updated transactions', { updatedCount: updatedCount });
+    finoraLog_('INFO', 'FINORA_MOBILE_BULK_UPDATE_TXNS', reqId, 'Bulk updated transactions', { updatedCount: updatedCount });
 
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
     if (req.receiptOnly === true) {
       const elapsedMs=Date.now()-mutationStarted;
-      pfisLog_('INFO','PFIS_MOBILE_BULK_UPDATE_TXNS',reqId,'Compact mutation receipt',{elapsedMs:elapsedMs});
+      finoraLog_('INFO','FINORA_MOBILE_BULK_UPDATE_TXNS',reqId,'Compact mutation receipt',{elapsedMs:elapsedMs});
       return buildResponse_(true,200,{updatedCount:updatedCount,receiptOnly:true,elapsedMs:elapsedMs},reqId,warnings,null);
     }
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -6210,7 +6234,7 @@ function PFIS_MOBILE_BULK_UPDATE_TXNS(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_BULK_UPDATE_TXNS [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_BULK_UPDATE_TXNS [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -6251,7 +6275,7 @@ function buildDynamicMetadata_(ctx) {
     accounts: Object.keys(accountSet).map(code => ({ code: code, label: accountSet[code] })),
     banks: Object.keys(bankSet).sort(),
     instruments: Object.keys(instSet).sort(),
-    txnTypes: Object.keys(PFIS_ALLOWED_TXN_TYPES),
+    txnTypes: Object.keys(FINORA_ALLOWED_TXN_TYPES),
     rulesCount: (ctx.rules || []).length,
     recurringObligations: ctx.recurringObligations || [],
     holidayCalendarCount: (ctx.holidayCalendar || []).length
@@ -6265,9 +6289,9 @@ function buildDynamicMetadata_(ctx) {
 function getMobilePrivacySettings_() {
   const props = PropertiesService.getScriptProperties();
   return {
-    hideIncome: parseBoolSetting_(props.getProperty('PFIS_HIDE_INCOME'), parseBoolSetting_(PFIS_SCRIPT_DEFAULTS.PFIS_HIDE_INCOME, false)),
-    maskDefault: parseBoolSetting_(props.getProperty('PFIS_MASK_DEFAULT'), parseBoolSetting_(PFIS_SCRIPT_DEFAULTS.PFIS_MASK_DEFAULT, true)),
-    aiEnabled: parseBoolSetting_(props.getProperty('PFIS_AI_ENABLED'), parseBoolSetting_(PFIS_SCRIPT_DEFAULTS.PFIS_AI_ENABLED, true))
+    hideIncome: parseBoolSetting_(finoraSetting_(props, 'FINORA_HIDE_INCOME'), parseBoolSetting_(FINORA_SCRIPT_DEFAULTS.FINORA_HIDE_INCOME, false)),
+    maskDefault: parseBoolSetting_(finoraSetting_(props, 'FINORA_MASK_DEFAULT'), parseBoolSetting_(FINORA_SCRIPT_DEFAULTS.FINORA_MASK_DEFAULT, true)),
+    aiEnabled: parseBoolSetting_(finoraSetting_(props, 'FINORA_AI_ENABLED'), parseBoolSetting_(FINORA_SCRIPT_DEFAULTS.FINORA_AI_ENABLED, true))
   };
 }
 
@@ -6302,7 +6326,7 @@ function getCompanionBootSettingsSafe_() {
   } catch (e) { /* use defaults */ }
   try {
     const props = PropertiesService.getScriptProperties();
-    const serverFlag = props.getProperty('PFIS_COMPANION_ENABLED');
+    const serverFlag = finoraSetting_(props, 'FINORA_COMPANION_ENABLED');
     if (serverFlag !== null && serverFlag !== undefined && String(serverFlag).trim() !== '') {
       const serverEnabled = parseBoolSetting_(serverFlag, true);
       if (!serverEnabled) {
@@ -6310,7 +6334,7 @@ function getCompanionBootSettingsSafe_() {
         defaults.serverLockedOff = true;
       }
     }
-    const riveProp = String(props.getProperty('PFIS_COMPANION_RIVE_URL') || '').trim();
+    const riveProp = String(finoraSetting_(props, 'FINORA_COMPANION_RIVE_URL') || '').trim();
     if (riveProp && !defaults.riveSrc) defaults.riveSrc = riveProp.slice(0, 300);
   } catch (e) { /* ignore */ }
   return defaults;
@@ -6324,12 +6348,12 @@ function parseBoolSetting_(val, defaultVal) {
   return defaultVal;
 }
 
-function openPfisSpreadsheet_() {
+function openFinoraSpreadsheet_() {
   const props = PropertiesService.getScriptProperties();
-  const id = (props.getProperty('PFIS_SPREADSHEET_ID') || props.getProperty('SPREADSHEET_ID') || '').trim();
+  const id = (finoraSetting_(props, 'FINORA_SPREADSHEET_ID') || props.getProperty('SPREADSHEET_ID') || '').trim();
   if (!id) {
     throw new Error(
-      'PFIS spreadsheet ID is not configured. Set "PFIS_SPREADSHEET_ID" or "SPREADSHEET_ID" in Project Settings > Script properties.'
+      'FINORA spreadsheet ID is not configured. Set "FINORA_SPREADSHEET_ID" or "SPREADSHEET_ID" in Project Settings > Script properties.'
     );
   }
   return SpreadsheetApp.openById(id);
@@ -6339,7 +6363,7 @@ function safeReadSheet_(label, fn, fallback, warnings) {
   try {
     return fn();
   } catch (err) {
-    pfisLog_('WARN', 'safeReadSheet_', '', 'Non-fatal read error on ' + label, { err: err.message });
+    finoraLog_('WARN', 'safeReadSheet_', '', 'Non-fatal read error on ' + label, { err: err.message });
     if (warnings) warnings.push(label + ' could not be read: ' + safeErrorMessage_(err));
     return fallback;
   }
@@ -6373,9 +6397,9 @@ function loadWorkbookContext_(ss, warnings, includeSources, includeExtended, fas
  * Reads Transaction Log (41 columns A1:AO1 + optional AP: DateTime Precision, AQ: Currency).
  */
 function readTransactions_(ss, warnings, strictEvidence) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
   if (!sheet) {
-    throw new Error('Required sheet "' + PFIS_SHEET_NAMES.transactions + '" was not found.');
+    throw new Error('Required sheet "' + FINORA_SHEET_NAMES.transactions + '" was not found.');
   }
   const values = sheet.getDataRange().getValues();
   if (!values.length) { if(strictEvidence) warnings.push('Missing ledger headers'); return []; }
@@ -6446,7 +6470,7 @@ function readTransactions_(ss, warnings, strictEvidence) {
 
     const rawMerch = String(cMerch !== -1 ? row[cMerch] : '').trim();
     const cleanMerch = String(cMerchClean !== -1 ? row[cMerchClean] : '').trim();
-    const sameNormMerch = Boolean(rawMerch && cleanMerch && pfisNormalizeMerchant(cleanMerch) === pfisNormalizeMerchant(rawMerch));
+    const sameNormMerch = Boolean(rawMerch && cleanMerch && finoraNormalizeMerchant(cleanMerch) === finoraNormalizeMerchant(rawMerch));
     const preferRawCased = sameNormMerch && cleanMerch === cleanMerch.toLowerCase() && /[A-Za-z]/.test(rawMerch);
     const merchantDisplay = preferRawCased
       ? rawMerch
@@ -6522,7 +6546,7 @@ function readTransactions_(ss, warnings, strictEvidence) {
  * Reads Categories (A1:E1 + optional F: Expense Nature, G: Essentiality).
  */
 function readCategories_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.categories);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.categories);
   const map = {};
   if (!sheet) {
     warnings.push('Categories sheet not found; Expense Nature and Essentiality defaulted to Unknown.');
@@ -6559,7 +6583,7 @@ function readCategories_(ss, warnings) {
  * Reads Rules (A1:AB1, 28 columns).
  */
 function readRules_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rules);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.rules);
   if (!sheet) return [];
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
@@ -6578,7 +6602,7 @@ function readRules_(ss, warnings) {
  * Reads Holiday Calendar (A1:D1: Date | Calendar Group | Is Working Day | Description).
  */
 function readHolidayCalendar_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.holidayCalendar);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.holidayCalendar);
   if (!sheet) return [];
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
@@ -6607,7 +6631,7 @@ function readHolidayCalendar_(ss, warnings) {
  * Reads Monthly Summary (A1:AD1, 30 columns).
  */
 function readMonthlySummary_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.monthlySummary);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.monthlySummary);
   if (!sheet) return [];
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
@@ -6667,7 +6691,7 @@ function readMonthlySummary_(ss, warnings) {
 }
 
 function readDashboardCalc_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.dashboardCalc);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.dashboardCalc);
   if (!sheet) return [];
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
@@ -6685,7 +6709,7 @@ function readDashboardCalc_(ss, warnings) {
  * Canonical Txn ID, Field, Old Value, New Value, Reason, Evidence / Source Ref, Status, Executed At (IST), Script Notes).
  */
 function readAiActionQueue_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.aiActionQueue);
   if (!sheet || sheet.getLastRow() < 2) return [];
   const values = sheet.getDataRange().getValues();
   const colCount = values[0].length;
@@ -6852,7 +6876,7 @@ function parseAiInsertTxnPayload_(rawValue, reason, userNotesOverride, categoryM
   const timeStr = /^\d{2}:\d{2}(:\d{2})?$/.test(timeToken) ? (timeToken.length === 5 ? timeToken + ':00' : timeToken) : '12:00:00';
 
   const lowCat = String(parsed.category || '').toLowerCase();
-  const inferredType = parsed.txnType && PFIS_ALLOWED_TXN_TYPES[parsed.txnType] === true
+  const inferredType = parsed.txnType && FINORA_ALLOWED_TXN_TYPES[parsed.txnType] === true
     ? parsed.txnType
     : (parsed.signedAmount > 0
       ? ((lowCat.indexOf('refund') !== -1 || lowCat.indexOf('cashback') !== -1) ? 'refund' : 'income')
@@ -6886,7 +6910,7 @@ function parseAiInsertTxnPayload_(rawValue, reason, userNotesOverride, categoryM
  * Reads the latest scheduler rows from AI Run Log.
  */
 function readAiRunLog_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.aiRunLog);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.aiRunLog);
   if (!sheet || sheet.getLastRow() < 2) return [];
   const values = sheet.getDataRange().getValues();
   const colCount = values[0].length;
@@ -6965,7 +6989,7 @@ function writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, s
  * Approves/applies or dismisses a queued Gemini scheduler proposal from AI Action Queue,
  * optionally saving user-provided Purpose / User Notes and confirming review in the same audited action.
  */
-function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
+function FINORA_MOBILE_RESOLVE_AI_ACTION(request) {
   const mutationStarted = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
@@ -6992,8 +7016,8 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
-    const qSheet = ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue);
+    const ss = openFinoraSpreadsheet_();
+    const qSheet = ss.getSheetByName(FINORA_SHEET_NAMES.aiActionQueue);
     if (!qSheet || qSheet.getLastRow() < 2) {
       return buildResponse_(false, 404, null, reqId, warnings, 'AI Action Queue sheet not found or empty.');
     }
@@ -7038,15 +7062,15 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     const qReason = String(cReasonCol !== -1 ? qRow[cReasonCol] : '').trim();
     const qEvidence = String(cEvidenceCol !== -1 ? qRow[cEvidenceCol] : '').trim();
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
-    const execIst = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
-    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const execIst = Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+    const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     const changeItems = [];
 
     if (action === 'DISMISS' || action === 'REJECT') {
       writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'REJECTED', execIst, 'Dismissed by ' + actor + ': ' + reason);
       changeItems.push({
         txnId: txnId || queueId,
-        targetTable: PFIS_SHEET_NAMES.aiActionQueue,
+        targetTable: FINORA_SHEET_NAMES.aiActionQueue,
         actor: actor,
         field: 'status',
         oldValue: String(cStatus !== -1 ? qRow[cStatus] : ''),
@@ -7055,7 +7079,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
         requestId: clientReqId
       });
     } else {
-      const txSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+      const txSheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
       if (!txSheet || txSheet.getLastRow() < 2) throw new Error('Transaction Log sheet not found.');
       const txValues = txSheet.getDataRange().getValues();
       const txColCount = txValues[0].length;
@@ -7078,7 +7102,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
         const cAccCol = findCol_(txIdx, ['account', 'account code'], 10, txColCount);
         const cRevCol = findCol_(txIdx, ['review status'], 19, txColCount);
         const cFlagCol = findCol_(txIdx, ['validation flag'], 26, txColCount);
-        const normNewMerch = pfisNormalizeMerchant(v.merchant);
+        const normNewMerch = finoraNormalizeMerchant(v.merchant);
         let existingDupId = '';
         for (let r = 1; r < txValues.length; r++) {
           const revUp = String(cRevCol !== -1 ? txValues[r][cRevCol] : '').toUpperCase();
@@ -7088,7 +7112,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           const rAmt = parseNumber_(cAmtCol !== -1 ? txValues[r][cAmtCol] : 0);
           if (rDate === v.date && Math.abs(rAmt - signedAmt) < 0.01) {
             const rAcc = String(cAccCol !== -1 ? txValues[r][cAccCol] : '').trim().toLowerCase();
-            const rMerch = pfisNormalizeMerchant(cMerchCol !== -1 ? txValues[r][cMerchCol] : '');
+            const rMerch = finoraNormalizeMerchant(cMerchCol !== -1 ? txValues[r][cMerchCol] : '');
             if ((v.accountCode && rAcc === v.accountCode.toLowerCase()) || (normNewMerch && rMerch && (rMerch.indexOf(normNewMerch) !== -1 || normNewMerch.indexOf(rMerch) !== -1))) {
               existingDupId = String(txValues[r][cTxId] || '').trim();
               break;
@@ -7100,9 +7124,9 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
         }
 
         const now = new Date();
-        const newTxnId = 'TXN-AI-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
+        const newTxnId = 'TXN-AI-' + Utilities.formatDate(now, FINORA_TIMEZONE, 'yyyyMMddHHmmss') + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
         const srcId = 'SRC-AI-' + Utilities.getUuid().slice(0, 8).toUpperCase();
-        const batchId = 'BATCH-AI-' + Utilities.formatDate(now, PFIS_TIMEZONE, 'yyyyMMdd');
+        const batchId = 'BATCH-AI-' + Utilities.formatDate(now, FINORA_TIMEZONE, 'yyyyMMdd');
         appendTxnLogRow_(txSheet, {
           transactionId: newTxnId,
           dateTime: v.date + ' ' + v.time,
@@ -7117,7 +7141,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           account: v.accountCode,
           cardName: v.cardName,
           isRecurring: Boolean(v.isRecurring),
-          isInternalTransfer: v.txnType === 'transfer',
+          isInternalTransfer: false,
           needsReview: false,
           counterparty: v.merchant,
           refNo: v.referenceNo,
@@ -7137,7 +7161,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           batchId: batchId,
           messageHash: srcId,
           canonicalKey: newTxnId,
-          merchantCleaned: pfisNormalizeMerchant(v.merchant) || v.merchant,
+          merchantCleaned: finoraNormalizeMerchant(v.merchant) || v.merchant,
           isInvestment: v.txnType === 'investment',
           isCardPayment: v.txnType === 'card_payment',
           flowDirection: signedAmt >= 0 ? 'INFLOW' : 'OUTFLOW',
@@ -7170,7 +7194,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
         }, warnings);
         txnId = newTxnId;
         changeItems.push({
-          txnId: newTxnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+          txnId: newTxnId, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor,
           field: 'ALL', oldValue: '', newValue: v.txnType + ' | ' + v.merchant + ' | ' + signedAmt,
           reason: 'Confirmed INSERT_TXN ' + queueId + ': ' + reason, requestId: clientReqId
         });
@@ -7219,7 +7243,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           const cRevAt = findCol_(txIdx, ['reviewed at'], 22, txColCount);
           const cUpd = findCol_(txIdx, ['last updated at'], 28, txColCount);
           const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
-          pfisSyncReviewState_(txSheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' }, {
+          finoraSyncReviewState_(txSheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' }, {
             row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
           });
           setTxCell(cRevReason, canonicalTxnId ? ('confirmed_duplicate_of:' + canonicalTxnId + ' | ' + reason) : reason);
@@ -7234,7 +7258,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
             syncLinkedConflictSourcesBatch_(ss, [txnId], 'RESOLVED', true, actor, reason, clientReqId, warnings);
           }
           changeItems.push({
-            txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+            txnId: txnId, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor,
             field: 'reviewStatus', oldValue: oldRev, newValue: 'Rejected - Duplicate', reason: reason, requestId: clientReqId
           });
         }
@@ -7282,7 +7306,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           if (oldVal !== finalVal) {
             setTxCell(targetCol, finalVal);
             changeItems.push({
-              txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+              txnId: txnId, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor,
               field: qField || 'field', oldValue: oldVal, newValue: finalVal, reason: reason, requestId: clientReqId
             });
           }
@@ -7298,7 +7322,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
             if (oldNotes !== userNotes) {
               setTxCell(cNotesCol, userNotes);
               changeItems.push({
-                txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+                txnId: txnId, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor,
                 field: 'userNotes', oldValue: oldNotes, newValue: userNotes, reason: reason, requestId: clientReqId
               });
             }
@@ -7321,11 +7345,11 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
           if (!alreadyClean) {
             const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
             const oldFlag = cFlag !== -1 ? String(row[cFlag] || '') : '';
-            pfisSyncReviewState_(txSheet, rowNum, 'APPROVED', {
+            finoraSyncReviewState_(txSheet, rowNum, 'APPROVED', {
               row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
             });
             changeItems.push({
-              txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor,
+              txnId: txnId, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor,
               field: 'reviewStatus', oldValue: oldRev || oldFlag, newValue: 'Approved', reason: reason, requestId: clientReqId
             });
             if (cRevReason !== -1 && row[cRevReason]) setTxCell(cRevReason, '');
@@ -7350,15 +7374,15 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
     checkAndRecordRequestId_(clientReqId, { queueId: queueId, transactionId: txnId, action: action });
     SpreadsheetApp.flush();
 
-    pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_AI_ACTION', reqId, 'Resolved AI Action Queue item', { queueId: queueId, action: action, txnId: txnId });
+    finoraLog_('INFO', 'FINORA_MOBILE_RESOLVE_AI_ACTION', reqId, 'Resolved AI Action Queue item', { queueId: queueId, action: action, txnId: txnId });
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
     if (req.receiptOnly === true) {
       const elapsedMs = Date.now() - mutationStarted;
-      pfisLog_('INFO', 'PFIS_MOBILE_RESOLVE_AI_ACTION', reqId, 'Compact mutation receipt', { elapsedMs: elapsedMs });
+      finoraLog_('INFO', 'FINORA_MOBILE_RESOLVE_AI_ACTION', reqId, 'Compact mutation receipt', { elapsedMs: elapsedMs });
       return buildResponse_(true, 200, { queueId: queueId, transactionId: txnId, action: action, receiptOnly: true, elapsedMs: elapsedMs }, reqId, warnings, null);
     }
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -7370,7 +7394,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_RESOLVE_AI_ACTION [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_RESOLVE_AI_ACTION [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -7384,7 +7408,7 @@ function PFIS_MOBILE_RESOLVE_AI_ACTION(request) {
  * - APPLY_SAFE: executes verified ARCHIVE_DUPLICATE (with valid surviving canonicalTxnId)
  *               and ENRICH_NOTE (only on blank User Notes), skipping conflicts/INSERT_TXN.
  */
-function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
+function FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
   const mutationStarted = Date.now();
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
@@ -7408,8 +7432,8 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
-    const qSheet = ss.getSheetByName(PFIS_SHEET_NAMES.aiActionQueue);
+    const ss = openFinoraSpreadsheet_();
+    const qSheet = ss.getSheetByName(FINORA_SHEET_NAMES.aiActionQueue);
     if (!qSheet || qSheet.getLastRow() < 2) {
       return buildResponse_(false, 404, null, reqId, warnings, 'AI Action Queue sheet not found or empty.');
     }
@@ -7427,7 +7451,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
     const cExecAt = findCol_(qIdx, ['executed at ist', 'executed at'], 12, qColCount);
     const cNotes = findCol_(qIdx, ['script notes', 'notes'], 13, qColCount);
 
-    const txSheet = ss.getSheetByName(PFIS_SHEET_NAMES.transactions);
+    const txSheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
     const txValues = (txSheet && txSheet.getLastRow() >= 2) ? txSheet.getDataRange().getValues() : [];
     const txColCount = txValues.length ? txValues[0].length : 0;
     const txIdx = txValues.length ? buildHeaderIndex_(txValues[0]) : {};
@@ -7451,8 +7475,8 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
     queueIds.forEach(id => { filterSet[id] = true; });
     const hasFilter = queueIds.length > 0;
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
-    const execIst = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
-    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const execIst = Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM-dd HH:mm:ss');
+    const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
     const changeItems = [];
     let appliedCount = 0;
     let dismissedCount = 0;
@@ -7482,7 +7506,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
       if (action === 'DISMISS') {
         writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'REJECTED', execIst, 'Bulk dismissed by ' + actor + ': ' + reason);
         dismissedCount++;
-        changeItems.push({ txnId: txnId || qId, targetTable: PFIS_SHEET_NAMES.aiActionQueue, actor: actor, field: 'status', oldValue: qStatus, newValue: 'REJECTED', reason: reason, requestId: clientReqId });
+        changeItems.push({ txnId: txnId || qId, targetTable: FINORA_SHEET_NAMES.aiActionQueue, actor: actor, field: 'status', oldValue: qStatus, newValue: 'REJECTED', reason: reason, requestId: clientReqId });
         continue;
       }
 
@@ -7493,7 +7517,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
         if (hasFilter || markedStale || targetGoneOrArchived || noteAlreadyFilled) {
           writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'SUPERSEDED', execIst, 'Auto-cleaned obsolete/superseded by ' + actor + ': ' + reason);
           supersededCount++;
-          changeItems.push({ txnId: txnId || qId, targetTable: PFIS_SHEET_NAMES.aiActionQueue, actor: actor, field: 'status', oldValue: qStatus, newValue: 'SUPERSEDED', reason: reason, requestId: clientReqId });
+          changeItems.push({ txnId: txnId || qId, targetTable: FINORA_SHEET_NAMES.aiActionQueue, actor: actor, field: 'status', oldValue: qStatus, newValue: 'SUPERSEDED', reason: reason, requestId: clientReqId });
         } else {
           skippedCount++;
         }
@@ -7518,7 +7542,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
           modifiedCols[colIdx] = true;
         };
         const oldRev = cRev !== -1 ? String(row[cRev] || '') : '';
-        pfisSyncReviewState_(txSheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' }, {
+        finoraSyncReviewState_(txSheet, rowNum, { status: 'REJECTED_DUPLICATE', reviewStatus: 'Rejected - Duplicate', validationFlag: 'DUPLICATE_REJECTED' }, {
           row: row, modifiedCols: modifiedCols, cNeeds: cNeeds, cRev: cRev, cFlag: cFlag
         });
         setTxCell(cRevReason, 'confirmed_duplicate_of:' + canonicalTxnId + ' | ' + reason);
@@ -7531,7 +7555,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
         relinkDuplicateSourcesToSurvivor_(ss, txnId, canonicalTxnId, actor, reason, clientReqId, warnings);
         writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'EXECUTED', execIst, 'Bulk-applied safe duplicate archive by ' + actor);
         appliedCount++;
-        changeItems.push({ txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor, field: 'reviewStatus', oldValue: oldRev, newValue: 'Rejected - Duplicate', reason: reason, requestId: clientReqId });
+        changeItems.push({ txnId: txnId, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor, field: 'reviewStatus', oldValue: oldRev, newValue: 'Rejected - Duplicate', reason: reason, requestId: clientReqId });
       } else if (actionType === 'ENRICH_NOTE' && txSheet && txIdxRow !== -1 && !isTxRejected && cUserNotes !== -1 && !String(txValues[txIdxRow][cUserNotes] || '').trim() && qNewVal) {
         const row = txValues[txIdxRow].slice();
         const rowNum = txIdxRow + 1;
@@ -7543,7 +7567,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
         txValues[txIdxRow] = row;
         writeQueueResolutionCells_(qSheet, qRowNum, cStatus, cExecAt, cNotes, 'EXECUTED', execIst, 'Bulk-applied safe note enrichment by ' + actor);
         appliedCount++;
-        changeItems.push({ txnId: txnId, targetTable: PFIS_SHEET_NAMES.transactions, actor: actor, field: 'userNotes', oldValue: '', newValue: qNewVal, reason: reason, requestId: clientReqId });
+        changeItems.push({ txnId: txnId, targetTable: FINORA_SHEET_NAMES.transactions, actor: actor, field: 'userNotes', oldValue: '', newValue: qNewVal, reason: reason, requestId: clientReqId });
       } else {
         skippedCount++;
       }
@@ -7573,7 +7597,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
         elapsedMs: elapsedMs
       }, reqId, warnings, null);
     }
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -7587,7 +7611,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -7598,7 +7622,7 @@ function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(request) {
  * Bulk-clears stale or non-financial Source Log parse alerts (marks RESOLVED if linked
  * to an existing valid Transaction Log row, otherwise NON_FINANCIAL_IGNORED + Archived = TRUE).
  */
-function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
+function FINORA_MOBILE_BULK_RESOLVE_SOURCES(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -7618,8 +7642,8 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
-    const sSheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    const ss = openFinoraSpreadsheet_();
+    const sSheet = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
     if (!sSheet || sSheet.getLastRow() < 2) {
       return buildResponse_(false, 404, null, reqId, warnings, 'Source Log sheet not found or empty.');
     }
@@ -7656,7 +7680,7 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
     }
 
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
-    const nowIso = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
 
     let updatedCount = 0;
     const changeItems = [];
@@ -7681,7 +7705,7 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
       if (changeItems.length < 25) {
         changeItems.push({
           txnId: linkedTxn || sId || ('SRC-ROW-' + rowNum),
-          targetTable: PFIS_SHEET_NAMES.sources,
+          targetTable: FINORA_SHEET_NAMES.sources,
           actor: actor,
           field: 'parseStatus',
           oldValue: st,
@@ -7700,7 +7724,7 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
 
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -7710,7 +7734,7 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_BULK_RESOLVE_SOURCES [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_BULK_RESOLVE_SOURCES [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -7722,7 +7746,7 @@ function PFIS_MOBILE_BULK_RESOLVE_SOURCES(request) {
  * separating ledger cost-basis contributions from latest market valuation and unrealized gain/loss.
  */
 function readInvestmentHoldings_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.investmentHoldings);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.investmentHoldings);
   if (!sheet || sheet.getLastRow() < 2) return { sheetExists: Boolean(sheet), rows: [] };
   const values = sheet.getDataRange().getValues();
   const colCount = values[0].length;
@@ -7838,7 +7862,7 @@ function buildHoldingsPortfolioSummary_(ss, transactions, warnings) {
  * Adds or updates a row in "Investment Holdings" (auto-creating the formatted sheet
  * with live Google Sheets formulas for Gain/Loss & Return % if it doesn't exist yet).
  */
-function PFIS_MOBILE_UPSERT_HOLDING(request) {
+function FINORA_MOBILE_UPSERT_HOLDING(request) {
   const reqId = Utilities.getUuid().slice(0, 8);
   const warnings = [];
   const lock = LockService.getScriptLock();
@@ -7862,10 +7886,10 @@ function PFIS_MOBILE_UPSERT_HOLDING(request) {
       return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
     }
 
-    const ss = openPfisSpreadsheet_();
-    let sheet = ss.getSheetByName(PFIS_SHEET_NAMES.investmentHoldings);
+    const ss = openFinoraSpreadsheet_();
+    let sheet = ss.getSheetByName(FINORA_SHEET_NAMES.investmentHoldings);
     if (!sheet) {
-      sheet = ss.insertSheet(PFIS_SHEET_NAMES.investmentHoldings);
+      sheet = ss.insertSheet(FINORA_SHEET_NAMES.investmentHoldings);
       sheet.getRange(1, 1, 1, 10).setValues([[
         'Holding ID', 'Asset Name', 'Asset Type', 'Match Keywords',
         'Ledger Contributions (Cost)', 'Current Market Value', 'Gain / Loss', 'Return (%)',
@@ -7888,7 +7912,7 @@ function PFIS_MOBILE_UPSERT_HOLDING(request) {
     }
 
     const holdingId = holdingIdReq || ('HLD-' + Utilities.getUuid().slice(0, 8).toUpperCase());
-    const nowDate = Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd HH:mm');
+    const nowDate = Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM-dd HH:mm');
     const isNew = targetRow === -1;
     if (isNew) targetRow = Math.max(2, sheet.getLastRow() + 1);
 
@@ -7903,7 +7927,7 @@ function PFIS_MOBILE_UPSERT_HOLDING(request) {
     const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
     appendChangeLogRows_(ss, [{
       txnId: holdingId,
-      targetTable: PFIS_SHEET_NAMES.investmentHoldings,
+      targetTable: FINORA_SHEET_NAMES.investmentHoldings,
       actor: actor,
       field: isNew ? 'CREATE_HOLDING' : 'UPDATE_VALUATION',
       oldValue: '',
@@ -7917,7 +7941,7 @@ function PFIS_MOBILE_UPSERT_HOLDING(request) {
 
     // Mutation is flushed and receipt recorded; do not hold write lock during read-only analytics.
     if (lock.hasLock()) lock.releaseLock();
-    const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
       sessionTicket: req.sessionTicket,
       period: req.period,
       viewMode: req.viewMode
@@ -7927,7 +7951,7 @@ function PFIS_MOBILE_UPSERT_HOLDING(request) {
       bootstrap: bootstrapRes.success ? bootstrapRes.data : null
     }, reqId, warnings, null);
   } catch (err) {
-    console.error('PFIS_MOBILE_UPSERT_HOLDING [' + reqId + '] failed: ' + err.message);
+    console.error('FINORA_MOBILE_UPSERT_HOLDING [' + reqId + '] failed: ' + err.message);
     return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
   } finally {
     if (lock.hasLock()) lock.releaseLock();
@@ -7941,7 +7965,7 @@ function PFIS_MOBILE_UPSERT_HOLDING(request) {
  * - Recurring Commitments (R1:AC1, cols 17..28)
  */
 function readConfigSheet_(ss, warnings, verifyBalances) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.config);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.config);
   if (!sheet) {
     warnings.push('Config sheet not found; account baselines and recurring obligations unavailable.');
     return { accountResolution: [], baselines: [], obligations: [] };
@@ -8051,7 +8075,7 @@ function readConfigSheet_(ss, warnings, verifyBalances) {
 
 function readCardSettlementCycles_(ss, warnings) {
   try {
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.dashboard);
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.dashboard);
     if (!sheet || sheet.getLastRow() < 122) return [];
     const values = sheet.getRange('B121:J127').getValues();
     if (values.length < 2) return [];
@@ -8070,7 +8094,7 @@ function readCardSettlementCycles_(ss, warnings) {
     }
     return cycles.reverse();
   } catch (err) {
-    pfisLog_('WARN', 'readCardSettlementCycles_', '', 'Failed reading Dashboard card cycles', { err: err.message });
+    finoraLog_('WARN', 'readCardSettlementCycles_', '', 'Failed reading Dashboard card cycles', { err: err.message });
     if (warnings) warnings.push('Dashboard card cycles could not be read: ' + safeErrorMessage_(err));
     return [];
   }
@@ -8081,7 +8105,7 @@ function readCardSettlementCycles_(ss, warnings) {
  */
 function readCardReconciliation_(ss, warnings) {
   try {
-    const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.cardRecon);
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.cardRecon);
     if (!sheet) return [];
     const values = sheet.getDataRange().getValues();
     if (values.length < 2) return [];
@@ -8131,7 +8155,7 @@ function readCardReconciliation_(ss, warnings) {
     }
     return out.reverse();
   } catch (err) {
-    pfisLog_('WARN', 'readCardReconciliation_', '', 'Failed reading Card Reconciliation Log', { err: err.message });
+    finoraLog_('WARN', 'readCardReconciliation_', '', 'Failed reading Card Reconciliation Log', { err: err.message });
     if (warnings) warnings.push('Card Reconciliation Log could not be read: ' + safeErrorMessage_(err));
     return [];
   }
@@ -8144,7 +8168,7 @@ function readCardReconciliation_(ss, warnings) {
 function readSavingsSweeps_(ss, transactions) {
   const out = [];
   const linkedTxnIds = {};
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.savingsSweep);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.savingsSweep);
 
   if (sheet) {
     const values = sheet.getDataRange().getValues();
@@ -8218,7 +8242,7 @@ function readSavingsSweeps_(ss, transactions) {
  * Security: Never reads or exposes Sender (Col D), Subject (Col E), or Raw Body (Col F) in bootstrap/review.
  */
 function readSources_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
   if (!sheet) {
     warnings.push('Source Log sheet not found; source evidence details unavailable.');
     return [];
@@ -8262,7 +8286,7 @@ function readSources_(ss, warnings) {
  * Reads Change Log (A1:J1, 10 columns) for a specific Transaction ID.
  */
 function readChangeLogForTxn_(ss, txnId, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.changeLog);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.changeLog);
   if (!sheet) return [];
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
@@ -8306,7 +8330,7 @@ function readChangeLogForTxn_(ss, txnId, warnings) {
  * Reads Rejected & Archive Log (A1:AO1, exact 41-column layout matching Transaction Log).
  */
 function readRejectedArchive_(ss, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rejectedArchive);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.rejectedArchive);
   if (!sheet) return [];
   const values = sheet.getDataRange().getValues();
   if (values.length < 2) return [];
@@ -8382,15 +8406,15 @@ function validateCreatePayload_(req, categoryMap, configData) {
     throw new Error('Amount must be a positive number.');
   }
   const txnType = String(req.txnType || '').trim().toLowerCase();
-  if (PFIS_ALLOWED_TXN_TYPES[txnType] !== true) {
+  if (FINORA_ALLOWED_TXN_TYPES[txnType] !== true) {
     throw new Error('Invalid transaction type: ' + txnType);
   }
-  const date = requestDate_(req.date, Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM-dd'));
+  const date = requestDate_(req.date, Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM-dd'));
   if (req.time !== undefined && req.time !== '' && (typeof req.time !== 'string' ||
       !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(req.time.trim()))) throw new Error('Enter a valid time.');
   const time = /^\d{2}:\d{2}(:\d{2})?$/.test(String(req.time || '').trim())
     ? (String(req.time).trim().length === 5 ? String(req.time).trim() + ':00' : String(req.time).trim())
-    : Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'HH:mm:ss');
+    : Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'HH:mm:ss');
   const merchant = String(req.merchant || '').trim();
   if (!merchant) {
     throw new Error('Merchant / Payee is required.');
@@ -8449,7 +8473,7 @@ function applyTypeFlagsToRowArray_(row, idx, newType, colCount, setRowCell, chan
   const cFlow = findCol_(idx, ['flow direction'], 37, colCount);
 
   if (cInt !== -1 && !hasExplicitInternalTransfer) {
-    const nextInt = (newType === 'card_payment' || newType === 'transfer');
+    const nextInt = (newType === 'card_payment' || newType === 'transfer') && parseBool_(row[cInt]);
     if (parseBool_(row[cInt]) !== nextInt) {
       setRowCell(cInt, nextInt);
       if (changedFields) {
@@ -8651,7 +8675,7 @@ function appendTxnLogRow_(sheet, d) {
  * Writes a Source Type = MANUAL record to Source Log (A1:V1, 22 columns).
  */
 function appendSourceLogRow_(ss, data, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
   if (!sheet) {
     warnings.push('Source Log sheet not found; manual source entry skipped.');
     return;
@@ -8694,7 +8718,7 @@ function appendSourceLogRow_(ss, data, warnings) {
 function appendChangeLogRows_(ss, items, warnings) {
   const list = Array.isArray(items) ? items.filter(Boolean) : [];
   if (!list.length) return;
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.changeLog);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.changeLog);
   if (!sheet) {
     if (warnings) warnings.push('Change Log sheet not found; audit entry skipped.');
     return;
@@ -8717,14 +8741,14 @@ function appendChangeLogRows_(ss, items, warnings) {
   const cReason = findCol_(idx, ['reason'], 8, lastCol);
   const cReq = findCol_(idx, ['request id'], 9, lastCol);
 
-  const ts = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+  const ts = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
   const rows = list.map(data => {
     const row = new Array(lastCol).fill('');
     const changeId = 'CHG-' + Utilities.getUuid().slice(0, 8).toUpperCase();
     if (cChangeId !== -1) row[cChangeId] = changeId;
     if (cTxnId !== -1) row[cTxnId] = data.txnId;
     if (cChangedAt !== -1) row[cChangedAt] = ts;
-    if (cTable !== -1) row[cTable] = data.targetTable || PFIS_SHEET_NAMES.transactions;
+    if (cTable !== -1) row[cTable] = data.targetTable || FINORA_SHEET_NAMES.transactions;
     if (cActor !== -1) row[cActor] = data.actor;
     if (cField !== -1) row[cField] = data.field;
     if (cOld !== -1) row[cOld] = data.oldValue;
@@ -8754,7 +8778,7 @@ function appendChangeLogRow_(ss, data, warnings) {
  * Appends the full 41-column Transaction Log row to Rejected & Archive Log (A1:AO1).
  */
 function appendRejectedArchiveFullRow_(ss, sourceHeaders, sourceRow, warnings) {
-  const sheet = ss.getSheetByName(PFIS_SHEET_NAMES.rejectedArchive);
+  const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.rejectedArchive);
   if (!sheet) {
     warnings.push('Rejected & Archive Log sheet not found; archive copy skipped.');
     return;
@@ -8776,7 +8800,7 @@ function appendRejectedArchiveFullRow_(ss, sourceHeaders, sourceRow, warnings) {
   }
   const cArchivedAt = archIdx['archived at'] !== undefined ? archIdx['archived at'] : archIdx['archivedat'];
   if (cArchivedAt !== undefined && cArchivedAt >= 0 && cArchivedAt < lastCol && !String(outRow[cArchivedAt] || '').trim()) {
-    outRow[cArchivedAt] = Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+    outRow[cArchivedAt] = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
   }
   appendSafeRow_(sheet, outRow, 1, [13, 14, 15, 36, 37]);
 }
@@ -8790,7 +8814,7 @@ function appendRejectedArchiveFullRow_(ss, sourceHeaders, sourceRow, warnings) {
  */
 function relinkDuplicateSourcesToSurvivor_(ss, duplicateTxnId, canonicalTxnId, actor, reason, clientReqId, warnings) {
   try {
-    const srcSheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    const srcSheet = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
     if (!srcSheet || srcSheet.getLastRow() < 2) return;
     const values = srcSheet.getDataRange().getValues();
     const colCount = values[0].length;
@@ -8829,7 +8853,7 @@ function relinkDuplicateSourcesToSurvivor_(ss, duplicateTxnId, canonicalTxnId, a
       if (cArch !== -1) srcSheet.getRange(rowNum, cArch + 1).setValue(nextStatus !== 'RECONCILED');
       changeItems.push({
         txnId: canonicalTxnId,
-        targetTable: PFIS_SHEET_NAMES.sources,
+        targetTable: FINORA_SHEET_NAMES.sources,
         actor: actor,
         field: 'Linked Txn ID / Parse Status',
         oldValue: duplicateTxnId + ' / ' + curStatus,
@@ -8840,7 +8864,7 @@ function relinkDuplicateSourcesToSurvivor_(ss, duplicateTxnId, canonicalTxnId, a
     }
     if (changeItems.length) appendChangeLogRows_(ss, changeItems, warnings);
   } catch (err) {
-    pfisLog_('WARN', 'relinkDuplicateSourcesToSurvivor_', '', 'Failed relinking duplicate sources', { duplicateTxnId, canonicalTxnId, err: err.message });
+    finoraLog_('WARN', 'relinkDuplicateSourcesToSurvivor_', '', 'Failed relinking duplicate sources', { duplicateTxnId, canonicalTxnId, err: err.message });
     if (warnings) warnings.push('Duplicate Source Log relink warning: ' + safeErrorMessage_(err));
   }
 }
@@ -8852,7 +8876,7 @@ function syncLinkedConflictSourcesBatch_(ss, txnIds, newStatus, archiveFlag, act
     const idSet = {};
     idList.forEach(id => { idSet[id] = true; });
 
-    const srcSheet = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+    const srcSheet = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
     if (!srcSheet || srcSheet.getLastRow() < 2) return;
     const values = srcSheet.getDataRange().getValues();
     const colCount = values[0].length;
@@ -8882,7 +8906,7 @@ function syncLinkedConflictSourcesBatch_(ss, txnIds, newStatus, archiveFlag, act
       }
       changeItems.push({
         txnId: srcId,
-        targetTable: PFIS_SHEET_NAMES.sources,
+        targetTable: FINORA_SHEET_NAMES.sources,
         actor: actor,
         field: 'parseStatus',
         oldValue: curStatus,
@@ -8895,7 +8919,7 @@ function syncLinkedConflictSourcesBatch_(ss, txnIds, newStatus, archiveFlag, act
       appendChangeLogRows_(ss, changeItems, warnings);
     }
   } catch (err) {
-    pfisLog_('WARN', 'syncLinkedConflictSourcesBatch_', '', 'Failed syncing linked source conflicts', { count: (txnIds || []).length, err: err.message });
+    finoraLog_('WARN', 'syncLinkedConflictSourcesBatch_', '', 'Failed syncing linked source conflicts', { count: (txnIds || []).length, err: err.message });
     if (warnings) warnings.push('Linked Source Log conflict sync warning: ' + safeErrorMessage_(err));
   }
 }
@@ -8905,7 +8929,7 @@ function syncLinkedConflictSources_(ss, txnId, newStatus, archiveFlag, actor, re
 }
 
 function cleanupRejectedArchiveRow_(ss, txnId, warnings) {
-  const archSheet = ss.getSheetByName(PFIS_SHEET_NAMES.rejectedArchive);
+  const archSheet = ss.getSheetByName(FINORA_SHEET_NAMES.rejectedArchive);
   if (!archSheet || archSheet.getLastRow() < 2) return;
   const values = archSheet.getDataRange().getValues();
   const idx = buildHeaderIndex_(values[0]);
@@ -8925,7 +8949,7 @@ function cleanupRejectedArchiveRow_(ss, txnId, warnings) {
 }
 
 function checkIdempotencyCache_(clientReqId) {
-  const raw = CacheService.getScriptCache().get('pfis_req_' + clientReqId);
+  const raw = CacheService.getScriptCache().get('finora_req_' + clientReqId);
   if (!raw) return null;
   try {
     return JSON.parse(raw);
@@ -8949,7 +8973,7 @@ function checkAndRecordRequestId_(clientReqId, compactPayload) {
   try {
     const json = JSON.stringify(compactPayload);
     if (json.length < 95000) {
-      CacheService.getScriptCache().put('pfis_req_' + clientReqId, json, PFIS_IDEMPOTENCY_TTL_SEC);
+      CacheService.getScriptCache().put('finora_req_' + clientReqId, json, FINORA_IDEMPOTENCY_TTL_SEC);
     }
   } catch (e) {
     console.warn('Idempotency cache skip: ' + e.message);
@@ -8962,7 +8986,7 @@ function buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock) {
     try { lock.releaseLock(); } catch (e) {}
   }
   if (req.receiptOnly === true && (cached.transactionId || cached.queueId || typeof cached.updatedCount === 'number')) return buildResponse_(true, 200, Object.assign({}, cached, { idempotentReplay: true, receiptOnly: true }), reqId, warnings, null);
-  const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP({
+  const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
     sessionTicket: req.sessionTicket,
     period: req.period,
     viewMode: req.viewMode
@@ -9046,8 +9070,8 @@ function buildResponse_(success, status, data, requestId, warnings, error) {
     data: data,
     meta: {
       requestId: requestId,
-      generatedAt: Utilities.formatDate(new Date(), PFIS_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),
-      timeZone: PFIS_TIMEZONE,
+      generatedAt: Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX"),
+      timeZone: FINORA_TIMEZONE,
       warnings: warnings || []
     },
     error: error || null
@@ -9089,7 +9113,7 @@ function findCol_(idx, aliases, fallbackIdx, colCount) {
 function formatRawCellForAudit_(val) {
   if (val === null || val === undefined) return '';
   if (val instanceof Date && !isNaN(val.getTime())) {
-    return Utilities.formatDate(val, PFIS_TIMEZONE, 'yyyy-MM-dd');
+    return Utilities.formatDate(val, FINORA_TIMEZONE, 'yyyy-MM-dd');
   }
   return String(val).trim();
 }
@@ -9111,7 +9135,7 @@ function normalizeTxnType_(rawType, signedAmount) {
 }
 
 function getCurrentPeriodKolkata_() {
-  return Utilities.formatDate(new Date(), PFIS_TIMEZONE, 'yyyy-MM');
+  return Utilities.formatDate(new Date(), FINORA_TIMEZONE, 'yyyy-MM');
 }
 
 function normalizePeriod_(val) {
@@ -9143,7 +9167,7 @@ function formatPeriodShort_(period) {
 function formatPeriodCell_(val) {
   if (!val) return '';
   if (val instanceof Date && !isNaN(val.getTime())) {
-    return Utilities.formatDate(val, PFIS_TIMEZONE, 'yyyy-MM');
+    return Utilities.formatDate(val, FINORA_TIMEZONE, 'yyyy-MM');
   }
   const s = String(val).trim();
   if (/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) return s;
@@ -9175,20 +9199,20 @@ function formatPeriodCell_(val) {
 function formatDateCell_(val) {
   if (!val) return '';
   if (val instanceof Date && !isNaN(val.getTime())) {
-    return Utilities.formatDate(val, PFIS_TIMEZONE, 'yyyy-MM-dd');
+    return Utilities.formatDate(val, FINORA_TIMEZONE, 'yyyy-MM-dd');
   }
   const s = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
   const dmy = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})/);
   if (dmy) return dmy[3] + '-' + dmy[2] + '-' + dmy[1];
   const parsed = new Date(s);
-  return !isNaN(parsed.getTime()) ? Utilities.formatDate(parsed, PFIS_TIMEZONE, 'yyyy-MM-dd') : '';
+  return !isNaN(parsed.getTime()) ? Utilities.formatDate(parsed, FINORA_TIMEZONE, 'yyyy-MM-dd') : '';
 }
 
 function formatTimeCell_(val) {
   if (!val) return '';
   if (val instanceof Date && !isNaN(val.getTime())) {
-    return Utilities.formatDate(val, PFIS_TIMEZONE, 'HH:mm:ss');
+    return Utilities.formatDate(val, FINORA_TIMEZONE, 'HH:mm:ss');
   }
   const s = String(val).trim();
   const match = s.match(/(\d{2}:\d{2}:\d{2})/);
@@ -9248,9 +9272,9 @@ function safeErrorMessage_(err) {
 function testMobileBootstrap() {
   console.log('Running testMobileBootstrap...');
   const ticket = issueSessionTicket_();
-  const res = PFIS_MOBILE_GET_BOOTSTRAP({ sessionTicket: ticket });
+  const res = FINORA_MOBILE_GET_BOOTSTRAP({ sessionTicket: ticket });
   if (!res || !res.success) {
-    throw new Error('PFIS_MOBILE_GET_BOOTSTRAP failed: ' + (res ? res.error : 'Empty response'));
+    throw new Error('FINORA_MOBILE_GET_BOOTSTRAP failed: ' + (res ? res.error : 'Empty response'));
   }
   const p = res.data.period;
   const k = res.data.periodAnalytics.datetime[p].kpis;
@@ -9267,7 +9291,7 @@ function testMobileSections() {
   const ticket = issueSessionTicket_();
   const sections = ['spend', 'trends', 'accounts', 'review', 'search'];
   sections.forEach(sec => {
-    const res = PFIS_MOBILE_GET_SECTION({ sessionTicket: ticket, section: sec, months: 6, limit: 10 });
+    const res = FINORA_MOBILE_GET_SECTION({ sessionTicket: ticket, section: sec, months: 6, limit: 10 });
     if (!res || !res.success) {
       throw new Error('Section "' + sec + '" failed: ' + (res ? res.error : 'Empty response'));
     }
@@ -9279,18 +9303,18 @@ function testMobileSections() {
 function testTransactionDetail() {
   console.log('Running testTransactionDetail...');
   const ticket = issueSessionTicket_();
-  const badRes = PFIS_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: ticket });
+  const badRes = FINORA_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: ticket });
   if (!badRes || badRes.success || badRes.status !== 400) {
     throw new Error('Expected 400 validation error when transactionId is omitted.');
   }
 
-  const searchRes = PFIS_MOBILE_GET_SECTION({ sessionTicket: ticket, section: 'search', limit: 1 });
+  const searchRes = FINORA_MOBILE_GET_SECTION({ sessionTicket: ticket, section: 'search', limit: 1 });
   if (!searchRes || !searchRes.success || !searchRes.data.items.length) {
     throw new Error('No sample canonical transaction found in Transaction Log.');
   }
 
   const sampleId = searchRes.data.items[0].transactionId;
-  const res = PFIS_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: ticket, transactionId: sampleId });
+  const res = FINORA_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: ticket, transactionId: sampleId });
   if (!res || !res.success || !res.data || res.data.transactionId !== sampleId) {
     throw new Error('Detail lookup failed for "' + sampleId + '": ' + (res ? res.error : 'Empty response'));
   }
@@ -9337,7 +9361,7 @@ function testEndToEndCrudAndAccounting() {
 
   try {
     // 1. CREATE + IDEMPOTENCY CHECK
-    const createRes = PFIS_MOBILE_CREATE_TXN({
+    const createRes = FINORA_MOBILE_CREATE_TXN({
       sessionTicket: ticket,
       requestId: createReqId,
       period: period,
@@ -9358,7 +9382,7 @@ function testEndToEndCrudAndAccounting() {
     createdId = createRes.data.transactionId;
 
     // Replay same requestId -> must return same transactionId without duplicating
-    const replayRes = PFIS_MOBILE_CREATE_TXN({
+    const replayRes = FINORA_MOBILE_CREATE_TXN({
       sessionTicket: ticket,
       requestId: createReqId,
       period: period,
@@ -9382,7 +9406,7 @@ function testEndToEndCrudAndAccounting() {
     }
 
     // 2. UPDATE + CHANGE LOG VERIFICATION
-    const updateRes = PFIS_MOBILE_UPDATE_TXN({
+    const updateRes = FINORA_MOBILE_UPDATE_TXN({
       sessionTicket: ticket,
       requestId: updateReqId,
       transactionId: createdId,
@@ -9399,7 +9423,7 @@ function testEndToEndCrudAndAccounting() {
       throw new Error('UPDATE failed or changedCount < 2: ' + (updateRes ? updateRes.error : 'no response'));
     }
 
-    const detailRes = PFIS_MOBILE_GET_TRANSACTION_DETAIL({
+    const detailRes = FINORA_MOBILE_GET_TRANSACTION_DETAIL({
       sessionTicket: ticket,
       transactionId: createdId
     });
@@ -9416,7 +9440,7 @@ function testEndToEndCrudAndAccounting() {
     }
 
     // 3. ARCHIVE + RESTORE SYMMETRY VERIFICATION
-    const archRes = PFIS_MOBILE_ARCHIVE_TXN({
+    const archRes = FINORA_MOBILE_ARCHIVE_TXN({
       sessionTicket: ticket,
       requestId: archiveReqId,
       transactionId: createdId,
@@ -9432,7 +9456,7 @@ function testEndToEndCrudAndAccounting() {
       throw new Error('Archived transaction not found in Rejected & Archive Log.');
     }
 
-    const restRes = PFIS_MOBILE_RESTORE_TXN({
+    const restRes = FINORA_MOBILE_RESTORE_TXN({
       sessionTicket: ticket,
       requestId: restoreReqId,
       transactionId: createdId,
@@ -9477,18 +9501,18 @@ function testEndToEndCrudAndAccounting() {
   } finally {
     if (createdId) {
       try {
-        const ss = openPfisSpreadsheet_();
+        const ss = openFinoraSpreadsheet_();
         const sheetsToClean = [
-          PFIS_SHEET_NAMES.transactions,
-          PFIS_SHEET_NAMES.rejectedArchive,
-          PFIS_SHEET_NAMES.changeLog
+          FINORA_SHEET_NAMES.transactions,
+          FINORA_SHEET_NAMES.rejectedArchive,
+          FINORA_SHEET_NAMES.changeLog
         ];
         sheetsToClean.forEach(name => {
           const sh = ss.getSheetByName(name);
           if (!sh || sh.getLastRow() < 2) return;
           const vals = sh.getDataRange().getValues();
           const idx = buildHeaderIndex_(vals[0]);
-          const cTxn = findCol_(idx, ['transaction id', 'txn id'], name === PFIS_SHEET_NAMES.changeLog ? 1 : 0, vals[0].length);
+          const cTxn = findCol_(idx, ['transaction id', 'txn id'], name === FINORA_SHEET_NAMES.changeLog ? 1 : 0, vals[0].length);
           if (cTxn === -1) return;
           for (let r = vals.length - 1; r >= 1; r--) {
             if (String(vals[r][cTxn] || '').trim() === createdId) {
@@ -9496,7 +9520,7 @@ function testEndToEndCrudAndAccounting() {
             }
           }
         });
-        const srcSh = ss.getSheetByName(PFIS_SHEET_NAMES.sources);
+        const srcSh = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
         if (srcSh && srcSh.getLastRow() >= 2) {
           const sVals = srcSh.getDataRange().getValues();
           const sIdx = buildHeaderIndex_(sVals[0]);

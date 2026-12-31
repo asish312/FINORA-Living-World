@@ -117,4 +117,4 @@ FINAL VALIDATION
 - Report the exact tab created and any permission limitation.
 ~~~
 
-The canonical full instructions and extended examples are maintained in the repository file docs/PFIS_HELP_AND_PROMPT_CENTER_v1.0.0.md.
+The canonical full instructions and extended examples are maintained in the repository file docs/FINORA_HELP_AND_PROMPT_CENTER_v1.0.0.md.

@@ -1,14 +1,14 @@
 /**
- * PFIS Mobile Cockpit — Comprehensive Integrity & Verification Suite
+ * FINORA Mobile Cockpit — Comprehensive Integrity & Verification Suite
  *
  * Non-destructive checks for:
  *  1. Live workbook tab presence and flexible alias/synonym header alignment.
- *  2. Period parsing ("MMM YYYY", ISO, DD/MM/YYYY, Date) and PFIS accounting invariants.
+ *  2. Period parsing ("MMM YYYY", ISO, DD/MM/YYYY, Date) and FINORA accounting invariants.
  *  3. Session-ticket auth rejection, Source Log PII isolation, and Index.html bootstrap contract.
  *  4. Existing MobileAdapter.gs bootstrap, section, detail, privacy, and E2E CRUD tests.
  *  5. Reimbursements exclusion, Queue source resolution, Rules upsert, and Accounts CRUD.
  *
- * Run `runAllPfisVerificationTests()` from the Apps Script editor.
+ * Run `runAllFinoraVerificationTests()` from the Apps Script editor.
  */
 
 /**
@@ -16,8 +16,8 @@
  *
  * @returns {Object} Summary of all executed checks.
  */
-function runAllPfisVerificationTests() {
-  console.log('=== Starting PFIS Full Verification Suite ===');
+function runAllFinoraVerificationTests() {
+  console.log('=== Starting FINORA Full Verification Suite ===');
   const results = [];
 
   const suite = [
@@ -45,7 +45,7 @@ function runAllPfisVerificationTests() {
     }
   });
 
-  console.log('=== All ' + results.length + ' PFIS Verification Checks PASSED ===');
+  console.log('=== All ' + results.length + ' FINORA Verification Checks PASSED ===');
   return { success: true, passed: results.length, results: results };
 }
 
@@ -54,10 +54,10 @@ function runAllPfisVerificationTests() {
  * using flexible normalized alias/synonym matching without modifying any data.
  */
 function verifyLiveWorkbookHeaders() {
-  const ss = openPfisSpreadsheet_();
+  const ss = openFinoraSpreadsheet_();
   const expectedSpecs = [
     {
-      sheet: PFIS_SHEET_NAMES.transactions,
+      sheet: FINORA_SHEET_NAMES.transactions,
       columns: [
         { aliases: ['transaction id', 'txn id', 'id'] },
         { aliases: ['datetime', 'date time', 'timestamp', 'date'] },
@@ -84,7 +84,7 @@ function verifyLiveWorkbookHeaders() {
       ]
     },
     {
-      sheet: PFIS_SHEET_NAMES.rejectedArchive,
+      sheet: FINORA_SHEET_NAMES.rejectedArchive,
       columns: [
         { aliases: ['transaction id', 'txn id', 'id'] },
         { aliases: ['datetime', 'date time', 'date'] },
@@ -96,7 +96,7 @@ function verifyLiveWorkbookHeaders() {
       ]
     },
     {
-      sheet: PFIS_SHEET_NAMES.changeLog,
+      sheet: FINORA_SHEET_NAMES.changeLog,
       columns: [
         { aliases: ['change id', 'id'] },
         { aliases: ['transaction id', 'txn id'] },
@@ -111,7 +111,7 @@ function verifyLiveWorkbookHeaders() {
       ]
     },
     {
-      sheet: PFIS_SHEET_NAMES.sources,
+      sheet: FINORA_SHEET_NAMES.sources,
       columns: [
         { aliases: ['source id', 'id'] },
         { aliases: ['received at', 'timestamp', 'date'] },
@@ -125,7 +125,7 @@ function verifyLiveWorkbookHeaders() {
       ]
     },
     {
-      sheet: PFIS_SHEET_NAMES.categories,
+      sheet: FINORA_SHEET_NAMES.categories,
       columns: [
         { aliases: ['category', 'category name'] },
         { aliases: ['active', 'is active', 'enabled'], optional: true },
@@ -134,7 +134,7 @@ function verifyLiveWorkbookHeaders() {
       ]
     },
     {
-      sheet: PFIS_SHEET_NAMES.monthlySummary,
+      sheet: FINORA_SHEET_NAMES.monthlySummary,
       columns: [
         { aliases: ['month', 'period', 'budget month'] },
         { aliases: ['income', 'total income', 'eligible income'] },
@@ -149,7 +149,7 @@ function verifyLiveWorkbookHeaders() {
       ]
     },
     {
-      sheet: PFIS_SHEET_NAMES.cardRecon,
+      sheet: FINORA_SHEET_NAMES.cardRecon,
       columns: [
         { aliases: ['snapshot date', 'date'] },
         { aliases: ['bank'] },
@@ -161,7 +161,7 @@ function verifyLiveWorkbookHeaders() {
       ]
     },
     {
-      sheet: PFIS_SHEET_NAMES.savingsSweep,
+      sheet: FINORA_SHEET_NAMES.savingsSweep,
       columns: [
         { aliases: ['sweep id', 'id'] },
         { aliases: ['date'] },
@@ -172,7 +172,7 @@ function verifyLiveWorkbookHeaders() {
       ]
     },
     {
-      sheet: PFIS_SHEET_NAMES.holidayCalendar,
+      sheet: FINORA_SHEET_NAMES.holidayCalendar,
       columns: [
         { aliases: ['date', 'holiday date'] },
         { aliases: ['calendar group', 'group', 'holiday group', 'calendar', 'region', 'calendar type'], optional: true },
@@ -211,9 +211,9 @@ function verifyLiveWorkbookHeaders() {
   });
 
   // Verify Config's three side-by-side tables (A1:J1, L1:P1, R1:AC1)
-  const cfgSh = ss.getSheetByName(PFIS_SHEET_NAMES.config);
+  const cfgSh = ss.getSheetByName(FINORA_SHEET_NAMES.config);
   if (!cfgSh) {
-    drift.push('Missing sheet: ' + PFIS_SHEET_NAMES.config);
+    drift.push('Missing sheet: ' + FINORA_SHEET_NAMES.config);
   } else {
     const cfgRow = cfgSh.getRange(1, 1, 1, Math.max(29, cfgSh.getLastColumn())).getValues()[0];
     const idxRes = buildHeaderIndex_(cfgRow, 0, 9);
@@ -241,7 +241,7 @@ function verifyLiveWorkbookHeaders() {
 }
 
 /**
- * Verifies period string parsing and core PFIS accounting invariants across
+ * Verifies period string parsing and core FINORA accounting invariants across
  * DateTime, Budget Month, and Income Month view modes.
  */
 function verifyParsersAndAccountingInvariants() {
@@ -312,7 +312,7 @@ function verifySecurityAndPrivacyGuards() {
   }
 
   const ticket = issueSessionTicket_();
-  const boot = PFIS_MOBILE_GET_BOOTSTRAP({ sessionTicket: ticket });
+  const boot = FINORA_MOBILE_GET_BOOTSTRAP({ sessionTicket: ticket });
   if (!boot || !boot.success || !boot.data) {
     throw new Error('Bootstrap failed during security check.');
   }
@@ -356,14 +356,14 @@ function verifySecurityAndPrivacyGuards() {
 }
 
 /**
- * Verifies reimbursements exclusion from eligibleIncome, PFIS_MOBILE_RESOLVE_SOURCE,
- * PFIS_MOBILE_UPSERT_RULE, and PFIS_MOBILE_ADD_ACCOUNT_RECORD, cleaning up synthetic rows in finally.
+ * Verifies reimbursements exclusion from eligibleIncome, FINORA_MOBILE_RESOLVE_SOURCE,
+ * FINORA_MOBILE_UPSERT_RULE, and FINORA_MOBILE_ADD_ACCOUNT_RECORD, cleaning up synthetic rows in finally.
  */
 function verifyQueueAccountsAndReimbursements() {
   console.log('Running verifyQueueAccountsAndReimbursements...');
   const ticket = issueSessionTicket_();
   const period = getCurrentPeriodKolkata_();
-  const ss = openPfisSpreadsheet_();
+  const ss = openFinoraSpreadsheet_();
   const syntheticSourceId = 'SRC-TEST-' + Utilities.getUuid().slice(0, 8).toUpperCase();
   const reqResolve = 'ver-resolve-' + Utilities.getUuid();
   const reqRule = 'ver-rule-' + Utilities.getUuid();
@@ -385,7 +385,7 @@ function verifyQueueAccountsAndReimbursements() {
       throw new Error('Reimbursements exclusion failed: ' + JSON.stringify(agg));
     }
 
-    // 2. PFIS_MOBILE_GET_SOURCE_DETAIL + PFIS_MOBILE_RESOLVE_SOURCE (IGNORE)
+    // 2. FINORA_MOBILE_GET_SOURCE_DETAIL + FINORA_MOBILE_RESOLVE_SOURCE (IGNORE)
     appendSourceLogRow_(ss, {
       sourceId: syntheticSourceId,
       receivedAt: period + '-01T10:00:00+05:30',
@@ -407,12 +407,12 @@ function verifyQueueAccountsAndReimbursements() {
       batchId: 'BATCH-TEST'
     }, []);
 
-    const srcDetail = PFIS_MOBILE_GET_SOURCE_DETAIL({ sessionTicket: ticket, sourceId: syntheticSourceId });
+    const srcDetail = FINORA_MOBILE_GET_SOURCE_DETAIL({ sessionTicket: ticket, sourceId: syntheticSourceId });
     if (!srcDetail || !srcDetail.success || srcDetail.data.sourceId !== syntheticSourceId) {
-      throw new Error('PFIS_MOBILE_GET_SOURCE_DETAIL failed.');
+      throw new Error('FINORA_MOBILE_GET_SOURCE_DETAIL failed.');
     }
 
-    const resolveRes = PFIS_MOBILE_RESOLVE_SOURCE({
+    const resolveRes = FINORA_MOBILE_RESOLVE_SOURCE({
       sessionTicket: ticket,
       requestId: reqResolve,
       sourceId: syntheticSourceId,
@@ -421,11 +421,11 @@ function verifyQueueAccountsAndReimbursements() {
       reason: 'Verification test ignore'
     });
     if (!resolveRes || !resolveRes.success || resolveRes.data.action !== 'IGNORE') {
-      throw new Error('PFIS_MOBILE_RESOLVE_SOURCE failed: ' + (resolveRes ? resolveRes.error : 'no response'));
+      throw new Error('FINORA_MOBILE_RESOLVE_SOURCE failed: ' + (resolveRes ? resolveRes.error : 'no response'));
     }
 
-    // 3. PFIS_MOBILE_UPSERT_RULE
-    const ruleRes = PFIS_MOBILE_UPSERT_RULE({
+    // 3. FINORA_MOBILE_UPSERT_RULE
+    const ruleRes = FINORA_MOBILE_UPSERT_RULE({
       sessionTicket: ticket,
       requestId: reqRule,
       period: period,
@@ -438,12 +438,12 @@ function verifyQueueAccountsAndReimbursements() {
       reason: 'Verification rule test'
     });
     if (!ruleRes || !ruleRes.success || !ruleRes.data.ruleId) {
-      throw new Error('PFIS_MOBILE_UPSERT_RULE failed: ' + (ruleRes ? ruleRes.error : 'no response'));
+      throw new Error('FINORA_MOBILE_UPSERT_RULE failed: ' + (ruleRes ? ruleRes.error : 'no response'));
     }
     ruleId = ruleRes.data.ruleId;
 
-    // 4. PFIS_MOBILE_ADD_ACCOUNT_RECORD (CARD_RECON & SAVINGS_SWEEP)
-    const reconRes = PFIS_MOBILE_ADD_ACCOUNT_RECORD({
+    // 4. FINORA_MOBILE_ADD_ACCOUNT_RECORD (CARD_RECON & SAVINGS_SWEEP)
+    const reconRes = FINORA_MOBILE_ADD_ACCOUNT_RECORD({
       sessionTicket: ticket,
       requestId: reqRecon,
       recordType: 'CARD_RECON',
@@ -461,7 +461,7 @@ function verifyQueueAccountsAndReimbursements() {
     }
     reconId = reconRes.data.recordId;
 
-    const sweepRes = PFIS_MOBILE_ADD_ACCOUNT_RECORD({
+    const sweepRes = FINORA_MOBILE_ADD_ACCOUNT_RECORD({
       sessionTicket: ticket,
       requestId: reqSweep,
       recordType: 'SAVINGS_SWEEP',
@@ -499,11 +499,11 @@ function verifyQueueAccountsAndReimbursements() {
     };
 
     try {
-      deleteByHeaderOrFallback(PFIS_SHEET_NAMES.sources, ['source id', 'id'], 0, [syntheticSourceId]);
-      deleteByHeaderOrFallback(PFIS_SHEET_NAMES.rules, ['rule id', 'id'], 13, [ruleId]);
-      deleteByHeaderOrFallback(PFIS_SHEET_NAMES.cardRecon, ['recon id', 'reconciliation id', 'snapshot id', 'id'], 0, [reconId]);
-      deleteByHeaderOrFallback(PFIS_SHEET_NAMES.savingsSweep, ['sweep id', 'id'], 0, [sweepId]);
-      deleteByHeaderOrFallback(PFIS_SHEET_NAMES.changeLog, ['transaction id', 'txn id'], 1, cleanIds);
+      deleteByHeaderOrFallback(FINORA_SHEET_NAMES.sources, ['source id', 'id'], 0, [syntheticSourceId]);
+      deleteByHeaderOrFallback(FINORA_SHEET_NAMES.rules, ['rule id', 'id'], 13, [ruleId]);
+      deleteByHeaderOrFallback(FINORA_SHEET_NAMES.cardRecon, ['recon id', 'reconciliation id', 'snapshot id', 'id'], 0, [reconId]);
+      deleteByHeaderOrFallback(FINORA_SHEET_NAMES.savingsSweep, ['sweep id', 'id'], 0, [sweepId]);
+      deleteByHeaderOrFallback(FINORA_SHEET_NAMES.changeLog, ['transaction id', 'txn id'], 1, cleanIds);
     } catch (cleanupErr) {
       console.warn('Cleanup warning in verifyQueueAccountsAndReimbursements: ' + cleanupErr.message);
     }
@@ -553,7 +553,7 @@ function verifyCompanionConfigAndContext() {
   }
 
   const ticket = issueSessionTicket_();
-  const boot = PFIS_MOBILE_GET_BOOTSTRAP({ sessionTicket: ticket });
+  const boot = FINORA_MOBILE_GET_BOOTSTRAP({ sessionTicket: ticket });
   if (!boot || !boot.success || !boot.data || !boot.data.companionConfig || !boot.data.companionPreferences) {
     throw new Error('Bootstrap missing companionConfig or companionPreferences.');
   }

@@ -115,8 +115,8 @@ function createHarness(opts = {}) {
 
   vm.runInContext(mdsSrc, ctx, { filename: 'MobileDataService.gs' });
   vm.runInContext(codeSrc, ctx, { filename: 'code.gs' });
-  if (props.SPREADSHEET_ID === undefined && props.PFIS_SPREADSHEET_ID === undefined) {
-    props.PFIS_SPREADSHEET_ID = 'synthetic-sheet-id';
+  if (props.SPREADSHEET_ID === undefined && props.FINORA_SPREADSHEET_ID === undefined) {
+    props.FINORA_SPREADSHEET_ID = 'synthetic-sheet-id';
   }
   return {
     ctx,
@@ -129,9 +129,9 @@ function createHarness(opts = {}) {
   };
 }
 
-test('invalid PFIS_ALLOWED_EMAILS fails closed with FN-AUTH-01 and redirects', () => {
+test('invalid FINORA_ALLOWED_EMAILS fails closed with FN-AUTH-01 and redirects', () => {
   for (const bad of ['not-an-email', '*@example.com', 'valid@example.com, bad', ',,,']) {
-    const h = createHarness({ props: { PFIS_ALLOWED_EMAILS: bad } });
+    const h = createHarness({ props: { FINORA_ALLOWED_EMAILS: bad } });
     assert.throws(() => h.ctx.assertOwnerAccess_(), err => err.authCode === 'FN-AUTH-01' && /Unauthorized/.test(err.message));
     const res = h.ctx.doGet({ parameter: {} });
     assert.equal(res.title, 'FINORA — Redirecting');
@@ -146,9 +146,9 @@ test('unreadable Script Properties fail closed with FN-AUTH-01', () => {
   assert.throws(() => h.ctx.assertOwnerAccess_(), err => err.authCode === 'FN-AUTH-01');
 });
 
-test('empty active user fails closed with FN-AUTH-02 even with PFIS_ALLOW_EMPTY_ACTIVE_USER=TRUE', () => {
+test('empty active user fails closed with FN-AUTH-02 even with FINORA_ALLOW_EMPTY_ACTIVE_USER=TRUE', () => {
   const h = createHarness({
-    props: { PFIS_ALLOW_EMPTY_ACTIVE_USER: 'TRUE' },
+    props: { FINORA_ALLOW_EMPTY_ACTIVE_USER: 'TRUE' },
     session: { effective: 'owner@example.com', active: '' }
   });
   assert.throws(() => h.ctx.assertOwnerAccess_(), err => err.authCode === 'FN-AUTH-02');
@@ -159,12 +159,12 @@ test('empty active user fails closed with FN-AUTH-02 even with PFIS_ALLOW_EMPTY_
   assert.match(res.html, /target="_top"/);
 });
 
-test('unlisted user with PFIS_ALLOWED_EMAILS fails with FN-AUTH-03 and does not leak email in logs or HTML', () => {
+test('unlisted user with FINORA_ALLOWED_EMAILS fails with FN-AUTH-03 and does not leak email in logs or HTML', () => {
   const h = createHarness({
-    props: { PFIS_ALLOWED_EMAILS: 'partner@example.com, FAMILY@example.com ' },
+    props: { FINORA_ALLOWED_EMAILS: 'partner@example.com, FAMILY@example.com ' },
     session: { effective: 'owner@example.com', active: 'intruder.secret@other.example' }
   });
-  assert.throws(() => h.ctx.assertOwnerAccess_(), err => err.authCode === 'FN-AUTH-03' && /PFIS_ALLOWED_EMAILS/.test(err.message));
+  assert.throws(() => h.ctx.assertOwnerAccess_(), err => err.authCode === 'FN-AUTH-03' && /FINORA_ALLOWED_EMAILS/.test(err.message));
   const res = h.ctx.doGet({ parameter: {} });
   assert.equal(res.title, 'FINORA — Redirecting');
   assert.match(res.html, /https:\/\/finora\.hello-ishavipanda\.workers\.dev\//);
@@ -195,25 +195,25 @@ test('WORLD_ALLOWED_USERS denial redirects with FN-AUTH-05', () => {
   assert.match(res.html, /FN-AUTH-05/);
 });
 
-test('UNAUTH_REDIRECT_URL takes precedence over legacy PFIS_UNAUTH_REDIRECT_URL and validates https', () => {
+test('UNAUTH_REDIRECT_URL takes precedence over legacy FINORA_UNAUTH_REDIRECT_URL and validates https', () => {
   const unified = createHarness({
     props: {
       UNAUTH_REDIRECT_URL: 'https://unified.example/go',
-      PFIS_UNAUTH_REDIRECT_URL: 'https://legacy.example/go'
+      FINORA_UNAUTH_REDIRECT_URL: 'https://legacy.example/go'
     },
     session: { effective: 'owner@example.com', active: 'stranger@example.com' }
   });
   assert.match(unified.ctx.doGet({ parameter: {} }).html, /https:\/\/unified\.example\/go/);
 
   const custom = createHarness({
-    props: { PFIS_UNAUTH_REDIRECT_URL: 'https://example.com/welcome' },
+    props: { FINORA_UNAUTH_REDIRECT_URL: 'https://example.com/welcome' },
     session: { effective: 'owner@example.com', active: 'stranger@example.com' }
   });
   assert.match(custom.ctx.doGet({ parameter: {} }).html, /https:\/\/example\.com\/welcome/);
 
   for (const unsafe of ['javascript:alert(1)', 'http://insecure.example/', 'https://bad"url<x>']) {
     const h = createHarness({
-      props: { PFIS_UNAUTH_REDIRECT_URL: unsafe },
+      props: { FINORA_UNAUTH_REDIRECT_URL: unsafe },
       session: { effective: 'owner@example.com', active: 'stranger@example.com' }
     });
     const html = h.ctx.doGet({ parameter: {} }).html;
@@ -232,7 +232,7 @@ test('non-auth render error shows Load Error page instead of redirecting', () =>
 
 test('authorized owner and allowlisted users render app and log only when FINORA_ACCESS_LOG=TRUE', () => {
   const noLog = createHarness({
-    props: { PFIS_ALLOWED_EMAILS: 'partner@example.com' },
+    props: { FINORA_ALLOWED_EMAILS: 'partner@example.com' },
     session: { effective: 'owner@example.com', active: 'partner@example.com' }
   });
   const okRes = noLog.ctx.doGet({ parameter: {} });
@@ -242,7 +242,7 @@ test('authorized owner and allowlisted users render app and log only when FINORA
   assert.equal(okRes.html, '<html>ok</html>');
 
   const withLog = createHarness({
-    props: { FINORA_ACCESS_LOG: 'TRUE', PFIS_ALLOWED_EMAILS: 'partner@example.com' },
+    props: { FINORA_ACCESS_LOG: 'TRUE', FINORA_ALLOWED_EMAILS: 'partner@example.com' },
     session: { effective: 'owner@example.com', active: 'partner@example.com' }
   });
   withLog.ctx.doGet({ parameter: {} });
@@ -280,4 +280,23 @@ test('appsscript.json pins USER_DEPLOYING and MYSELF', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/mobile-app/appsscript.json'), 'utf8'));
   assert.equal(manifest.webapp.executeAs, 'USER_DEPLOYING');
   assert.equal(manifest.webapp.access, 'MYSELF');
+});
+
+test('FINORA rename preserves prior allowlists, privacy flags and a single context tab',()=>{
+  const h=createHarness();
+  const old=vm.runInContext('FINORA_LEGACY_PROPERTY_PREFIX',h.ctx);
+  assert.notEqual(old,'FINORA_');
+  h.props[old+'ALLOWED_EMAILS']='bad-address';
+  assert.throws(()=>h.ctx.assertOwnerAccess_(),err=>err.authCode==='FN-AUTH-01');
+  h.props[old+'HIDE_INCOME']='TRUE';
+  h.props[old+'AI_ENABLED']='FALSE';
+  assert.equal(h.ctx.getMobilePrivacySettings_().hideIncome,true);
+  assert.equal(h.ctx.getMobilePrivacySettings_().aiEnabled,false);
+  h.props.FINORA_HIDE_INCOME='FALSE';
+  assert.equal(h.ctx.getMobilePrivacySettings_().hideIncome,false);
+  const sheets={[old+'Context']:{label:'existing'}};
+  const book={getSheetByName:n=>sheets[n]||null};
+  assert.equal(h.ctx.finoraContextSheet_(book).label,'existing');
+  sheets.FINORA_Context={label:'current'};
+  assert.equal(h.ctx.finoraContextSheet_(book).label,'current');
 });

@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" role="img" aria-labelledby="title desc">
-<title id="title">PFIS evidence and data quality analytics — synthetic demo</title>
+<title id="title">FINORA evidence and data quality analytics — synthetic demo</title>
 <desc id="desc">Illustrative notification processing funnel, source channel mix, review queue, completeness metrics and duplicate-control trend.</desc>
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0d172b"/><stop offset="1" stop-color="#1e304c"/></linearGradient>
 <style>.ui{font-family:Inter,Segoe UI,Arial,sans-serif}.w{fill:#f7f9ff}.m{fill:#9bacc8}.card{fill:#14243d;stroke:#304765;stroke-width:1.4}.h{font-size:22px;font-weight:750}.sub{font-size:14px}.sm{font-size:15px}.tiny{font-size:12px}.grid{stroke:#354b69;stroke-width:1}</style></defs>
 <rect width="1600" height="1080" rx="30" fill="url(#bg)"/>
 <rect x="34" y="28" width="1532" height="112" rx="22" fill="#243858"/>
-<g class="ui"><text x="70" y="76" fill="#7bdcca" font-size="13" font-weight="800" letter-spacing="2">PFIS · DATA QUALITY &amp; EVIDENCE</text><text x="70" y="111" class="w" font-size="30" font-weight="850">Confidence comes from traceable evidence</text><text x="1528" y="82" text-anchor="end" class="m sm">Source coverage · Review state · Reconciliation</text><text x="1528" y="108" text-anchor="end" fill="#f1c17c" class="tiny" font-weight="800">SYNTHETIC DEMO ONLY</text></g>
+<g class="ui"><text x="70" y="76" fill="#7bdcca" font-size="13" font-weight="800" letter-spacing="2">FINORA · DATA QUALITY &amp; EVIDENCE</text><text x="70" y="111" class="w" font-size="30" font-weight="850">Confidence comes from traceable evidence</text><text x="1528" y="82" text-anchor="end" class="m sm">Source coverage · Review state · Reconciliation</text><text x="1528" y="108" text-anchor="end" fill="#f1c17c" class="tiny" font-weight="800">SYNTHETIC DEMO ONLY</text></g>
 <!-- funnel -->
 <rect class="card" x="34" y="164" width="740" height="390" rx="20"/>
 <g class="ui"><text x="66" y="209" class="w h">From alert to trusted record</text><text x="66" y="235" class="m sub">Illustrative processing funnel: source alerts are not the same as unique transactions.</text></g>

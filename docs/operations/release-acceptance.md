@@ -7,7 +7,7 @@ Source release: v1.0.0 read-only core with targeted hardening. Feature developme
 - Verify the latest runtime/test diff and the two CI suites. Run Node.js 22: `node --test tests/transaction-engine/*.test.js` and `node tests/mobile-app/companion.test.js`.
 - Back up the private workbook and both deployed Apps Script versions. Create an isolated synthetic staging workbook and two separate script projects. Do not use the public demo as a runtime datastore.
 - Configure secrets and owner access using Deployment. Never disclose real IDs, tokens, endpoints or workbook rows in reports.
-- Run `PFIS_VALIDATE()`, isolated `PFIS_RUN_ALL_PREFLIGHT_TESTS()`, and mobile `runAllPfisVerificationTests()`. Confirm cleanup and record any skipped cases.
+- Run `FINORA_VALIDATE()`, isolated `FINORA_RUN_ALL_PREFLIGHT_TESTS()`, and mobile `runAllFinoraVerificationTests()`. Confirm cleanup and record any skipped cases.
 
 ## Gate 2 — Ingestion and accounting
 

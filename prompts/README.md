@@ -4,7 +4,7 @@ Prompts are grouped by the job they perform. Use them only for the named workflo
 
 | Prompt | Used by | Run it when |
 |---|---|---|
-| [iOS transaction capture](capture/ios-transaction-capture.md) | AI/Text actions inside Apple Shortcuts | Each incoming SMS/email extraction, and when the backend requests classification |
+| [iOS transaction capture](capture/ios-transaction-capture.md) | AI/Text actions inside Apple Shortcuts | Extract a completed event, then classify a purpose only when FINORA supplies a nonempty prompt |
 | [Card-payment rules](classification/card-payment-rules.md) | Gemini with the private workbook | Reviewing or configuring deterministic card-settlement rules |
 | [Daily transaction verifier](gemini/daily-transaction-verifier.md) | Scheduled Gemini workflow with authorised Gmail/Sheets access | Checking source-to-ledger coverage and reporting exceptions |
 | [Spreadsheet repair](gemini/spreadsheet-repair.md) | Gemini with the private workbook | Inspecting formulas, views, labels and dashboard logic |

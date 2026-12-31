@@ -86,11 +86,11 @@ The illustrations below explain how FINORA connects money flows, spending patter
 
 | Money flow and performance | Spending patterns |
 |---|---|
-| ![Financial Performance](assets/images/pfis-demo-financial-performance.svg) | ![Spending Patterns](assets/images/pfis-demo-spending-patterns.svg) |
+| ![Financial Performance](assets/images/finora-demo-financial-performance.svg) | ![Spending Patterns](assets/images/finora-demo-spending-patterns.svg) |
 
 | Planned and verified savings | Data quality |
 |---|---|
-| ![Budget Sweep](assets/images/pfis-demo-budget-sweep.svg) | ![Data Quality](assets/images/pfis-demo-data-quality.svg) |
+| ![Budget Sweep](assets/images/finora-demo-budget-sweep.svg) | ![Data Quality](assets/images/finora-demo-data-quality.svg) |
 
 </details>
 
@@ -166,7 +166,7 @@ flowchart LR
 |---|---|---|
 | **Ingestion & Accounting Engine** | [TransactionEngine.gs](../src/transaction-engine/TransactionEngine.gs) | Deterministic SMS/email parsing, deduplication, rules engine, card settlement pairing, and audit logging. |
 | **Web App Backend & API** | [code.gs](../src/mobile-app/code.gs), [MobileDataService.gs](../src/mobile-app/MobileDataService.gs) | Session ticket auth, period analytics, trajectories, forecasts, stress tests, and ledger CRUD endpoints. |
-| **Optional AI & Context** | [AIAdvisor.gs](../src/mobile-app/AIAdvisor.gs) | Optional Gemini integration (`PFIS_AI_ENABLED` / `GEMINI_API_KEY`) grounded in server-owned ledger evidence, calculated facts and explicitly labelled saved preferences; no model-generated financial writes. |
+| **Optional AI & Context** | [AIAdvisor.gs](../src/mobile-app/AIAdvisor.gs) | Optional Gemini integration (`FINORA_AI_ENABLED` / `GEMINI_API_KEY`) grounded in server-owned ledger evidence, calculated facts and explicitly labelled saved preferences; no model-generated financial writes. |
 | **Frontend Application** | [Index.html](../src/mobile-app/Index.html) | Responsive dark/light web & mobile UI, ECharts visualizations, progressive loading, and optional Guardian. |
 | **Verification Suites** | [companion.test.js](../tests/mobile-app/companion.test.js), [VerificationSuite.gs](../tests/mobile-app/VerificationSuite.gs), [PreflightTests.gs](../tests/transaction-engine/PreflightTests.gs) | Automated JS syntax, backend parser, DOM/state regression checks, and Apps Script preflight suites. |
 
@@ -206,8 +206,8 @@ Run with Node.js 22, matching repository CI. Covers synthetic ingestion/authenti
 ### 2. Deploy to Google Apps Script
 1. Open the standalone Apps Script project bound/connected to your private FINORA Google Sheet ([Deployment Guide](deployment.md)).
 2. Copy `src/mobile-app/code.gs`, `MobileDataService.gs`, `AIAdvisor.gs`, and `Index.html` into the Mobile Web App Apps Script project (and keep `TransactionEngine.gs` in the ingestion script project).
-3. Run `runAllPfisVerificationTests()` inside Apps Script ([VerificationSuite.gs](../tests/mobile-app/VerificationSuite.gs)) before creating a new Web App deployment.
-4. *(Optional)* Set `GEMINI_API_KEY` in Script Properties and enable `PFIS_AI_ENABLED`. `PFIS_HIDE_INCOME` blocks external AI; `PFIS_MASK_DEFAULT` is display masking. Deploy matching source files together and follow the [release acceptance checklist](operations/release-acceptance.md).
+3. Run `runAllFinoraVerificationTests()` inside Apps Script ([VerificationSuite.gs](../tests/mobile-app/VerificationSuite.gs)) before creating a new Web App deployment.
+4. *(Optional)* Set `GEMINI_API_KEY` in Script Properties and enable `FINORA_AI_ENABLED`. `FINORA_HIDE_INCOME` blocks external AI; `FINORA_MASK_DEFAULT` is display masking. Deploy matching source files together and follow the [release acceptance checklist](operations/release-acceptance.md).
 
 ---
 
@@ -239,7 +239,7 @@ Proactive insights, consent-based financial working memory, bounded multi-step i
 
 - Your live Google Sheets workbook stays completely private and must never be committed to Git.
 - Never commit bank exports, `.xlsx`/`.csv` files, `.clasp.json`, Script Properties, deployment URLs, or API tokens. [.gitignore](../.gitignore) is a guardrail, not a secret scanner.
-- Public compatibility contract preserves **v1.0.0** backend API names and `PFIS` action prefixes ([Security & Privacy](security-and-privacy.md)).
+- The mobile client and server use matching `FINORA_MOBILE_*` functions. Upgrade them together using the [deployment notes](deployment.md#compatibility-notes).
 
 ---
 

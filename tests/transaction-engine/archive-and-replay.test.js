@@ -47,11 +47,11 @@ function makeEngineCtx(sheetsMap = {}, props = {}) {
     }
   });
   vm.runInContext(engineSrc, ctx);
-  ctx.pfisGetSpreadsheet = () => ({
+  ctx.finoraGetSpreadsheet = () => ({
     getSheetByName: name => sheetsMap[name] || null,
     getSheets: () => Object.values(sheetsMap)
   });
-  ctx.pfisGetRequiredSheet = name => {
+  ctx.finoraGetRequiredSheet = name => {
     if (!sheetsMap[name]) throw new Error('Missing sheet: ' + name);
     return sheetsMap[name];
   };
@@ -124,16 +124,16 @@ test('secondary receipts set silentReceipt=true and use calm displayText', () =>
     sourceCount: 2, sourceTypes: ['SMS', 'EMAIL'], verificationStatus: 'VERIFIED'
   };
   for (const status of ['RECONCILED', 'IDEMPOTENT_REPLAY', 'DUPLICATE_SUPPRESSED']) {
-    const res = ctx.pfisBuildIngestResponse(tx, 'req-1', 'EMAIL', status, 'SRC-1');
+    const res = ctx.finoraBuildIngestResponse(tx, 'req-1', 'EMAIL', status, 'SRC-1');
     assert.equal(res.nextAction, 'SHOW_RECEIPT');
     assert.equal(res.silentReceipt, true, status + ' must set silentReceipt=true');
-    const text = ctx.pfisBuildDisplayText(res);
+    const text = ctx.finoraBuildDisplayText(res);
     assert.ok(!/DETAILS STILL NEEDED/i.test(text), status + ' displayText must not ask for details: ' + text);
     assert.ok(/NO ACTION NEEDED/i.test(text), status + ' displayText must indicate no action needed: ' + text);
   }
-  const accepted = ctx.pfisBuildIngestResponse(tx, 'req-2', 'SMS', 'ACCEPTED', 'SRC-0');
+  const accepted = ctx.finoraBuildIngestResponse(tx, 'req-2', 'SMS', 'ACCEPTED', 'SRC-0');
   assert.notEqual(accepted.silentReceipt, true);
-  assert.match(ctx.pfisBuildDisplayText(accepted), /DETAILS NEEDED/i);
+  assert.match(ctx.finoraBuildDisplayText(accepted), /DETAILS NEEDED/i);
 });
 
 test('archivedFlag guard protects active DUPLICATE_SUPPRESSED, RESOLVED, and NON_FINANCIAL_IGNORED rows', () => {
@@ -143,47 +143,47 @@ test('archivedFlag guard protects active DUPLICATE_SUPPRESSED, RESOLVED, and NON
   });
 
   // Active-survivor DUPLICATE_SUPPRESSED with archivedFlag=TRUE must NOT be treated as rejected archive.
-  assert.equal(ctx.pfisIsArchivedRejectedSource_({ parseStatus: 'DUPLICATE_SUPPRESSED', archivedFlag: true, linkedTxnId: '202612-060' }), false);
+  assert.equal(ctx.finoraIsArchivedRejectedSource_({ parseStatus: 'DUPLICATE_SUPPRESSED', archivedFlag: true, linkedTxnId: '202612-060' }), false);
   // Active RESOLVED with archivedFlag=TRUE must NOT be treated as rejected archive.
-  assert.equal(ctx.pfisIsArchivedRejectedSource_({ parseStatus: 'RESOLVED', archivedFlag: true, linkedTxnId: '202612-103' }), false);
+  assert.equal(ctx.finoraIsArchivedRejectedSource_({ parseStatus: 'RESOLVED', archivedFlag: true, linkedTxnId: '202612-103' }), false);
   // NON_FINANCIAL_IGNORED OTP with archivedFlag=TRUE must NOT be treated as rejected archive.
-  assert.equal(ctx.pfisIsArchivedRejectedSource_({ parseStatus: 'NON_FINANCIAL_IGNORED', archivedFlag: true, linkedTxnId: '' }), false);
+  assert.equal(ctx.finoraIsArchivedRejectedSource_({ parseStatus: 'NON_FINANCIAL_IGNORED', archivedFlag: true, linkedTxnId: '' }), false);
   // Explicit REJECTED status IS treated as archived/rejected.
-  assert.equal(ctx.pfisIsArchivedRejectedSource_({ parseStatus: 'REJECTED', archivedFlag: false, linkedTxnId: '202612-054' }), true);
+  assert.equal(ctx.finoraIsArchivedRejectedSource_({ parseStatus: 'REJECTED', archivedFlag: false, linkedTxnId: '202612-054' }), true);
   // Archived ACCEPTED pointing to missing active row IS treated as archived/rejected.
-  assert.equal(ctx.pfisIsArchivedRejectedSource_({ parseStatus: 'ACCEPTED', archivedFlag: true, linkedTxnId: '202612-054' }), true);
+  assert.equal(ctx.finoraIsArchivedRejectedSource_({ parseStatus: 'ACCEPTED', archivedFlag: true, linkedTxnId: '202612-054' }), true);
   // Archived ACCEPTED pointing to an ACTIVE row is NOT treated as archived/rejected.
-  assert.equal(ctx.pfisIsArchivedRejectedSource_({ parseStatus: 'ACCEPTED', archivedFlag: true, linkedTxnId: '202612-060' }), false);
+  assert.equal(ctx.finoraIsArchivedRejectedSource_({ parseStatus: 'ACCEPTED', archivedFlag: true, linkedTxnId: '202612-060' }), false);
 });
 
-test('pfisReplayResponse returns ARCHIVED_REPLAY for rejected/archived sources and keeps NON_FINANCIAL_IGNORED distinct', () => {
+test('finoraReplayResponse returns ARCHIVED_REPLAY for rejected/archived sources and keeps NON_FINANCIAL_IGNORED distinct', () => {
   const ctx = makeEngineCtx({
     'Transaction Log': makeSheet('Transaction Log', ['Transaction ID'], []),
     'Source Log': makeSheet('Source Log', Array(22).fill('H'))
   });
-  const arch = ctx.pfisReplayResponse({ sourceId: 'SRC-R1', parseStatus: 'REJECTED', archivedFlag: true, linkedTxnId: '202612-054' }, 'req-r');
+  const arch = ctx.finoraReplayResponse({ sourceId: 'SRC-R1', parseStatus: 'REJECTED', archivedFlag: true, linkedTxnId: '202612-054' }, 'req-r');
   assert.equal(arch.success, true);
   assert.equal(arch.status, 'ARCHIVED_REPLAY');
   assert.equal(arch.previousStatus, 'REJECTED');
   assert.equal(arch.nextAction, 'SHOW_RECEIPT');
   assert.equal(arch.silentReceipt, true);
 
-  const otp = ctx.pfisReplayResponse({ sourceId: 'SRC-OTP', parseStatus: 'NON_FINANCIAL_IGNORED', archivedFlag: true, linkedTxnId: '' }, 'req-o');
+  const otp = ctx.finoraReplayResponse({ sourceId: 'SRC-OTP', parseStatus: 'NON_FINANCIAL_IGNORED', archivedFlag: true, linkedTxnId: '' }, 'req-o');
   assert.equal(otp.status, 'NON_FINANCIAL_IGNORED');
   assert.equal(otp.silentReceipt, true);
 });
 
-test('pfisGetSourceCache keeps active DUPLICATE_SUPPRESSED rows with archivedFlag=TRUE and excludes other archived rows', () => {
+test('finoraGetSourceCache keeps active DUPLICATE_SUPPRESSED rows with archivedFlag=TRUE and excludes other archived rows', () => {
   const srcHeaders = ['Source ID','Received At','Source Type','Sender','Subject','Raw Body','Source Hash','Parser Version','Parse Status','Extracted Amount','Extracted Date','Extracted Date Precision','Extracted Account/Card Identifier','Extracted Merchant','Extracted Reference No','Linked Txn ID','Ingested At','Processing Error','Archived Flag','Notes','Request ID','Batch ID'];
   const srcRow1 = Array(22).fill(''); srcRow1[0] = 'SRC-1'; srcRow1[2] = 'SMS'; srcRow1[8] = 'DUPLICATE_SUPPRESSED'; srcRow1[11] = 'DATETIME'; srcRow1[15] = '202612-060'; srcRow1[18] = true;
   const srcRow2 = Array(22).fill(''); srcRow2[0] = 'SRC-2'; srcRow2[2] = 'EMAIL'; srcRow2[8] = 'ACCEPTED'; srcRow2[11] = 'DATETIME'; srcRow2[15] = '202612-054'; srcRow2[18] = true;
   const ctx = makeEngineCtx({ 'Source Log': makeSheet('Source Log', srcHeaders, [srcRow1, srcRow2]) });
-  const cache = ctx.pfisGetSourceCache();
+  const cache = ctx.finoraGetSourceCache();
   assert.equal((cache.byTransaction['202612-060'] || []).length, 1, 'active DUPLICATE_SUPPRESSED evidence must remain');
   assert.equal((cache.byTransaction['202612-054'] || []).length, 0, 'archived ACCEPTED source must be excluded');
 });
 
-test('pfisDataIntegritySummary separates archivedSourceLinks from brokenSourceLinks', () => {
+test('finoraDataIntegritySummary separates archivedSourceLinks from brokenSourceLinks', () => {
   const txHeaders = Array(29).fill('H'); txHeaders[0] = 'Transaction ID';
   const srcHeaders = Array(22).fill('H'); srcHeaders[0] = 'Source ID'; srcHeaders[8] = 'Parse Status'; srcHeaders[15] = 'Linked Txn ID'; srcHeaders[18] = 'Archived Flag';
   const s1 = Array(22).fill(''); s1[0] = 'S1'; s1[8] = 'ACCEPTED'; s1[15] = 'ARCH-1'; s1[18] = false; // in archive -> archivedSourceLinks
@@ -194,7 +194,7 @@ test('pfisDataIntegritySummary separates archivedSourceLinks from brokenSourceLi
     'Rejected & Archive Log': makeSheet('Rejected & Archive Log', txHeaders, [['ARCH-1']]),
     'Source Log': makeSheet('Source Log', srcHeaders, [s1, s2, s3])
   });
-  const summary = ctx.pfisDataIntegritySummary();
+  const summary = ctx.finoraDataIntegritySummary();
   assert.equal(summary.archivedSourceLinks, 2);
   assert.equal(summary.brokenSourceLinks, 1);
   assert.equal(summary.warnings.length, 1);
@@ -204,19 +204,19 @@ test('pfisDataIntegritySummary separates archivedSourceLinks from brokenSourceLi
 test('Change Log ID cache reads column A only once per request across multiple appends', () => {
   const chgSheet = makeSheet('Change Log', Array(10).fill('H'), [['CHG-existing']]);
   const ctx = makeEngineCtx({ 'Change Log': chgSheet });
-  vm.runInContext('PFIS_RUNTIME_CHANGE_IDS_CACHE = null;', ctx);
-  ctx.pfisAppendChangeOnce('evt-1', { transactionId: 'T1', field: 'Created', newValue: 'T1' });
+  vm.runInContext('FINORA_RUNTIME_CHANGE_IDS_CACHE = null;', ctx);
+  ctx.finoraAppendChangeOnce('evt-1', { transactionId: 'T1', field: 'Created', newValue: 'T1' });
   const readsAfterFirst = chgSheet.readCalls.length;
-  ctx.pfisAppendChangeOnce('evt-1', { transactionId: 'T1', field: 'Created', newValue: 'T1' }); // duplicate skipped: ZERO reads!
+  ctx.finoraAppendChangeOnce('evt-1', { transactionId: 'T1', field: 'Created', newValue: 'T1' }); // duplicate skipped: ZERO reads!
   assert.equal(chgSheet.readCalls.length, readsAfterFirst, 'Duplicate event must hit cache with zero sheet reads');
-  ctx.pfisAppendChangeOnce('evt-2', { transactionId: 'T1', field: 'userNotes', newValue: 'coffee' });
+  ctx.finoraAppendChangeOnce('evt-2', { transactionId: 'T1', field: 'userNotes', newValue: 'coffee' });
   const readsAfterSecond = chgSheet.readCalls.length;
-  ctx.pfisAppendChangeOnceBatch([
+  ctx.finoraAppendChangeOnceBatch([
     { eventKey: 'evt-1', change: { transactionId: 'T1', field: 'Created' } },
     { eventKey: 'evt-2', change: { transactionId: 'T1', field: 'userNotes' } }
   ]);
   assert.equal(chgSheet.readCalls.length, readsAfterSecond, 'All-duplicate batch must hit cache with zero sheet reads');
-  ctx.pfisAppendChangeOnceBatch([
+  ctx.finoraAppendChangeOnceBatch([
     { eventKey: 'evt-2', change: { transactionId: 'T1', field: 'userNotes' } },
     { eventKey: 'evt-3', change: { transactionId: 'T1', field: 'category', newValue: 'Food' } }
   ]);
@@ -255,14 +255,14 @@ test('Archive.gs dry-run and apply enforce 7-day cooldown, catch VALID | Rejecte
   vm.runInContext(archiveSrc, ctx);
 
   const now = new Date('2026-12-29T15:00:00+05:30');
-  const dry = ctx.pfisRunWeeklyArchive_({ dryRun: true, now });
+  const dry = ctx.finoraRunWeeklyArchive_({ dryRun: true, now });
   assert.equal(dry.eligibleCount, 1);
   assert.deepEqual(Array.from(dry.eligibleIds), ['202612-050']);
   assert.equal(dry.heldCooldownCount, 1);
   assert.equal(dry.heldMissingAuditCount, 1);
   assert.equal(sheets['Rejected & Archive Log'].getLastRow(), 1, 'Dry run must not write');
 
-  const live = ctx.pfisRunWeeklyArchive_({ dryRun: false, now });
+  const live = ctx.finoraRunWeeklyArchive_({ dryRun: false, now });
   assert.equal(live.archivedCount, 1);
   assert.equal(live.sourcesFlaggedCount, 1);
   assert.equal(live.clearedRowsCount, 1);
@@ -293,7 +293,7 @@ test('date_far_from_received_at guard catches truncated year-only dates during i
     'Categories': makeSheet('Categories', ['Category','Active'], [['Miscellaneous', true], ['Food & dining', true]])
   };
   const ctx = makeEngineCtx(sheets, { SPREADSHEET_ID: 'sheet-date' });
-  const res = ctx.pfisIngestSource({
+  const res = ctx.finoraIngestSource({
     sourceType: 'EMAIL',
     txnString: '2026-01-01|-4028.00|Other|Credit Card|NA|Credit Card|expense|Swiggy|Swiggy|NA|NA|DATE_ONLY',
     originalText: 'Swiggy Dineout order Order Time and Date: 2026',
@@ -303,7 +303,7 @@ test('date_far_from_received_at guard catches truncated year-only dates during i
   assert.equal(res.transaction.reviewReason, 'date_far_from_received_at');
   assert.equal(res.transaction.needsReview, true);
 
-  const okRes = ctx.pfisIngestSource({
+  const okRes = ctx.finoraIngestSource({
     sourceType: 'EMAIL',
     txnString: '2026-01-01|-120.00|Axis|Savings Account|NA|UPI|expense|Cafe|Cafe|NA|NA|DATE_ONLY',
     originalText: 'Axis debit Rs 120 on 01/01/26 at Cafe',
@@ -331,7 +331,7 @@ test('Archive.gs refuses to overwrite a mismatched archive ID collision', () => 
   };
   const ctx = makeEngineCtx(sheets, { SPREADSHEET_ID: 'sheet-coll' });
   vm.runInContext(archiveSrc, ctx);
-  const res = ctx.pfisRunWeeklyArchive_({ dryRun: false, now: new Date('2026-12-29T15:00:00+05:30') });
+  const res = ctx.finoraRunWeeklyArchive_({ dryRun: false, now: new Date('2026-12-29T15:00:00+05:30') });
   assert.equal(res.eligibleCount, 0);
   assert.equal(res.collisionCount, 1);
   assert.equal(res.clearedRowsCount, 0);

@@ -40,62 +40,33 @@ The demo lets you explore a fictional ledger. Editing, approvals, AI requests an
 
 ## How automatic capture works
 
-**Capture once. Ask only when needed. Verify independently.**
+**Save first. Ask once when a detail matters.**
 
-```mermaid
-flowchart TD
-    A[Bank SMS or email] --> B[iPhone Shortcut extracts 12 fields]
-    B --> C[Transaction Engine validates, applies Rules & reconciles]
-    C --> D[Transaction Log + Source Log + Change Log]
-    C --> E{Gate on status & nextAction}
-    E -->|Non-ACCEPTED / silentReceipt / REVIEW / SHOW_ERROR| F[Notification & stop]
-    E -->|Nothing needs enrichment| G[Show receipt & stop]
-    E -->|Needs input| H[Confirm payee, clarify UPI & ask Purpose]
-    H --> I[Optional on-device category classifier]
-    I --> J[Single tolerant update POST]
-    J --> K[Final notification & Notes debug log]
-```
+An alert arrives for ₹1,120 paid over UPI. FINORA checks the original evidence, links matching SMS and email alerts, applies your Rules and Config, and saves the transaction. When the purpose is unclear, the phone asks one question.
 
-### Build the iOS Shortcut from scratch
+> ₹1,120 to DEMO PERSON
+> What was this UPI payment for?
 
-The iPhone Shortcut is a thin, flat capture-and-input client. All deterministic matching, deduplication, Rules/Config mapping, category validation, quote stripping, ledger writes, and auditing live in [TransactionEngine.gs](src/transaction-engine/TransactionEngine.gs).
+Say “Taxi to airport” for a purchase or “Transfer to brother” for a transfer. No menu, category picker or second question. A vague answer leaves the payment open. A known merchant may still need a purpose if a trusted rule has not supplied one.
 
-1. **Prerequisites**
-   - A private copy of the FINORA Google Sheet with tabs: `Transaction Log` (`A:AQ`), `Source Log` (`A:V`), `Change Log` (`A:J`), `Rules` (`A:V`), `Config` (`A:J`), `Categories` (`A:B`), and `Rejected & Archive Log` (`A:AR`, with `AR = Archived At`).
-   - Deploy `src/transaction-engine/TransactionEngine.gs` and `src/transaction-engine/Archive.gs` together in **one** Apps Script project with Script Properties `SPREADSHEET_ID` and `WEB_APP_SECRET`. (Sharing one project ensures the weekly archive trigger and live SMS/email ingestion share the same `LockService` lock.)
-   - Copy the versioned Web App `/exec` URL.
-2. **Inputs (two iOS Automations or Share Sheet)**
-   - **Message / SMS trigger:** `sourceType = "SMS"`, full message as `originalText`, `receivedAt` (only when the trigger exposes true delivery time).
-   - **Email trigger:** `sourceType = "EMAIL"`, `sender`, `subject`, full body as `originalText`, `receivedAt` (when available).
-   - Always pass `capturedAt` = **Current Date** (ISO 8601 with `+05:30`) and **Get Device Is Locked** as JSON Boolean `isReviewNeeded`.
-3. **Shortcut flow (`PFIS - Process Transaction`)**
-   1. Run **Prompt 1** from [ios-transaction-capture.md](prompts/capture/ios-transaction-capture.md) on the raw message. Output is either `IGNORE` (stop immediately) or 12 pipe-separated fields:
-      `datetime|signed_amount|bank|account_type|account_alias|instrument|type|merchant_name|counterparty|ref_no|balance_after|datetime_basis`
-   2. `POST` JSON to `/exec` with `Content-Type: application/json` and keys: `action: "ingest"`, `token` (`WEB_APP_SECRET`), `sourceType`, `txnString`, `originalText`, `sender`, `subject`, `receivedAt`, `capturedAt`, `requestId` (optional), `isReviewNeeded`.
-   3. Read top-level keys (`nextAction`, `status` → `txnStatus`, `silentReceipt`, `displayText`, `transactionId`, `needsEnrichment`, `requiresPurpose`, `requiresPaymentClarification`, `requiresCategoryClassification`, `allowedCategories`, `purposeQuestion`, `purposeSuggestion`) and nested `transaction` keys (`merchant`, `amount`, `userNotes`, `category`, `type`, `counterparty`).
-   4. Apply **3 flat early-exit gates** (no deep nesting):
-      - **`txnStatus` is not `ACCEPTED`:** If `silentReceipt` is `true` (`RECONCILED`, `DUPLICATE_SUPPRESSED`, `IDEMPOTENT_REPLAY`, `ARCHIVED_REPLAY`), show `displayText` silently (Play Sound OFF) and stop; otherwise show `displayText` (or `message`) and stop.
-      - **`nextAction` is `REVIEW` or `SHOW_ERROR`:** Show `displayText` (or `message` for errors) and stop (never auto-approve, archive, or delete).
-      - **All true (`needsEnrichment` is `false`, `merchantName` has value, `merchantName` is not `Unspecified`):** Show `displayText` and stop.
-   5. Collect only needed human input (log draft Purpose to your debug Note before running AI):
-      - Missing/`Unspecified` merchant → single `Ask for Text` with default `counterparty` (save to `newMerchant` only if non-empty and not `NA`).
-      - `requiresPaymentClarification` is `true` (ambiguous outgoing UPI transfer) → `Choose from Menu`: **Purchase** (`newType = "expense"`) or **Transfer** (`skipAI = true`).
-      - `requiresPurpose` or `requiresPaymentClarification` is `true` → `Ask for Text` for `newPurpose` (default: `purposeSuggestion`).
-   6. Run **on-device category classification** (`PFIS - Classify Category`) **only when all are true**: classification is needed (`requiresCategoryClassification` is `true` or `newType` is `"expense"`), `skipAI` is `false`, `effectiveType` is `"expense"`, and `allowedCategories` has values. Pass **only** `purpose`, `merchant`, `amount`, `type`, and `categoryListText` (no raw bank alert). Return one exact label or `NO_RELIABLE_CATEGORY` (never `ASK_PURPOSE` or `Miscellaneous`).
-   7. Send **one single `update` POST** with `ignoreBlankOptionalFields: true` (JSON Boolean), `action: "update"`, `token`, `transactionId`, `merchant`, `type`, `purpose`, and `category`. The backend automatically:
-      - generates `requestId` (`Utilities.getUuid()`) and defaults `actor = "user"` / `reason = "user_update"` if omitted;
-      - strips matching quotes/whitespace and validates exact case-sensitive membership in `allowedCategories`;
-      - skips blank/sentinel/invalid optional fields (`ignoredFields`) without forcing `Miscellaneous` or rejecting valid `purpose` / `merchant` / `type`;
-      - clears `isInternalTransfer` (col `N`) whenever `type` changes away from `transfer` or `card_payment`;
-      - returns `status: "NO_CHANGE"` if every supplied field was skipped or unchanged.
-   8. Log `status`, `categoryToSend`, and `ignoredFields` to Notes, and show `displayText` as a notification.
-   9. Legacy strict `update` callers (omitting `ignoreBlankOptionalFields`) remain supported — including `expectedLastUpdatedAt`, `shouldRecheckCategory`, `gettransaction` with `includeCategories: true`, and two-step Purpose-first updates.
-4. **Timeout & privacy rules**
-   - `ingest` saves the transaction before any Shortcut prompts run; if an update fails, the row remains safely in Sheets and surfaces in `getneedsenrichment` (`includeMissingPurpose: true`).
-   - On `ingest` timeout, retry the exact same `txnString`, `originalText`, and `requestId` — source hashing guarantees idempotency.
-   - Never place `WEB_APP_SECRET`, full card numbers, or raw bank alerts in notifications or category-classification prompts.
-5. **Weekly cleanup (optional)**
-   - Run `archiveRejectedTransactionsDryRun()` then `installWeeklyArchiveTrigger()` from [Archive.gs](src/transaction-engine/Archive.gs) (Sunday 02:00 IST, 7-day cooldown, `Source Log` flagging, `Change Log` auditing).
+| When | What happens |
+|---|---|
+| Trusted purpose and category, confirmed internal transfer or confirmed replay | No question |
+| Expense with a missing purpose or ambiguous outgoing UPI | One text or dictation prompt |
+| Category still needed | On-device model suggests one active spending label. FINORA checks it before updating the original row. |
+| Locked phone, conflict or possible duplicate | Review without interruption |
+
+To limit suggestions to your own expense labels, use the optional [Allow Expense Classification column](docs/operations/ingestion-workflow.md#configure-expense-categories). The same sheet controls the phone prompt and the final update.
+
+### Set up the iPhone Shortcut
+
+1. [Update the two Apps Script deployments](docs/deployment.md) together with the matching files. The ingestion project serves the Shortcut. The separate mobile project displays the ledger.
+2. Open **FINORA – Process Transaction**. Use [Prompt 1](prompts/capture/ios-transaction-capture.md) with the complete original alert. Send one `ingest` POST unless the result is `IGNORE`.
+3. Only `nextAction = ASK_PURPOSE` opens **Ask for Input**. Use the backend's `purposeQuestion` and optional `classificationPrompt`. Send one `resolvepurpose` POST with the original transaction ID, version, answer and optional category suggestion.
+
+**[Follow the exact Shortcut actions and JSON field mappings](docs/integrations/ios-shortcut-setup.md)** · [How unresolved rows and retries work](docs/operations/ingestion-workflow.md)
+
+Use the same private workbook and existing `SPREADSHEET_ID` and `WEB_APP_SECRET`. The engine keeps receipt/capture times as metadata. A date-only alert stays date-only. A missing date is retained for correction in Source Log. [Archive.gs](src/transaction-engine/Archive.gs) shares the ingestion project's write lock.
 
 ---
 

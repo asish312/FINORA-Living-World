@@ -646,7 +646,7 @@
     .loader-stage {
       min-height: 54vh; display: flex; flex-direction: column; gap: 12px; padding: 8px 0;
     }
-    .pfis-emblem {
+    .finora-emblem {
       width: 52px; height: 52px; border-radius: 15px;
       background: var(--surface); border: 1px solid var(--accent-border);
       display: flex; align-items: center; justify-content: center;
@@ -1271,7 +1271,7 @@
     /* ================================================================
        P6 — AI Copilot & Trust: "Always-On Financial FINORA AI"
             (Global ⌘K Command Palette, Grounded Citations & Handoff CTAs,
-             Trust Pipeline Hero, PFIS_Context Memory Governance, Print CSS)
+             Trust Pipeline Hero, FINORA_Context Memory Governance, Print CSS)
        ================================================================ */
     .copilot-top-btn {
       height: 32px; padding: 0 10px; border-radius: 10px; flex-shrink: 0;
@@ -5378,6 +5378,21 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         return JSON.parse(txt);
       } catch (e) { return null; }
     })();
+    // Import only named local preferences, never session tickets or cached ledger data.
+    function importFinoraPreferences() {
+      try {
+        const storage = window.localStorage;
+        if (!storage || storage.getItem('finora_preferences_migrated')) return;
+        const previousPrefix = 'pfis_';
+        ['theme','surface_theme','rhythm_pref','plan_reminders','dismissed_rot','ai_enabled',
+          'freedom_target_mo','freedom_base_mode','live_motion','sidebar_collapsed','ambient_density'].forEach(name => {
+          const old = storage.getItem(previousPrefix + name);
+          if (old != null && storage.getItem('finora_' + name) == null) storage.setItem('finora_' + name, old);
+        });
+        storage.setItem('finora_preferences_migrated','1');
+      } catch (e) { /* Storage is optional. */ }
+    }
+    importFinoraPreferences();
     function safeStorageGet(key) {
       try { return window.localStorage ? localStorage.getItem(key) : null; } catch (e) { return null; }
     }
@@ -5409,9 +5424,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       viewMode: 'budget_month',
       masked: true,
       maskInitialized: false,
-      theme: safeStorageGet('pfis_theme') || 'dark',
-      surfaceTheme: safeStorageGet('pfis_surface_theme') || 'obsidian',
-      rhythmPref: safeStorageGet('pfis_rhythm_pref') || 'auto',
+      theme: safeStorageGet('finora_theme') || 'dark',
+      surfaceTheme: safeStorageGet('finora_surface_theme') || 'obsidian',
+      rhythmPref: safeStorageGet('finora_rhythm_pref') || 'auto',
       collapsedCards: loadCollapsedCards(),
       bootstrap: null,
       echartsReady: false,
@@ -5432,7 +5447,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       simSavingsTarget: 500000,
       simSalaryDelayDays: 0,
       activePlanPreset: '',
-      planReminders: (function () { try { return JSON.parse(localStorage.getItem('pfis_plan_reminders') || '{}'); } catch (e) { return {}; } })(),
+      planReminders: (function () { try { return JSON.parse(localStorage.getItem('finora_plan_reminders') || '{}'); } catch (e) { return {}; } })(),
       reportDemoMode: false,
       aiBriefCache: {},
       aiBriefLoading: {},
@@ -5447,7 +5462,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       ledgerQuickChip: 'all',
       ledgerFiltersOpen: false,
       ledgerExpandedMoments: {},
-      ledgerDismissedRot: (function () { try { return JSON.parse(localStorage.getItem('pfis_dismissed_rot') || '{}'); } catch (e) { return {}; } })(),
+      ledgerDismissedRot: (function () { try { return JSON.parse(localStorage.getItem('finora_dismissed_rot') || '{}'); } catch (e) { return {}; } })(),
       ledgerVirtualItems: [],
       merchantIntelCache: null,
       merchantIntelKey: '',
@@ -5475,7 +5490,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       orbReturnFocusEl: null,
       previousTab: 'home',
       searchToggleOpen: false,
-      aiEnabledUser: safeStorageGet('pfis_ai_enabled') !== 'false',
+      aiEnabledUser: safeStorageGet('finora_ai_enabled') !== 'false',
       reportScopeMode: 'month',
       reportPeriod: '',
       reportYear: '',
@@ -5483,8 +5498,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       reportDateTo: '',
       flowCanvasMode: 'sankey',
       weatherHorizonDays: 30,
-      freedomTargetMonths: Number(safeStorageGet('pfis_freedom_target_mo') || 6),
-      freedomBaselineMode: safeStorageGet('pfis_freedom_base_mode') || 'essential',
+      freedomTargetMonths: Number(safeStorageGet('finora_freedom_target_mo') || 6),
+      freedomBaselineMode: safeStorageGet('finora_freedom_base_mode') || 'essential',
       stressDelayDays: 0,
       stressShockAmt: 0,
       stressSpendPct: 0,
@@ -5498,7 +5513,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       aiBriefExpanded: true,
       reviewQueueShowAll: false,
       journeyFilter: 'all',
-      liveMotion: safeStorageGet('pfis_live_motion') !== 'false',
+      liveMotion: safeStorageGet('finora_live_motion') !== 'false',
       activeSignalTopic: '',
       navStack: [],
       navIndex: -1,
@@ -5507,7 +5522,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       activeDrawerContext: null,
       isRestoringHistory: false,
       historyInitialized: false,
-      sidebarCollapsed: safeStorageGet('pfis_sidebar_collapsed') === 'true',
+      sidebarCollapsed: safeStorageGet('finora_sidebar_collapsed') === 'true',
       navDir: 'tab',
       guideActiveStage: 'understand',
       guideIntentFilter: 'all',
@@ -5551,7 +5566,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function setLiveMotionSetting(nextVal) {
       state.liveMotion = Boolean(nextVal);
-      try { localStorage.setItem('pfis_live_motion', state.liveMotion ? 'true' : 'false'); } catch (e) {}
+      try { localStorage.setItem('finora_live_motion', state.liveMotion ? 'true' : 'false'); } catch (e) {}
       applyLiveMotionState();
       showToast('info', state.liveMotion ? 'Live Motion & Assembly On' : 'Calm Static Mode On',
         state.liveMotion ? 'Progressive screen assembly, flow particles & smooth fades are active.' : 'Reduced visual motion across screens and charts.',
@@ -5561,7 +5576,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function setAiEnabledSetting(nextVal) {
       state.aiEnabledUser = Boolean(nextVal);
-      try { localStorage.setItem('pfis_ai_enabled', state.aiEnabledUser ? 'true' : 'false'); } catch (e) {}
+      try { localStorage.setItem('finora_ai_enabled', state.aiEnabledUser ? 'true' : 'false'); } catch (e) {}
       applyAiVisibility();
       if (!state.aiEnabledUser && state.activeSheetKind === 'ask') closeSheet();
       showToast('info', state.aiEnabledUser ? 'FINORA Assistant Enabled' : 'FINORA Assistant Disabled',
@@ -5648,7 +5663,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     function setRhythmPref(pref) {
       const valid = ['auto', 'morning', 'afternoon', 'evening', 'night'].includes(pref) ? pref : 'auto';
       state.rhythmPref = valid;
-      safeStorageSet('pfis_rhythm_pref', valid);
+      safeStorageSet('finora_rhythm_pref', valid);
       const phase = applyFinancialRhythmTheme();
       window.__finoraLastRhythmPhase = phase;
       const rEl = document.getElementById('storyRhythmLabel');
@@ -5813,13 +5828,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
 
     function getAmbientDensity() {
-      const saved = state.ambientDensity || safeStorageGet('pfis_ambient_density');
+      const saved = state.ambientDensity || safeStorageGet('finora_ambient_density');
       return ['off','subtle','balanced','immersive'].includes(saved) ? saved : 'subtle';
     }
     function setAmbientDensity(value) {
       if (!['off','subtle','balanced','immersive'].includes(value)) return;
       state.ambientDensity = value;
-      safeStorageSet('pfis_ambient_density',value);
+      safeStorageSet('finora_ambient_density',value);
       if (COSMIC_BG_CONTROLLER) COSMIC_BG_CONTROLLER.reseed();
     }
     let COSMIC_BG_CONTROLLER = null;
@@ -6526,7 +6541,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const valid = ['cosmic', 'obsidian', 'graphite', 'slate'].includes(surface) ? surface : 'obsidian';
       state.surfaceTheme = valid;
       document.documentElement.setAttribute('data-surface', valid);
-      safeStorageSet('pfis_surface_theme', valid);
+      safeStorageSet('finora_surface_theme', valid);
       if (typeof syncFinancialAtmosphere === 'function') syncFinancialAtmosphere();
       return valid;
     }
@@ -6534,7 +6549,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     function applyTheme(theme) {
       state.theme = theme === 'light' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', state.theme);
-      safeStorageSet('pfis_theme', state.theme);
+      safeStorageSet('finora_theme', state.theme);
       if (COSMIC_BG_CONTROLLER) COSMIC_BG_CONTROLLER.sync();
       if (typeof syncFinancialAtmosphere === 'function') syncFinancialAtmosphere();
       if (state.bootstrap) renderActiveTab();
@@ -6551,7 +6566,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       document.getElementById('btnCopilot').addEventListener('click', ev => {
         ev.stopPropagation();
         if (window.FINORA_COMPANION_CTRL && window.FINORA_COMPANION_CTRL.wasRecentlyDragged()) { ev.preventDefault(); return; }
-        openAskPfisSheet(false);
+        openAskFinoraSheet(false);
       });
       document.getElementById('btnReport').addEventListener('click', () => openExecutiveReportSheet());
       document.getElementById('accountFilterSelect').addEventListener('change', e => {
@@ -6565,7 +6580,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         renderActiveTab();
         if (document.getElementById('sheetBackdrop').classList.contains('open')) {
           if (state.activeSheetKind === 'report') openExecutiveReportSheet();
-          else if (state.activeSheetKind === 'ask') openAskPfisSheet(true);
+          else if (state.activeSheetKind === 'ask') openAskFinoraSheet(true);
           else if (state.activeSheetKind === 'explain' && state.lastChartExplain) renderChartExplainModal(state.lastChartExplain, true);
           else if (state.activeSheetKind === 'txnWhy' && state.lastWhyTxnId) openTxnWhySheet(state.lastWhyTxnId);
         }
@@ -6662,7 +6677,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function toggleDesktopSidebar() {
       state.sidebarCollapsed = !state.sidebarCollapsed;
-      try { localStorage.setItem('pfis_sidebar_collapsed', state.sidebarCollapsed ? 'true' : 'false'); } catch (e) {}
+      try { localStorage.setItem('finora_sidebar_collapsed', state.sidebarCollapsed ? 'true' : 'false'); } catch (e) {}
       applyDesktopSidebarState();
       setTimeout(() => {
         updateSidebarGlideIndicator();
@@ -7202,7 +7217,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     //   - Slowly constructs the Sidebar, Topbar, Bottom Nav, and every
     //     Overview dashboard field one-by-one while Google Sheets loads.
     //   - Uses exact 1:1 FINORA grid layout so live data drops into place
-    //     with zero jump once PFIS_MOBILE_GET_BOOTSTRAP resolves.
+    //     with zero jump once FINORA_MOBILE_GET_BOOTSTRAP resolves.
     //   - Never delays real data, never shows fake ₹0, cleans up safely on error.
     // ========================================================================
     (function setupFinoraBootConstructor() {
@@ -7836,7 +7851,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
 
     function hydrateFullHistoryInBackground(seq, targetPeriod, targetViewMode) {
-      if (!window.google || !google.script || !google.script.run || typeof google.script.run.PFIS_MOBILE_GET_BOOTSTRAP !== 'function') return;
+      if (!window.google || !google.script || !google.script.run || typeof google.script.run.FINORA_MOBILE_GET_BOOTSTRAP !== 'function') return;
       state.historySyncing = true;
       google.script.run
         .withSuccessHandler(res => {
@@ -7873,7 +7888,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           state.historySyncing = false;
           markHistorySyncIncomplete();
         })
-        .PFIS_MOBILE_GET_BOOTSTRAP({
+        .FINORA_MOBILE_GET_BOOTSTRAP({
           sessionTicket: SESSION_TICKET,
           period: targetPeriod || state.period || '',
           viewMode: targetViewMode || state.viewMode || 'budget_month'
@@ -7887,7 +7902,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       }
       const seq = ++state.bootSeq;
       const forceFull = Boolean(opts && opts.fullOnly);
-      const useFast = !forceFull && typeof google.script.run.PFIS_MOBILE_GET_OVERVIEW_FAST === 'function';
+      const useFast = !forceFull && typeof google.script.run.FINORA_MOBILE_GET_OVERVIEW_FAST === 'function';
       state.historyHydrated = false;
       state.historySyncing = false;
       if(!state.bootstrap)startAnimatedLoader();
@@ -7948,9 +7963,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         forceRefresh: Boolean(opts && opts.forceRefresh)
       };
       if (useFast) {
-        runner.PFIS_MOBILE_GET_OVERVIEW_FAST(payload);
+        runner.FINORA_MOBILE_GET_OVERVIEW_FAST(payload);
       } else {
-        runner.PFIS_MOBILE_GET_BOOTSTRAP(payload);
+        runner.FINORA_MOBILE_GET_BOOTSTRAP(payload);
       }
     }
 
@@ -8672,7 +8687,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if(a){a.disabled=!allowed;a.title=allowed?'Ask using selected period and account':'Unavailable while AI is disabled, masked, or reconciliation is pending';a.setAttribute('aria-pressed',String(finoraDiscoverMode==='ask'));}
       if(s){const ask=finoraDiscoverMode==='ask';s.disabled=ask;s.hidden=ask;const label=document.querySelector('label[for="finoraDiscoverScope"]');if(label)label.hidden=ask;}
     }
-    function finoraDiscoverAsk(q){if(!finoraDiscoverAiAllowed()||state.askBusy){showToast('info','Ask FINORA unavailable','Check AI settings, privacy or pending sync.');return;}cancelAskAutoType();state.activeChartContext=null;state.askPromptsHidden=true;openAskPfisSheet(true);const inp=document.getElementById('askPfisInput');if(inp){inp.value=q;inp.focus();}}
+    function finoraDiscoverAsk(q){if(!finoraDiscoverAiAllowed()||state.askBusy){showToast('info','Ask FINORA unavailable','Check AI settings, privacy or pending sync.');return;}cancelAskAutoType();state.activeChartContext=null;state.askPromptsHidden=true;openAskFinoraSheet(true);const inp=document.getElementById('askFinoraInput');if(inp){inp.value=q;inp.focus();}}
 
     function renderCollapsibleCard(key, title, badgeHtml, bodyHtml, extraClass, defaultCollapsed) {
       const collapsed = isCardCollapsed(key, defaultCollapsed);
@@ -8715,25 +8730,22 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const ck = String(t.category || '').trim().toLowerCase();
       if (t.isCardPayment || tp === 'card_payment' || ck === 'credit card payments') return 'card_settlement';
       if (t.isInvestment || tp === 'investment' || ck === 'investment & savings') return 'investment';
-      const isSelfText = /\b(self\s*transfer|internal\s*transfer|own\s*account\s*transfer)\b/i.test(
-        String(t.merchant || '') + ' ' + String(t.userNotes || '')
-      );
-      if (
-        t.isInternalTransfer ||
-        isSelfText ||
-        ck === 'transfers' ||
-        (tp === 'transfer' && (!ck || ck === 'uncategorized' || ck === 'transfers' || ck === 'opening balance'))
-      ) {
-        return 'internal_transfer';
-      }
+      if (t.isInternalTransfer) return 'internal_transfer';
       const amt = Number(t.signedAmount) || 0;
+      if (tp === 'transfer') {
+        if (amt > 0) return 'other_inflow';
+        if (/\bUPI_INTENT:(PENDING|TRANSFER)\b/.test(t.ruleApplied || '') ||
+            !String(t.userNotes || t.purpose || '').trim() || !ck ||
+            ['transfer', 'transfers', 'uncategorized', 'miscellaneous', 'opening balance'].includes(ck)) {
+          return 'external_transfer';
+        }
+      }
       if (tp === 'income') {
         if (ck === 'reimbursements & allowances') return 'reimbursement';
         if (ck === 'family & household' || ck === 'transfers' || ck === 'credit card payments' || ck === 'opening balance') return 'other_inflow';
         return 'eligible_income';
       }
       if (tp === 'refund' || tp === 'reimbursement' || (tp === 'expense' && amt > 0)) return 'refund';
-      if (tp === 'transfer' && amt > 0) return 'other_inflow';
       if (tp === 'expense' || (tp === 'transfer' && amt < 0)) {
         if (ck === 'debt service') return 'debt_service';
         return 'consumption';
@@ -9395,7 +9407,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           refreshBootstrapFromAction(res);
         })
         .withFailureHandler(err => showToast('err', 'Tag Save Error', (err && err.message) || 'Server error.'))
-        .PFIS_MOBILE_UPDATE_TXN({
+        .FINORA_MOBILE_UPDATE_TXN({
           sessionTicket: SESSION_TICKET,
           requestId: generateUuid(), receiptOnly: true,
           transactionId: txnId,
@@ -9700,7 +9712,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       google.script.run
         .withSuccessHandler(res => {
           if (!res || !res.success) {
-            showToast('err', 'Save Failed', (res && res.error) || 'Could not update PFIS_Context.');
+            showToast('err', 'Save Failed', (res && res.error) || 'Could not update FINORA_Context.');
             return;
           }
           if (res.data && res.data.philosophyState) {
@@ -9708,12 +9720,12 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             if (state.bootstrap) state.bootstrap.philosophyState = res.data.philosophyState;
           }
           state.aiBriefCache = {};
-          showToast('ok', successTitle || 'Saved to PFIS_Context', successDetail || 'Synced with FINORA Assistant.', { duration: 3400 });
+          showToast('ok', successTitle || 'Saved to FINORA_Context', successDetail || 'Synced with FINORA Assistant.', { duration: 3400 });
           if (typeof onDone === 'function') onDone();
           renderActiveTab();
         })
         .withFailureHandler(err => showToast('err', 'Save Error', (err && err.message) || 'Server error.'))
-        .PFIS_MOBILE_SAVE_AI_CONTEXT({ sessionTicket: SESSION_TICKET, patchEntries: patchEntries });
+        .FINORA_MOBILE_SAVE_AI_CONTEXT({ sessionTicket: SESSION_TICKET, patchEntries: patchEntries });
     }
 
     function openLogWinSheet() {
@@ -9740,7 +9752,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             <button type="submit" class="btn-primary" id="btnSaveWin">Add to Thumbs-Up Jar</button>
           </form>
         `,
-        '<span class="badge ok">Saved to PFIS_Context</span><button class="close-pill" onclick="closeSheet()">Close ×</button>'
+        '<span class="badge ok">Saved to FINORA_Context</span><button class="close-pill" onclick="closeSheet()">Close ×</button>'
       );
 
       document.getElementById('logWinForm').addEventListener('submit', ev => {
@@ -9759,7 +9771,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         savePhilosophyPatch(
           [{ key: 'Mindful Wins Log', value: JSON.stringify(nextWins) }],
           '👍 Added to Thumbs-Up Jar',
-          'Recognized your positive choice and saved it to PFIS_Context.',
+          'Recognized your positive choice and saved it to FINORA_Context.',
           () => closeSheet()
         );
       });
@@ -9806,7 +9818,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         savePhilosophyPatch(
           [{ key: 'Planned Experiences & Giving', value: JSON.stringify(nextBoxes) }],
           'Funded Box Added',
-          'Added to Household Pulse, Plan, and PFIS_Context.',
+          'Added to Household Pulse, Plan, and FINORA_Context.',
           () => closeSheet()
         );
       });
@@ -10054,7 +10066,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             </div>
           </div>
         `,
-        '<button type="button" class="pill" onclick="openAiContextSheet()">Advanced Memory (PFIS_Context)</button><button type="button" class="close-pill" onclick="state.philEditMode=false; closeSheet()">Done ×</button>',
+        '<button type="button" class="pill" onclick="openAiContextSheet()">Advanced Memory (FINORA_Context)</button><button type="button" class="close-pill" onclick="state.philEditMode=false; closeSheet()">Done ×</button>',
         { isWide: true }
       );
 
@@ -10185,7 +10197,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || '✓ Confirm'; }
           showToast('err', 'Approve Error', (err && err.message) || 'Server error.');
         })
-        .PFIS_MOBILE_UPDATE_TXN({
+        .FINORA_MOBILE_UPDATE_TXN({
           sessionTicket: SESSION_TICKET,
           requestId: requestId, receiptOnly: true,
           transactionId: txnId,
@@ -10227,7 +10239,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || (action === 'DISMISS' ? '✕ Dismiss' : '✓ Confirm & Apply'); }
           showToast('err', 'AI Queue Error', (err && err.message) || 'Server error.');
         })
-        .PFIS_MOBILE_RESOLVE_AI_ACTION({
+        .FINORA_MOBILE_RESOLVE_AI_ACTION({
           sessionTicket: SESSION_TICKET,
           requestId: requestId, receiptOnly: true,
           queueId: queueId,
@@ -10266,7 +10278,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl || '✕ Reject'; }
           showToast('err', 'Reject Error', (err && err.message) || 'Server error while archiving.');
         })
-        .PFIS_MOBILE_ARCHIVE_TXN({
+        .FINORA_MOBILE_ARCHIVE_TXN({
           sessionTicket: SESSION_TICKET,
           requestId: generateUuid(),
           receiptOnly: true,
@@ -10372,7 +10384,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     // ========================================================================
     // FINORA v1.0.0 — AI-AGNOSTIC DETERMINISTIC INTELLIGENCE ENGINES
-    //   1. PFIS 6-Dimension Intelligence Radar (Home signature component)
+    //   1. FINORA 6-Dimension Intelligence Radar (Home signature component)
     //   2. Financial Universe Map (Accounts -> Cards -> Wealth -> Merchants + Circular Transfers)
     //   3. Spending DNA (Sample-gated Behavioral Analysis, ACTUAL_DATETIME-strict Time-of-Day)
     //   4. Invisible Money Detector (Traceable quiet outflows + price hikes)
@@ -10492,7 +10504,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           itemStyle: { color: '#35D6B0' },
           lineStyle: { width: 2.2, color: '#35D6B0' },
           areaStyle: { color: 'rgba(53, 214, 176, 0.22)' },
-          data: [{ value: dims.map(d => d.score), name: 'PFIS Radar' }]
+          data: [{ value: dims.map(d => d.score), name: 'FINORA Radar' }]
         }]
       });
       return chart;
@@ -10557,7 +10569,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           ensureNode(srcKey, t.accountLabel || t.accountCode || 'Account', isCC ? 1 : 0, abs, isCC ? '#F5B544' : '#35D6B0', isCC ? 'Credit Card' : 'Bank Account');
         }
 
-        const isSelfXfer = Boolean(t.isInternalTransfer) || /self\s*transfer|internal\s*transfer|axis\s*(?:→|->|to)\s*sbi|sbi\s*(?:→|->|to)\s*axis/i.test(String(t.merchant || '') + ' ' + String(t.userNotes || ''));
+        const isSelfXfer = classifyClientTxn(t) === 'internal_transfer';
         if (isSelfXfer) {
           circularCount++;
           circularVolume += abs;
@@ -11125,13 +11137,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function setFreedomTargetMonths(mo) {
       state.freedomTargetMonths = Number(mo) || 6;
-      try { localStorage.setItem('pfis_freedom_target_mo', String(state.freedomTargetMonths)); } catch (e) {}
+      try { localStorage.setItem('finora_freedom_target_mo', String(state.freedomTargetMonths)); } catch (e) {}
       renderAccountsTab();
     }
 
     function setFreedomBaselineMode(mode) {
       state.freedomBaselineMode = mode === 'all' ? 'all' : 'essential';
-      try { localStorage.setItem('pfis_freedom_base_mode', state.freedomBaselineMode); } catch (e) {}
+      try { localStorage.setItem('finora_freedom_base_mode', state.freedomBaselineMode); } catch (e) {}
       renderAccountsTab();
     }
 
@@ -12244,7 +12256,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             <div class="recovery-calm-card">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <span class="chapter-chip why">Recover, Don't Regret · Calm Adjustment</span>
-                <button type="button" class="expand-btn ai-only-el" onclick="askPfisQuick('Help me review a calm recovery plan aligned with my active quarterly priorities.')">Ask FINORA →</button>
+                <button type="button" class="expand-btn ai-only-el" onclick="askFinoraQuick('Help me review a calm recovery plan aligned with my active quarterly priorities.')">Ask FINORA →</button>
               </div>
               <strong style="font-size:12.5px;">${esc(recPlan.title)}</strong>
               <div class="c-muted" style="font-size:11px;line-height:1.42;">${esc(maskText(recPlan.reason))}</div>
@@ -14727,13 +14739,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     function dismissRotCandidate(mKey, ev) {
       if (ev) ev.stopPropagation();
       state.ledgerDismissedRot[mKey] = true;
-      try { localStorage.setItem('pfis_dismissed_rot', JSON.stringify(state.ledgerDismissedRot)); } catch (e) {}
+      try { localStorage.setItem('finora_dismissed_rot', JSON.stringify(state.ledgerDismissedRot)); } catch (e) {}
       renderLedgerTab();
     }
 
     function resetDismissedRot() {
       state.ledgerDismissedRot = {};
-      try { localStorage.removeItem('pfis_dismissed_rot'); } catch (e) {}
+      try { localStorage.removeItem('finora_dismissed_rot'); } catch (e) {}
       renderLedgerTab();
     }
 
@@ -14909,7 +14921,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       let accountingRole = 'Operating Consumption (included in Net Consumption)';
       if (isDup) accountingRole = 'Excluded from KPIs (' + (t.validationFlag || t.reviewStatus || 'Rejected') + ')';
       else if (t.isCardPayment || t.txnType === 'card_payment') accountingRole = 'Credit Card Settlement (isolated to prevent double-counting)';
-      else if (t.isInternalTransfer || t.txnType === 'transfer') accountingRole = 'Internal Self-Transfer (excluded from income & spend)';
+      else if (classifyClientTxn(t) === 'internal_transfer') accountingRole = 'Internal transfer (excluded from income and spending)';
+      else if (t.txnType === 'transfer' && classifyClientTxn(t) !== 'consumption') {
+        accountingRole = /UPI_INTENT:PENDING/.test(t.ruleApplied || '') ? 'Payment purpose pending' : 'Transfer (excluded from income and spending)';
+      }
       else if (t.isInvestment || t.txnType === 'investment') accountingRole = 'Wealth Deployment / SIP (tracked separately from spend)';
       else if (t.txnType === 'income') accountingRole = 'Inflow (' + t.category + ')';
       else if (t.txnType === 'refund') accountingRole = 'Refund / Cashback (reduces Net Consumption)';
@@ -14969,7 +14984,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           const srcEl = document.getElementById('txnWhySources');
           if (srcEl) srcEl.textContent = 'Could not load source evidence.';
         })
-        .PFIS_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: SESSION_TICKET, transactionId: txnId });
+        .FINORA_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: SESSION_TICKET, transactionId: txnId });
     }
 
     function renderStoriesGroupedView(filtered) {
@@ -15095,8 +15110,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         if (t.isExcluded) return;
         const abs = Math.abs(Number(t.signedAmount) || 0);
         const ck = String(t.category || '').toLowerCase();
-        const isSelf = Boolean(t.isInternalTransfer) || /self\s*transfer|internal\s*transfer/i.test(String(t.merchant || '') + ' ' + String(t.userNotes || ''));
-        if (isSelf || t.isCardPayment || t.txnType === 'card_payment' || ck === 'transfers' || ck === 'credit card payments' || ck === 'opening balance') {
+        if (['internal_transfer', 'external_transfer', 'card_settlement'].includes(classifyClientTxn(t)) ||
+            (t.txnType === 'transfer' && t.signedAmount > 0) || ck === 'opening balance') {
           vXfer += abs;
         } else if (t.isInvestment || t.txnType === 'investment' || ck === 'investment & savings') {
           vInv += abs;
@@ -15365,7 +15380,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (btn) { btn.disabled = false; btn.textContent = 'Apply Bulk Update'; }
           showToast('err', 'Bulk Error', (err && err.message) || 'Server error.');
         })
-        .PFIS_MOBILE_BULK_UPDATE_TXNS({
+        .FINORA_MOBILE_BULK_UPDATE_TXNS({
           sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, period: state.period, viewMode: state.viewMode,
           transactionIds: ids, reason: reason,
           updates: { category: cat || undefined, approve: approve }
@@ -15565,7 +15580,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           const metaBox = document.getElementById('srcMetaBox');
           if (metaBox) metaBox.textContent = err.message || 'Error loading source detail.';
         })
-        .PFIS_MOBILE_GET_SOURCE_DETAIL({ sessionTicket: SESSION_TICKET, sourceId: sourceId });
+        .FINORA_MOBILE_GET_SOURCE_DETAIL({ sessionTicket: SESSION_TICKET, sourceId: sourceId });
 
       document.getElementById('promoteSourceForm').addEventListener('submit', e => {
         e.preventDefault();
@@ -15582,7 +15597,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           .withFailureHandler(err => {
             btn.disabled = false; btn.textContent = 'Promote to Ledger'; errEl.textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_RESOLVE_SOURCE({
+          .FINORA_MOBILE_RESOLVE_SOURCE({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), sourceId: sourceId, action: 'PROMOTE',
             period: state.period, viewMode: state.viewMode, txnType: document.getElementById('spType').value,
             amount: Number(document.getElementById('spAmount').value), merchant: document.getElementById('spMerchant').value,
@@ -15606,7 +15621,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           .withFailureHandler(err => {
             btn.disabled = false; btn.textContent = 'Ignore (OTP / Non-Financial)'; errEl.textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_RESOLVE_SOURCE({
+          .FINORA_MOBILE_RESOLVE_SOURCE({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), sourceId: sourceId, action: 'IGNORE',
             period: state.period, viewMode: state.viewMode, reason: 'Ignored OTP / non-financial source from Queue'
           });
@@ -15654,7 +15669,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           .withFailureHandler(err => {
             btn.disabled = false; btn.textContent = 'Approve'; errEl.textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_UPDATE_TXN({
+          .FINORA_MOBILE_UPDATE_TXN({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason,
             updates: { needsReview: false, reviewStatus: 'Approved', reviewReason: '', validationFlag: 'VALID' }
@@ -15676,7 +15691,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           .withFailureHandler(err => {
             btn.disabled = false; btn.textContent = archiveLabel; errEl.textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_ARCHIVE_TXN({
+          .FINORA_MOBILE_ARCHIVE_TXN({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason
           });
@@ -16344,7 +16359,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         }
       });
       setFinoraOrbState('processing', 'Interpreting ' + chartTitle + '...');
-      openAskPfisSheet(true);
+      openAskFinoraSheet(true);
 
       google.script.run
         .withSuccessHandler(res => {
@@ -16377,7 +16392,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           const targetMsg = state.askThread.find(m => m.msgId === msgId);
           if (targetMsg) { targetMsg.data.model = 'Local chart snapshot'; if (state.activeSheetKind === 'ask') renderAskThread(true); }
         })
-        .PFIS_MOBILE_EXPLAIN_CHART({
+        .FINORA_MOBILE_EXPLAIN_CHART({
           sessionTicket: SESSION_TICKET,
           period: state.period,
           viewMode: state.viewMode,
@@ -16792,7 +16807,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             btn.disabled = false; btn.textContent = 'Save Holding & Formula Sheet';
             document.getElementById('holdingErr').textContent = (err && err.message) || 'Server error.';
           })
-          .PFIS_MOBILE_UPSERT_HOLDING({
+          .FINORA_MOBILE_UPSERT_HOLDING({
             sessionTicket: SESSION_TICKET,
             requestId: generateUuid(),
             holdingId: existing ? existing.holdingId : '',
@@ -16851,7 +16866,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           .withFailureHandler(err => {
             btn.disabled = false; btn.textContent = 'Save Snapshot'; errEl.textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_ADD_ACCOUNT_RECORD({
+          .FINORA_MOBILE_ADD_ACCOUNT_RECORD({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), recordType: 'CARD_RECON',
             period: state.period, viewMode: state.viewMode, snapshotDate: document.getElementById('crDate').value,
             bank: document.getElementById('crBank').value, cardName: document.getElementById('crCard').value,
@@ -16903,7 +16918,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           .withFailureHandler(err => {
             btn.disabled = false; btn.textContent = 'Save Sweep'; errEl.textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_ADD_ACCOUNT_RECORD({
+          .FINORA_MOBILE_ADD_ACCOUNT_RECORD({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), recordType: 'SAVINGS_SWEEP',
             period: state.period, viewMode: state.viewMode, date: document.getElementById('swDate').value,
             amount: Number(document.getElementById('swAmount').value), sourceAccount: document.getElementById('swSource').value,
@@ -16951,7 +16966,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           .withFailureHandler(err => {
             btn.disabled = false; btn.textContent = 'Update Config Balance'; errEl.textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_ADD_ACCOUNT_RECORD({
+          .FINORA_MOBILE_ADD_ACCOUNT_RECORD({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), recordType: 'UPDATE_BASELINE',
             period: state.period, viewMode: state.viewMode, accountCode: target.accountCode,
             baselineBalance: baseVal !== '' ? Number(baseVal) : undefined,
@@ -17030,7 +17045,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           .withFailureHandler(err => {
             btn.disabled = false; btn.textContent = 'Save Transaction'; document.getElementById('createErr').textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_CREATE_TXN(payload);
+          .FINORA_MOBILE_CREATE_TXN(payload);
       });
     }
 
@@ -17125,7 +17140,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           const box = document.getElementById('txnAuditBox');
           if (box) box.textContent = 'Could not load audit details right now. Please retry.';
         })
-        .PFIS_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: SESSION_TICKET, transactionId: txnId });
+        .FINORA_MOBILE_GET_TRANSACTION_DETAIL({ sessionTicket: SESSION_TICKET, transactionId: txnId });
 
       document.getElementById('eNotes').value=String(tLocal.userNotes||'');
       document.getElementById('editForm').addEventListener('submit', e => {
@@ -17165,7 +17180,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                   refreshBootstrapFromAction(res);
                   closeSheet();
                 })
-                .PFIS_MOBILE_UPSERT_RULE({
+                .FINORA_MOBILE_UPSERT_RULE({
                   sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode,
                   merchantContains: tLocal.merchantRaw || nextMerchantTrim, category: nextCat,
                   merchantOverride: nextMerchantTrim, isRecurring: nextRec, typeOverride: nextType, priority: 50, reason: reason
@@ -17184,7 +17199,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             btn.disabled = false; btn.textContent = 'Save Changes';
             document.getElementById('editErr').textContent = err.message || 'Server error.';
           })
-          .PFIS_MOBILE_UPDATE_TXN({
+          .FINORA_MOBILE_UPDATE_TXN({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason,
             updates: {
@@ -17241,7 +17256,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             errEl.textContent = em;
             showToast('err', 'Archive Failed', em);
           })
-          .PFIS_MOBILE_ARCHIVE_TXN({
+          .FINORA_MOBILE_ARCHIVE_TXN({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason
           });
@@ -17256,7 +17271,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           refreshBootstrapFromAction(res);
         })
         .withFailureHandler(err => renderErrorBanner((err && err.message) || 'Server error while restoring transaction.'))
-        .PFIS_MOBILE_RESTORE_TXN({
+        .FINORA_MOBILE_RESTORE_TXN({
           sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
           period: state.period, viewMode: state.viewMode, reason: 'Restored from Rejected & Archive Log via Web App'
         });
@@ -17291,7 +17306,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           'Checked: ' + d.checkedAt
         ].join('\n'));
       }).withFailureHandler(() => finish('Server check unavailable. The deployed backend may be older.'))
-        .PFIS_MOBILE_SYSTEM_CHECK({sessionTicket:SESSION_TICKET,period:state.period,viewMode:state.viewMode,accountCode:state.filterAccount||''});
+        .FINORA_MOBILE_SYSTEM_CHECK({sessionTicket:SESSION_TICKET,period:state.period,viewMode:state.viewMode,accountCode:state.filterAccount||''});
     }
 
     function openSettingsSheet() {
@@ -17308,7 +17323,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div>
               <strong style="font-size:12.5px;">FINORA Assistant Analysis</strong>
-              <div class="c-muted" style="font-size:10.5px;">${serverDisabled ? 'Disabled globally via Script Property PFIS_AI_ENABLED=FALSE.' : (aiOn ? 'Active — FINORA Assistant chat, chart stories & briefs shown.' : 'Disabled — pure verified ledger & charts without AI.')}</div>
+              <div class="c-muted" style="font-size:10.5px;">${serverDisabled ? 'Disabled globally via Script Property FINORA_AI_ENABLED=FALSE.' : (aiOn ? 'Active — FINORA Assistant chat, chart stories & briefs shown.' : 'Disabled — pure verified ledger & charts without AI.')}</div>
             </div>
             ${serverDisabled
               ? '<span class="badge warn">Locked Off (Server)</span>'
@@ -17393,10 +17408,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         </details>
         ${group('privacy','Privacy & data')}
         <div class="kv"><span>Privacy mask</span><button class="pill" onclick="document.getElementById('btnMask').click();openSettingsSheet()">Toggle</button></div>
-        <div class="kv"><span>PFIS_HIDE_INCOME</span><span>${p.hideIncome ? 'Enabled' : 'Disabled'}</span></div>
-        <div class="kv"><span>PFIS_AI_ENABLED (Script Prop)</span><span>${serverDisabled ? 'FALSE' : 'TRUE'}</span></div>
+        <div class="kv"><span>FINORA_HIDE_INCOME</span><span>${p.hideIncome ? 'Enabled' : 'Disabled'}</span></div>
+        <div class="kv"><span>FINORA_AI_ENABLED (Script Prop)</span><span>${serverDisabled ? 'FALSE' : 'TRUE'}</span></div>
         <div class="kv"><span>Time Zone</span><span>Asia/Kolkata (+05:30)</span></div>
-        ${aiOn ? '<div class="kv"><span>FINORA Assistant Memory (PFIS_Context)</span><button class="pill active" onclick="openAiContextSheet()">Edit Context</button></div>' : ''}
+        ${aiOn ? '<div class="kv"><span>FINORA Assistant Memory (FINORA_Context)</span><button class="pill active" onclick="openAiContextSheet()">Edit Context</button></div>' : ''}
         ${b.workbookUrl ? '<div style="margin-top:14px;"><a class="btn-primary" style="text-decoration:none;display:inline-block;" href="' + esc(b.workbookUrl) + '" target="_blank" rel="noopener">Open Source Google Sheet</a></div>' : ''}
         </details>
         ${group('notifications','Notifications & feedback')}
@@ -17714,13 +17729,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <span class="story-box-title" style="color:var(--invest);">Ask FINORA</span>
               <div style="display:flex;gap:5px;">
                 <button class="expand-btn" onclick="openAiContextSheet()">Context</button>
-                <button class="ask-btn-animated" onclick="openAskPfisSheet(false)">Ask FINORA</button>
+                <button class="ask-btn-animated" onclick="openAskFinoraSheet(false)">Ask FINORA</button>
               </div>
             </div>
             <div class="ask-chips">
-              <button class="ask-chip" onclick="askPfisQuick('What was my last transaction, when did it happen, and why?')">Last transaction?</button>
-              <button class="ask-chip" onclick="askPfisQuick('Explain how my money flowed this month in simple terms.')">Money story?</button>
-              <button class="ask-chip" onclick="askPfisQuick('Can I comfortably afford a ₹35,000 purchase this month?')">Afford ₹35k?</button>
+              <button class="ask-chip" onclick="askFinoraQuick('What was my last transaction, when did it happen, and why?')">Last transaction?</button>
+              <button class="ask-chip" onclick="askFinoraQuick('Explain how my money flowed this month in simple terms.')">Money story?</button>
+              <button class="ask-chip" onclick="askFinoraQuick('Can I comfortably afford a ₹35,000 purchase this month?')">Afford ₹35k?</button>
             </div>
           </div>
         </div>
@@ -17834,7 +17849,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         }));
 
       const topPeriodExpenses = allTxns
-        .filter(t => !t.isExcluded && !t.isInternalTransfer && !t.isCardPayment && !t.isInvestment && (t.txnType === 'expense' || (t.txnType === 'transfer' && String(t.category || '').toLowerCase() !== 'transfers')) && t.signedAmount < 0 && getTxnPeriodForView(t) === state.period)
+        .filter(t => isClientOperatingConsumption(t) && t.signedAmount < 0 && getTxnPeriodForView(t) === state.period)
         .sort((x, y) => Math.abs(y.signedAmount) - Math.abs(x.signedAmount))
         .slice(0, 10)
         .map(t => ({
@@ -17984,7 +17999,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (forceRefresh) showToast('warn', 'FINORA Assistant Brief Unavailable', (err && err.message) || 'Falling back to deterministic story.');
           if (state.tab === 'home' || state.tab === 'flow') patchHomeAiBriefSlot(false);
         })
-        .PFIS_MOBILE_GET_AI_BRIEF({
+        .FINORA_MOBILE_GET_AI_BRIEF({
           sessionTicket: SESSION_TICKET,
           period: state.period,
           viewMode: state.viewMode,
@@ -18004,7 +18019,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const active = txns.filter(t => !t.isExcluded && getTxnPeriodForView(t) === state.period);
       let picked = active;
       if (chartKey === 'salaryBurn' || chartKey === 'sankey') {
-        picked = active.filter(t => !t.isCardPayment && !t.isInternalTransfer && String(t.category || '').toLowerCase() !== 'transfers');
+        picked = active.filter(t => !['internal_transfer', 'external_transfer', 'card_settlement'].includes(classifyClientTxn(t)));
       } else if (chartKey === 'constellation' || chartKey === 'treemap' || chartKey === 'heatmap' || chartKey === 'spendBudget' || chartKey === 'supercats') {
         picked = active.filter(t => isClientOperatingConsumption(t));
       } else if (chartKey === 'wealth' || chartKey === 'savingsGoal') {
@@ -18194,7 +18209,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         }
       });
 
-      openAskPfisSheet(true);
+      openAskFinoraSheet(true);
 
       google.script.run
         .withSuccessHandler(res => {
@@ -18238,7 +18253,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             if (state.activeSheetKind === 'ask') renderAskThread(true);
           }
         })
-        .PFIS_MOBILE_EXPLAIN_CHART({
+        .FINORA_MOBILE_EXPLAIN_CHART({
           sessionTicket: SESSION_TICKET,
           period: state.period,
           viewMode: state.viewMode,
@@ -18248,7 +18263,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
 
     function renderChartExplainModal(d, instant) {
-      openAskPfisSheet(true);
+      openAskFinoraSheet(true);
     }
 
     // ========================================================================
@@ -18668,7 +18683,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     //   - Tab-aware contextual prompts (Home / Analytics / Ledger / Accounts / Plan / Trust)
     //   - Inline clickable Cited Ledger Transaction IDs + Handoff CTA buttons
     //   - Deterministic Ledger Fallback if Gemini API key is missing/unreachable
-    //   - PFIS_Context Memory Governance with Quick-Add Templates
+    //   - FINORA_Context Memory Governance with Quick-Add Templates
     // ========================================================================
 
     function getContextualAskPrompts() {
@@ -18767,7 +18782,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if(typeof openFinoraBrief==='function')add('Tools','Morning brief','Read-only financial snapshot','daily briefing',openFinoraBrief,true);
       if(typeof openFinoraCheckup==='function')add('Tools','Financial checkup','Ratios and recurring charges','subscriptions ratios loan xirr tax fd',openFinoraCheckup,true);
       if(typeof openFinoraCalculators==='function')add('Tools','Financial calculators','Loan, XIRR and hypothetical after-tax returns','prepayment investment fd tax',openFinoraCalculators,true);
-      if(finoraDiscoverAiAllowed())add('Tools','Ask FINORA','Optional financial intelligence','assistant ai chat',()=>openAskPfisSheet(false));
+      if(finoraDiscoverAiAllowed())add('Tools','Ask FINORA','Optional financial intelligence','assistant ai chat',()=>openAskFinoraSheet(false));
       const merchants=new Map(),cats=new Map(),accounts=new Map();
       rows.forEach(t=>{const m=t.merchant||'Unknown',c=t.category||'Uncategorized';[[merchants,m],[cats,c]].forEach(([map,name])=>{const key=discoveryNorm(name);if(!map.has(key))map.set(key,{name,count:0});map.get(key).count++;});if(t.accountCode)accounts.set(t.accountCode,t.accountLabel||t.accountCode);add('Transactions',m,[t.date,c,t.accountLabel].filter(Boolean).join(' · '),[t.transactionId,t.txnType].join(' '),()=>openDiscoveryTxn(t.transactionId),false,typeof t.signedAmount==='number'?t.signedAmount:null,t.currency||'INR');});
       merchants.forEach(m=>add('Merchants',m.name,m.count+' records in scope','merchant payee',()=>openDiscoveryGroup('merchant',m.name)));
@@ -19144,13 +19159,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           model: 'FINORA Assistant',
           verdict: 'Right now you are on ' + getTabDisplayName(state.tab) + ' for ' + formatPeriodLongLabel(state.period) + (mem.recentTopics && mem.recentTopics.length ? (', and I remember you recently checked ' + mem.recentTopics.slice(0, 3).join(', ') + '.') : '.'),
           bullets: [
-            priTitles.length ? ('Your active priorities in PFIS_Context: ' + priTitles.join(' · ') + '.') : 'You can set 2–3 active quarterly priorities under Priorities.',
+            priTitles.length ? ('Your active priorities in FINORA_Context: ' + priTitles.join(' · ') + '.') : 'You can set 2–3 active quarterly priorities under Priorities.',
             (mem.recentTabs && mem.recentTabs.length) ? ('Recent screens visited: ' + mem.recentTabs.join(' → ') + '.') : 'Explore Overview, Insights, Transactions, Accounts, Plan, and Data Health anytime.',
             'I can explain any chart, check safe daily spend (' + (hideInc ? 'Private' : fmtAmt(sb.safeDailyAllowance) + '/day') + '), test salary delays or purchases, and surface insights without editing your ledger.'
           ],
           recommendation: 'Tap Discover or Teach Me anytime, or ask about a specific transaction, category, or what-if scenario.',
           dataBasis: 'User Preference · Working Memory',
-          assumptions: 'Combines live screen context, session working memory, and approved PFIS_Context priorities.',
+          assumptions: 'Combines live screen context, session working memory, and approved FINORA_Context priorities.',
           confidence: 'High',
           citedTransactionIds: topTxns.slice(0, 3).map(t => t.transactionId),
           suggestedAction: { type: 'open_philosophy', label: 'Review Priorities & Memory →', target: '', value: 0 },
@@ -19179,7 +19194,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
 
     function openBriefFollowUpStory() {
-      if (!isAiEnabled()) { openAskPfisSheet(false); return; }
+      if (!isAiEnabled()) { openAskFinoraSheet(false); return; }
       const b = state.bootstrap || {};
       const a = b.periodAnalytics ? (getActiveAnalytics() || {}) : {};
       const k = a.kpis || {};
@@ -19229,9 +19244,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       ];
       state.askPromptsHidden = true;
       if (window.FINORA_COMPANION_CTRL) window.FINORA_COMPANION_CTRL.recordObservation('tab', 'Brief Story');
-      openAskPfisSheet(true);
+      openAskFinoraSheet(true);
       setTimeout(() => {
-        const inp = document.getElementById('askPfisInput');
+        const inp = document.getElementById('askFinoraInput');
         if (inp) inp.focus();
       }, 120);
     }
@@ -19241,16 +19256,16 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (state._askSubmitTimer) { clearTimeout(state._askSubmitTimer); state._askSubmitTimer = null; }
     }
 
-    function askPfisQuick(q, opts) {
+    function askFinoraQuick(q, opts) {
       const o = opts || {};
       cancelAskAutoType();
       state.lastAskQuestion = q;
       const shouldType = o.autoType === true && isLiveMotionEnabled();
       state.askPromptsHidden = true;
-      openAskPfisSheet(true);
-      const inp = document.getElementById('askPfisInput');
+      openAskFinoraSheet(true);
+      const inp = document.getElementById('askFinoraInput');
       if (!shouldType || !inp) {
-        setTimeout(() => submitAskPfis(q), 60);
+        setTimeout(() => submitAskFinora(q), 60);
         return;
       }
       // Human-like natural typing animation right inside composer before sending
@@ -19269,7 +19284,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           state._askTypeTimer = null;
           state._askSubmitTimer = setTimeout(() => {
             state._askSubmitTimer = null;
-            submitAskPfis(q);
+            submitAskFinora(q);
           }, 220);
         }
       }, 28);
@@ -19312,7 +19327,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     function returnToAssistant() {
       state.assistantReturn=false;
       state.askPromptsHidden=state.askThread.length>0;
-      openAskPfisSheet(true);
+      openAskFinoraSheet(true);
     }
     function renderAssistantGuardian() {
       const presence=getPandaPresence(state.bootstrap);
@@ -19341,7 +19356,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       state.lastAskResult = null;
       state.lastAskQuestion = '';
       state.askPromptsHidden = false;
-      openAskPfisSheet(false);
+      openAskFinoraSheet(false);
     }
 
     function buildModernPromptCardsHtml(prompts) {
@@ -19354,7 +19369,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       return (prompts || []).slice(0, 4).map((q, i) => {
         const m = /reconcil|verifier|urgent ledger|evidence/i.test(q)?{cls:'gold',ico:'',label:'Evidence & Review'}:/forecast|cash|spend|commitment/i.test(q)?metas[1]:/compare|categor|merchant/i.test(q)?{cls:'sky',ico:'',label:'Explore patterns'}:metas[2];
         return `
-          <button type="button" class="ai-prompt-card" onclick="submitAskPfis('${escJsAttr(q)}')">
+          <button type="button" class="ai-prompt-card" onclick="submitAskFinora('${escJsAttr(q)}')">
             <span class="ai-prompt-ico ${m.cls}" aria-hidden="true">${finoraSemanticIcon('ask')}</span>
             <div style="min-width:0;flex:1;">
               <div class="ai-prompt-card-kicker">${esc(m.label)}</div>
@@ -19365,7 +19380,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       }).join('');
     }
 
-    function openAskPfisSheet(preserveThread) {
+    function openAskFinoraSheet(preserveThread) {
       if (!isAiEnabled()) { showToast('info', 'FINORA Assistant is Disabled', 'Enable FINORA Assistant in Settings to use assistant chat.'); return; }
       if (state.activeSheetKind !== 'ask') {
         state.orbReturnFocusEl = document.activeElement || document.getElementById('btnCopilot');
@@ -19387,8 +19402,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         : '';
 
       const composerFooterHtml = `
-        <form id="askPfisForm" class="ai-dock-composer">
-          <input type="text" id="askPfisInput" aria-label="Ask FINORA" placeholder="${state.activeChartContext ? ('Ask about ' + escAttr(state.activeChartContext.chartTitle) + '...') : ('Ask about ' + escAttr(tabLabel) + ', cash flow, or decisions...')}" value="" autocomplete="off" required>
+        <form id="askFinoraForm" class="ai-dock-composer">
+          <input type="text" id="askFinoraInput" aria-label="Ask FINORA" placeholder="${state.activeChartContext ? ('Ask about ' + escAttr(state.activeChartContext.chartTitle) + '...') : ('Ask about ' + escAttr(tabLabel) + ', cash flow, or decisions...')}" value="" autocomplete="off" required>
           <button type="submit" class="ai-dock-send" id="btnAskSubmit" aria-label="Send message">↑</button>
         </form>
         <div class="ai-dock-meta">
@@ -19450,7 +19465,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         { isFinoraAi: true }
       );
 
-      const inp = document.getElementById('askPfisInput');
+      const inp = document.getElementById('askFinoraInput');
       if (inp) {
         inp.addEventListener('focus', () => {
           if (state.askThread.length > 0) {
@@ -19460,10 +19475,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         // Do not open the mobile keyboard until the user chooses to type.
       }
 
-      document.getElementById('askPfisForm').addEventListener('submit', e => {
+      document.getElementById('askFinoraForm').addEventListener('submit', e => {
         e.preventDefault();
-        const q = document.getElementById('askPfisInput').value.trim();
-        if (q) submitAskPfis(q);
+        const q = document.getElementById('askFinoraInput').value.trim();
+        if (q) submitAskFinora(q);
       });
 
       renderAskThread(true);
@@ -19473,7 +19488,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function retryLastAskQuestion(question) {
       if (!question) return;
-      submitAskPfis(question);
+      submitAskFinora(question);
     }
 
     function renderAskThread(instantLast) {
@@ -19546,7 +19561,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         const localFollow = d.localAction && idx === state.askThread.length - 1 ? '<div class="ask-chips"><button type="button" class="ask-chip" onclick="window.FINORA_COMPANION_CTRL.postSurpriseInChat(\'discover\')">Another insight</button><button type="button" class="ask-chip" onclick="showAssistantHome()">Explore topics</button></div>' : '';
         const followUps = (idx === state.askThread.length - 1 && Array.isArray(d.followUpQuestions) && d.followUpQuestions.length)
           ? '<div class="ask-chips" style="margin-top:4px;">' + d.followUpQuestions.map(fq =>
-              '<button type="button" class="ask-chip" onclick="submitAskPfis(\'' + escJsAttr(fq) + '\')">↳ ' + esc(maskText(fq)) + '</button>'
+              '<button type="button" class="ask-chip" onclick="submitAskFinora(\'' + escJsAttr(fq) + '\')">↳ ' + esc(maskText(fq)) + '</button>'
             ).join('') + '</div>'
           : '';
         const isLast = idx === state.askThread.length - 1;
@@ -19585,7 +19600,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       act.run();
     }
 
-    function submitAskPfis(question) {
+    function submitAskFinora(question) {
       if(state.askBusy || !isAiEnabled() || !String(question||'').trim()) return;
       state.askBusy=true;
       const askSeq=state.askRequestSeq=(state.askRequestSeq||0)+1;
@@ -19595,7 +19610,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const pw = document.getElementById('askPromptsWrap');
       if (pw) pw.classList.add('is-hidden');
 
-      const inp = document.getElementById('askPfisInput');
+      const inp = document.getElementById('askFinoraInput');
       const btn = document.getElementById('btnAskSubmit');
       if (inp) inp.value = '';
       if (btn) { btn.disabled = true; btn.textContent = '…'; }
@@ -19677,7 +19692,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           state.askThread.push({ role: 'assistant', data: fallbackAns });
           renderAskThread(false);
         })
-        .PFIS_MOBILE_ASK_AI({
+        .FINORA_MOBILE_ASK_AI({
           sessionTicket: SESSION_TICKET,
           period: state.period,
           viewMode: state.viewMode,
@@ -19705,7 +19720,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function openAiContextSheet() {
       state.activeSheetKind = 'context';
-      openSheet('PFIS_Context — FINORA Assistant Memory', '<div class="c-muted">Loading PFIS_Context from your Google Sheet...</div>');
+      openSheet('FINORA_Context — FINORA Assistant Memory', '<div class="c-muted">Loading FINORA_Context from your Google Sheet...</div>');
       google.script.run
         .withSuccessHandler(res => {
           if(state.activeSheetKind!=='context') return;
@@ -19730,7 +19745,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <span class="c-muted" style="font-size:10px;">Prop: ${esc(d.keyProperty)} · ${(d.entries || []).length} rules</span>
             </div>
             <div class="c-muted" style="font-size:11px;margin-bottom:8px;">
-              Stored transparently in your <strong>PFIS_Context</strong> sheet tab. FINORA Assistant reads these notes before every answer and never auto-edits your ledger.
+              Stored transparently in your <strong>FINORA_Context</strong> sheet tab. FINORA Assistant reads these notes before every answer and never auto-edits your ledger.
             </div>
             <div class="ask-chips" style="margin-bottom:10px;">
               <button type="button" class="ask-chip" onclick="addMemoryRowToContextForm('AI Prompt — Global Rules', 'Keep responses under 3 sentences per section. Track external NPS / SIP contributions separately from market returns.')">+ Global Prompt Rule</button>
@@ -19743,7 +19758,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <div id="ctxRowsWrap" class="form-grid">${rowsHtml}</div>
               <div class="form-row-2">
                 <button type="button" class="pill" id="btnAddCtxRow">+ Add Memory Row</button>
-                <button type="submit" class="btn-primary" id="btnSaveCtx">Save PFIS_Context</button>
+                <button type="submit" class="btn-primary" id="btnSaveCtx">Save FINORA_Context</button>
               </div>
             </form>
           `;
@@ -19760,31 +19775,31 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
             google.script.run
               .withSuccessHandler(saveRes => {
-                btn.disabled = false; btn.textContent = 'Save PFIS_Context';
+                btn.disabled = false; btn.textContent = 'Save FINORA_Context';
                 if (!saveRes || !saveRes.success) {
                   showToast('err', 'Save Failed', (saveRes && saveRes.error) || 'Could not save context.');
                   return;
                 }
                 state.aiBriefCache = {};
-                showToast('ok', 'PFIS_Context Saved', 'Updated ' + saveRes.data.savedCount + ' memory rules. Refreshing FINORA Assistant Brief...', { duration: 3600 });
+                showToast('ok', 'FINORA_Context Saved', 'Updated ' + saveRes.data.savedCount + ' memory rules. Refreshing FINORA Assistant Brief...', { duration: 3600 });
                 if(state.activeSheetKind==='context') { if(state.assistantReturn) returnToAssistant(); else closeSheet(); }
                 if (state.tab === 'home' || state.tab === 'flow') requestAiBriefIfNeeded(true);
               })
               .withFailureHandler(err => {
-                btn.disabled = false; btn.textContent = 'Save PFIS_Context';
+                btn.disabled = false; btn.textContent = 'Save FINORA_Context';
                 showToast('err', 'Context Error', (err && err.message) || 'Server error.');
               })
-              .PFIS_MOBILE_SAVE_AI_CONTEXT({ sessionTicket: SESSION_TICKET, entries: entries });
+              .FINORA_MOBILE_SAVE_AI_CONTEXT({ sessionTicket: SESSION_TICKET, entries: entries });
           });
         })
         .withFailureHandler(err => {
           if (state.activeSheetKind === 'context') {
             const body = document.getElementById('sheetBody');
-            if (body) body.innerHTML = '<div class="c-expense">' + esc((err && err.message) || 'Could not load PFIS_Context. Please retry.') + '</div>';
+            if (body) body.innerHTML = '<div class="c-expense">' + esc((err && err.message) || 'Could not load FINORA_Context. Please retry.') + '</div>';
           }
           showToast('err', 'Load Context Failed', (err && err.message) || 'Server error.');
         })
-        .PFIS_MOBILE_GET_AI_CONTEXT({ sessionTicket: SESSION_TICKET });
+        .FINORA_MOBILE_GET_AI_CONTEXT({ sessionTicket: SESSION_TICKET });
     }
 
     // ========================================================================
@@ -20036,7 +20051,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         state.planReminders[propId] = { title: title, createdAt: new Date().toISOString().slice(0, 10) };
         showToast('ok', 'Reminder Scheduled', 'We will surface "' + title + '" in your next check-in.', { duration: 3400 });
       }
-      try { localStorage.setItem('pfis_plan_reminders', JSON.stringify(state.planReminders)); } catch (e) {}
+      try { localStorage.setItem('finora_plan_reminders', JSON.stringify(state.planReminders)); } catch (e) {}
       renderPlanningTab();
     }
 
@@ -20442,7 +20457,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             ${state.simSalaryDelayDays > 0 ? '<span class="badge warn">Salary Delay Active: +' + state.simSalaryDelayDays + 'd</span>' : ''}
-            <button type="button" class="ask-chip" onclick="askPfisQuick('Evaluate my current Plan scenario: cutting discretionary ' + state.simCutDiscPct + '%, extra SIP ₹' + state.simExtraSip + ', purchase ₹' + state.simMajorPurchase + ' against my ₹' + state.simSavingsTarget + ' goal.')">✦ FINORA AI to Critique Scenario</button>
+            <button type="button" class="ask-chip" onclick="askFinoraQuick('Evaluate my current Plan scenario: cutting discretionary ' + state.simCutDiscPct + '%, extra SIP ₹' + state.simExtraSip + ', purchase ₹' + state.simMajorPurchase + ' against my ₹' + state.simSavingsTarget + ' goal.')">✦ FINORA AI to Critique Scenario</button>
           </div>
           <button type="button" class="expand-btn" onclick="resetPlanSimulator()">Reset Sliders</button>
         </div>
@@ -20928,7 +20943,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             btn.disabled = false; btn.textContent = 'Save Rule to Rules Sheet';
             showToast('err', 'Rule Error', (err && err.message) || 'Server error.');
           })
-          .PFIS_MOBILE_UPSERT_RULE({
+          .FINORA_MOBILE_UPSERT_RULE({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode,
             merchantContains: document.getElementById('qrPattern').value.trim(),
             merchantOverride: document.getElementById('qrClean').value.trim(),
@@ -20956,7 +20971,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         return activePeriodTxns.filter(t => t.txnType === 'income' && !t.isInternalTransfer && t.category.toLowerCase() !== 'reimbursements & allowances' && t.category.toLowerCase() !== 'family & household' && t.category.toLowerCase() !== 'transfers' && t.category.toLowerCase() !== 'opening balance');
       }
       if (metricKey === 'netConsumption') {
-        return activePeriodTxns.filter(t => !t.isCardPayment && !t.isInvestment && !t.isInternalTransfer && (t.txnType === 'expense' || t.txnType === 'refund' || (t.txnType === 'transfer' && t.category.toLowerCase() !== 'transfers')) && t.category.toLowerCase() !== 'debt service');
+        return activePeriodTxns.filter(t => ['consumption', 'refund'].includes(classifyClientTxn(t)));
       }
       if (metricKey === 'eligibleInvestments') {
         return activePeriodTxns.filter(t => t.isInvestment || t.txnType === 'investment');
@@ -21710,18 +21725,18 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
       const base = { sessionTicket: SESSION_TICKET, requestId: generateUuid(), period: state.period, viewMode: state.viewMode, reason: ed.reason || 'Applied from FINORA Assistant Chat' };
       if (ed.target === 'UPDATE_TXN') {
-        runner.PFIS_MOBILE_UPDATE_TXN(Object.assign({}, base, { transactionId: ed.transactionId, updates: ed.updates }));
+        runner.FINORA_MOBILE_UPDATE_TXN(Object.assign({}, base, { transactionId: ed.transactionId, updates: ed.updates }));
       } else if (ed.target === 'UPSERT_HOLDING') {
-        runner.PFIS_MOBILE_UPSERT_HOLDING(Object.assign({}, base, {
+        runner.FINORA_MOBILE_UPSERT_HOLDING(Object.assign({}, base, {
           assetName: ed.assetName, assetType: ed.assetType, matchKeywords: ed.matchKeywords,
           contributedCost: ed.contributedCost, currentValue: ed.currentValue, notes: ed.notes
         }));
       } else if (ed.target === 'UPSERT_RULE') {
-        runner.PFIS_MOBILE_UPSERT_RULE(Object.assign({}, base, {
+        runner.FINORA_MOBILE_UPSERT_RULE(Object.assign({}, base, {
           merchantContains: ed.merchantContains, merchantOverride: ed.merchantOverride, category: ed.category, priority: 50
         }));
       } else if (ed.target === 'BULK_DISMISS_SOURCES') {
-        runner.PFIS_MOBILE_BULK_RESOLVE_SOURCES(Object.assign({}, base, { clearAllFailed: true }));
+        runner.FINORA_MOBILE_BULK_RESOLVE_SOURCES(Object.assign({}, base, { clearAllFailed: true }));
       }
     }
 
@@ -21760,7 +21775,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (btnEl) { btnEl.disabled = false; btnEl.textContent = origLbl; }
           showToast('err', 'Bulk Queue Error', (err && err.message) || 'Server error.');
         })
-        .PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS({
+        .FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS({
           sessionTicket: SESSION_TICKET,
           requestId: requestId,
           receiptOnly: true,
@@ -21789,7 +21804,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (btnEl) btnEl.disabled = false;
           showToast('err', 'Bulk Approve Error', (err && err.message) || 'Server error.');
         })
-        .PFIS_MOBILE_BULK_UPDATE_TXNS({
+        .FINORA_MOBILE_BULK_UPDATE_TXNS({
           sessionTicket: SESSION_TICKET,
           requestId: generateUuid(),
           transactionIds: ids,
@@ -21818,7 +21833,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (btnEl) btnEl.disabled = false;
           showToast('err', 'Dismiss Error', (err && err.message) || 'Server error.');
         })
-        .PFIS_MOBILE_BULK_RESOLVE_SOURCES({
+        .FINORA_MOBILE_BULK_RESOLVE_SOURCES({
           sessionTicket: SESSION_TICKET,
           requestId: generateUuid(),
           sourceIds: ids,
@@ -21853,7 +21868,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (btnEl) { btnEl.disabled = false; btnEl.textContent = '✕ Clear Stale Parse Alerts'; }
           showToast('err', 'Cleanup Error', (err && err.message) || 'Server error.');
         })
-        .PFIS_MOBILE_BULK_RESOLVE_SOURCES({
+        .FINORA_MOBILE_BULK_RESOLVE_SOURCES({
           sessionTicket: SESSION_TICKET,
           requestId: generateUuid(),
           clearAllFailed: true,
@@ -21902,7 +21917,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         const ck = String(t.category || '').trim().toLowerCase();
         if (t.isCardPayment || t.txnType === 'card_payment' || ck === 'credit card payments') { ccPay += abs; return; }
         if (t.isInvestment || t.txnType === 'investment' || ck === 'investment & savings') { inv += abs; return; }
-        if (t.isInternalTransfer || ck === 'transfers' || ck === 'opening balance') return;
+        if (['internal_transfer', 'external_transfer'].includes(classifyClientTxn(t)) || ck === 'opening balance') return;
         if (t.txnType === 'income') {
           if (ck === 'reimbursements & allowances') reimb += abs;
           else if (ck !== 'family & household') inc += abs;
@@ -23588,8 +23603,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (!question) return;
       cancelAskAutoType();
       state.activeChartContext = null;
-      openAskPfisSheet(true);
-      const input = document.getElementById('askPfisInput');
+      openAskFinoraSheet(true);
+      const input = document.getElementById('askFinoraInput');
       if (input) { input.value = question; input.focus(); }
     }
 
@@ -23971,7 +23986,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     //   - Phase 2: 5-stage illustrative loading story & non-blocking handoff
     //   - Phase 3: Surprise Me (Discover, Explore, Lighten Up, Teach Me) + context
     //   - Phase 4: Safe browser-signal Idle Companion with suppression & cooldowns
-    //   - Phase 5: Consent-based PFIS_Context personalisation, review & deletion
+    //   - Phase 5: Consent-based FINORA_Context personalisation, review & deletion
     // ========================================================================
     (function setupFinoraLivingCompanion() {
       const LOCAL_CFG_KEY = 'finora_companion_local_v1';
@@ -24521,7 +24536,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
       // Positions are intentionally session-local. Old edge-snap preferences must not strand the launcher.
       function clearLegacyDockPosition() {
-        try { localStorage.removeItem('pfis_companion_dock_v2_mobile'); localStorage.removeItem('pfis_companion_dock_v2_desktop'); } catch(e) {}
+        try { localStorage.removeItem('finora_companion_dock_v2_mobile'); localStorage.removeItem('finora_companion_dock_v2_desktop'); } catch(e) {}
       }
       function dockBounds(wrap) {
         const root=document.documentElement || {}, vv=window.visualViewport;
@@ -24979,7 +24994,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
       function openAiChat() {
         closePopover();
-        openAskPfisSheet(false);
+        openAskFinoraSheet(false);
       }
 
       function elaborateWithAi() {
@@ -24987,9 +25002,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         const c = currentSurprise;
         closePopover();
         if (c && c.title) {
-          askPfisQuick('Tell me more about "' + c.title + '": ' + c.body);
+          askFinoraQuick('Tell me more about "' + c.title + '": ' + c.body);
         } else {
-          openAskPfisSheet(false);
+          openAskFinoraSheet(false);
         }
       }
 
@@ -25100,7 +25115,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       }
 
       // ------------------------------------------------------------------
-      // Phase 5: Companion Studio & Consent-Based PFIS_Context Memory
+      // Phase 5: Companion Studio & Consent-Based FINORA_Context Memory
       // ------------------------------------------------------------------
       function saveLocalConfig(nextCfg) {
         const incoming=Object.assign({},nextCfg||{});
@@ -25126,7 +25141,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         writeJsonStorage(LOCAL_PREF_KEY, prefs);
       }
 
-      function persistToPfisContextWithConsent(nextCfg, nextPrefs, onDone) {
+      function persistToFinoraContextWithConsent(nextCfg, nextPrefs, onDone) {
         const patchEntries = [
           { key: 'FINORA Companion Config', value: JSON.stringify(nextCfg) },
           { key: 'FINORA Companion Preferences', value: JSON.stringify(nextPrefs) }
@@ -25141,19 +25156,19 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         google.script.run
           .withSuccessHandler(res => {
             if (!res || !res.success) {
-              showToast('err', 'Save Failed', (res && res.error) || 'Could not update PFIS_Context.');
+              showToast('err', 'Save Failed', (res && res.error) || 'Could not update FINORA_Context.');
               return;
             }
             saveLocalConfig(res.data.companionConfig || nextCfg);
             saveLocalPrefs(res.data.companionPreferences || nextPrefs);
             state.aiBriefCache = {};
-            showToast('ok', 'Saved to PFIS_Context', 'Companion settings & approved preferences synced.', { duration: 3400 });
+            showToast('ok', 'Saved to FINORA_Context', 'Companion settings & approved preferences synced.', { duration: 3400 });
             if (onDone) onDone();
           })
           .withFailureHandler(err => {
             showToast('err', 'Context Save Error', (err && err.message) || 'Server error.');
           })
-          .PFIS_MOBILE_SAVE_AI_CONTEXT({ sessionTicket: SESSION_TICKET, patchEntries: patchEntries });
+          .FINORA_MOBILE_SAVE_AI_CONTEXT({ sessionTicket: SESSION_TICKET, patchEntries: patchEntries });
       }
 
       function setPersonality(nextTone) {
@@ -25248,7 +25263,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
               <div class="story-box">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
-                  <strong style="font-size:12.5px;">Approved Memory (PFIS_Context)</strong>
+                  <strong style="font-size:12.5px;">Approved Memory (FINORA_Context)</strong>
                   <span class="badge inv" style="font-size:9.5px;">Consent-Based</span>
                 </div>
                 <div class="form-grid">
@@ -25269,7 +25284,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
                 <button type="button" class="pill" onclick="window.FINORA_COMPANION_CTRL.resetAllPreferences()">Reset Defaults</button>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   <button type="button" class="pill" onclick="window.FINORA_COMPANION_CTRL.saveFromStudio(false)">Save Locally</button>
-                  <button type="button" class="btn-primary" onclick="window.FINORA_COMPANION_CTRL.requestConsentSave()">Review &amp; Save to PFIS_Context</button>
+                  <button type="button" class="btn-primary" onclick="window.FINORA_COMPANION_CTRL.requestConsentSave()">Review &amp; Save to FINORA_Context</button>
                 </div>
               </div>
             </div>
@@ -25322,7 +25337,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       function saveFromStudio(persistRemote) {
         const { nextCfg, nextPrefs } = readStudioForm();
         if (persistRemote) {
-          persistToPfisContextWithConsent(nextCfg, nextPrefs, () => openCompanionStudioSheet());
+          persistToFinoraContextWithConsent(nextCfg, nextPrefs, () => openCompanionStudioSheet());
         } else {
           saveLocalConfig(nextCfg);
           saveLocalPrefs(nextPrefs);
@@ -25338,9 +25353,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         if (!box) { saveFromStudio(true); return; }
         box.style.display = 'block';
         box.innerHTML = `
-          <strong style="font-size:12px;color:var(--aurora-mint);">Consent Confirmation — Save to PFIS_Context</strong>
+          <strong style="font-size:12px;color:var(--aurora-mint);">Consent Confirmation — Save to FINORA_Context</strong>
           <div class="c-muted" style="font-size:11px;margin:4px 0 8px;">
-            You are approving saving your Companion Config (${esc(nextCfg.animationIntensity)}, Idle: ${nextCfg.idleCompanionEnabled ? 'On' : 'Off'}) and Personalisation Preferences (Tone: ${esc(nextPrefs.tone)}, ${nextPrefs.notes.length} note${nextPrefs.notes.length === 1 ? '' : 's'}${newNote ? ', including "' + esc(newNote) + '"' : ''}) into your Google Sheet's <code>PFIS_Context</code> tab. You can review or delete these anytime.
+            You are approving saving your Companion Config (${esc(nextCfg.animationIntensity)}, Idle: ${nextCfg.idleCompanionEnabled ? 'On' : 'Off'}) and Personalisation Preferences (Tone: ${esc(nextPrefs.tone)}, ${nextPrefs.notes.length} note${nextPrefs.notes.length === 1 ? '' : 's'}${newNote ? ', including "' + esc(newNote) + '"' : ''}) into your Google Sheet's <code>FINORA_Context</code> tab. You can review or delete these anytime.
           </div>
           <div style="display:flex;gap:8px;justify-content:flex-end;">
             <button type="button" class="pill" onclick="document.getElementById('cmpConsentReview').style.display='none'">Cancel</button>
@@ -25354,21 +25369,21 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         if (!pendingConsentPayload) return;
         const { nextCfg, nextPrefs } = pendingConsentPayload;
         pendingConsentPayload = null;
-        persistToPfisContextWithConsent(nextCfg, nextPrefs, () => openCompanionStudioSheet());
+        persistToFinoraContextWithConsent(nextCfg, nextPrefs, () => openCompanionStudioSheet());
       }
 
       function deleteMemoryNote(noteId) {
         const nextPrefs = Object.assign({}, prefs, {
           notes: (prefs.notes || []).filter(n => n.id !== noteId)
         });
-        persistToPfisContextWithConsent(config, nextPrefs, () => openCompanionStudioSheet());
+        persistToFinoraContextWithConsent(config, nextPrefs, () => openCompanionStudioSheet());
       }
 
       function resetAllPreferences() {
         idleMem = { lastPromptAt: 0, dismissedIds: [], proactiveMuted: false };
         saveIdleMem();
         try { localStorage.removeItem(LOCAL_CFG_KEY); localStorage.removeItem(LOCAL_PREF_KEY); } catch (e) {}
-        persistToPfisContextWithConsent(JSON.parse(JSON.stringify(DEFAULT_CONFIG)), JSON.parse(JSON.stringify(DEFAULT_PREFS)), () => {
+        persistToFinoraContextWithConsent(JSON.parse(JSON.stringify(DEFAULT_CONFIG)), JSON.parse(JSON.stringify(DEFAULT_PREFS)), () => {
           openCompanionStudioSheet();
         });
       }

@@ -10,7 +10,7 @@ Scope: existing web app only. Preserve v1.0.0 and the separate ingestion project
 - Tests: companion.test.js, VerificationSuite.gs; ingestion tests remain separate.
 
 ## Acceptance gates (not yet verified)
-1. Run repository CI, node tests/mobile-app/companion.test.js and existing ingestion tests. Run runAllPfisVerificationTests() against isolated synthetic workbook. Never run write tests on production.
+1. Run repository CI, node tests/mobile-app/companion.test.js and existing ingestion tests. Run runAllFinoraVerificationTests() against isolated synthetic workbook. Never run write tests on production.
 2. Verify owner-only deployment and ticket rejection before workbook access. Test all AI endpoints disabled, all income privacy and source evidence paths. Mask is display-only; assess whether stricter server redaction is required.
 3. Compare accounting for rejected, provisional, duplicate, refunds, card settlements, transfers, investments, three period modes, date precision. Inspect ledger search and all chart denominators. Do not change formulas to make sample numbers match.
 4. Test queue replay with a different request ID, missing target, archived target, stale old value, invalid field and formula target. Confirm permitted card/account mapping with explicit evidence. Check cross-project concurrency, formula preservation, durable idempotency and partial-write recovery; current script locks are NOT shared between projects. Treat these as open P0 risks until resolved.

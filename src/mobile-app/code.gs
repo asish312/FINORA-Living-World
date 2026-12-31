@@ -11,7 +11,7 @@ function doGet(e) {
   const reqId = Utilities.getUuid().slice(0, 8);
   if (e && e.parameter && !e.parameter.viewMode) e.parameter.viewMode = 'budget_month';
   try {
-    pfisLog_('INFO', 'doGet', reqId, 'FINORA v1.0.0 GET request received.');
+    finoraLog_('INFO', 'doGet', reqId, 'FINORA v1.0.0 GET request received.');
     const accessInfo = assertOwnerAccess_();
     if (typeof logAuthorizedAccess_ === 'function') logAuthorizedAccess_(accessInfo);
 
@@ -33,10 +33,10 @@ function doGet(e) {
   } catch (err) {
     const authCode = detectAuthErrorCode_(err);
     if (authCode) {
-      pfisLog_('WARN', 'doGet', reqId, 'Unauthorized access redirected', { authCode: authCode });
+      finoraLog_('WARN', 'doGet', reqId, 'Unauthorized access redirected', { authCode: authCode });
       return buildUnauthorizedRedirectHtml_(authCode, reqId);
     }
-    pfisLog_('ERROR', 'doGet', reqId, 'Failed to render FINORA web app', {
+    finoraLog_('ERROR', 'doGet', reqId, 'Failed to render FINORA web app', {
       error: safeErrorMessage_(err)
     });
     const safeMsg = typeof worldEscapeHtml_ === 'function' ? worldEscapeHtml_(safeErrorMessage_(err)) : escapeHtml_(safeErrorMessage_(err));

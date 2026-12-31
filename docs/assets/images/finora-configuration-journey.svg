@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
-<title id="title">How PFIS configuration works</title>
+<title id="title">How FINORA configuration works</title>
 <desc id="desc">A visual explanation of how Categories, Config, Rules and Holiday Calendar guide transaction classification and budget allocation. All examples are fictional.</desc>
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0d172b"/><stop offset="1" stop-color="#20324f"/></linearGradient>
 <style>.ui{font-family:Inter,Segoe UI,Arial,sans-serif}.w{fill:#f6f8ff}.m{fill:#9eafc9}.card{fill:#172841;stroke:#304967;stroke-width:1.4}.h{font-size:22px;font-weight:750}.sm{font-size:15px}.tiny{font-size:12px}</style></defs>
 <rect width="1600" height="900" rx="30" fill="url(#bg)"/>
 <rect x="36" y="28" width="1528" height="112" rx="22" fill="#20395a"/>
-<g class="ui"><text x="72" y="76" fill="#78dfce" font-size="13" font-weight="800" letter-spacing="2">PFIS · CONFIGURATION</text><text x="72" y="111" class="w" font-size="30" font-weight="850">Four configuration layers. One consistent result.</text><text x="1524" y="84" text-anchor="end" class="m sm">Set up once · Apply on every alert</text></g>
+<g class="ui"><text x="72" y="76" fill="#78dfce" font-size="13" font-weight="800" letter-spacing="2">FINORA · CONFIGURATION</text><text x="72" y="111" class="w" font-size="30" font-weight="850">Four configuration layers. One consistent result.</text><text x="1524" y="84" text-anchor="end" class="m sm">Set up once · Apply on every alert</text></g>
 <!-- layers -->
 <rect class="card" x="36" y="174" width="715" height="258" rx="20"/><rect x="36" y="174" width="9" height="258" rx="5" fill="#2cc8b4"/>
 <g class="ui"><text x="72" y="218" class="w h">01 · Categories</text><text x="72" y="245" class="m sm">What kind of financial activity is this?</text>

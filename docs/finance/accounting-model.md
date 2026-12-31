@@ -37,6 +37,8 @@ Card settlements are excluded from these formulas when the underlying card purch
 | Credit-card purchase | Consumption at purchase time, under the purchase category |
 | Credit-card bill payment | Liability settlement, not a second purchase |
 | Investment/SIP | Investment allocation, separate from ordinary consumption |
+| Unresolved UPI debit or confirmed personal transfer | Cash movement only. Exclude from spending and never infer account ownership. |
+| Legacy outgoing transfers with a documented purpose and a specific spending category | Include the purchase once, such as rent paid to a person. Exclude pending or confirmed transfer markers. |
 | Transfer between owned accounts | Neither income nor consumption |
 | Refund/cashback | Separately tracked; mobile net consumption nets classified refunds against gross consumption, floored at zero |
 | Loan/debt service | Separate measure included in retained cash and operating surplus |

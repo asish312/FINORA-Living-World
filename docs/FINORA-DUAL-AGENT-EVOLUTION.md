@@ -147,7 +147,7 @@ node --test tests/demo/public-demo.test.cjs
 python -m http.server 8000 --directory dist/finora-demo
 ~~~
 
-Use repository workflows as authority if commands change. Verify Apps Script isolated staging per existing release guide (PFIS_VALIDATE, PFIS_RUN_ALL_PREFLIGHT_TESTS, runAllPfisVerificationTests); no tests against production ledger without explicit approval. Record skipped tests, browser availability, actual provider and staging limitations. No accessibility certification or financial correctness claim from automated checks alone.
+Use repository workflows as authority if commands change. Verify Apps Script isolated staging per existing release guide (FINORA_VALIDATE, FINORA_RUN_ALL_PREFLIGHT_TESTS, runAllFinoraVerificationTests); no tests against production ledger without explicit approval. Record skipped tests, browser availability, actual provider and staging limitations. No accessibility certification or financial correctness claim from automated checks alone.
 
 Feature-level checks: expected arithmetic independent of code under test; missing/stale/corrupt data; empty and large histories; mixed currency; privacy/mask/hide-income race; authorization and session; AI-off, malformed model references; responsive 360–1440 widths; keyboard/screen reader; reduced motion; demo read-only; back navigation; exact source-to-evidence links. Screenshot and profile using fictional data only. Don validates on actual devices before private deploy; back up workbook and previous Apps Script version. Reverting code does not reverse ledger writes.
 

@@ -118,7 +118,7 @@ Never claim a suggestion was saved unless the row is visible in Purpose Review Q
 2. Check that the proposed phrase is factual.
 3. Set Status to <code>APPROVED</code>.
 4. Fill <code>Reviewed By</code> and <code>Reviewed At</code>.
-5. Run <code>PFIS_APPLY_APPROVED_PURPOSE_SUGGESTIONS()</code> manually or by a time-driven trigger.
+5. Run <code>FINORA_APPLY_APPROVED_PURPOSE_SUGGESTIONS()</code> manually or by a time-driven trigger.
 
 The Apps Script function validates the queue headers, reviewer fields, source-to-transaction links, current transaction state and whether Purpose is still blank. It then routes the change through the normal update function and Change Log. A trigger must apply approved rows only; it must never approve them automatically.
 

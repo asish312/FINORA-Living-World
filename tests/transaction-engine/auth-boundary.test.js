@@ -24,8 +24,8 @@ function harness(settings, authFailure = false) {
     LockService: { getScriptLock() { calls.lock++; throw new Error('unexpected lock'); } }
   });
   vm.runInContext(source, ctx);
-  const realDiagnostic = ctx.pfisLogUnhandledRequestError;
-  ctx.pfisLogUnhandledRequestError = (...args) => {
+  const realDiagnostic = ctx.finoraLogUnhandledRequestError;
+  ctx.finoraLogUnhandledRequestError = (...args) => {
     calls.diagnostic++;
     return realDiagnostic(...args);
   };
@@ -36,7 +36,7 @@ for (const [name, settings, token, authFailure] of [
   ['missing credential', { WEB_APP_SECRET: 'synthetic-secret' }, '', false],
   ['wrong credential', { WEB_APP_SECRET: 'synthetic-secret' }, 'wrong', false],
   ['missing configured secret, fail closed', {}, '', false],
-  ['legacy flag cannot bypass authentication', { PFIS_ALLOW_UNAUTHENTICATED: 'TRUE' }, '', false],
+  ['legacy flag cannot bypass authentication', { FINORA_ALLOW_UNAUTHENTICATED: 'TRUE' }, '', false],
   ['array token is rejected', { WEB_APP_SECRET: 'synthetic-secret' }, ['synthetic-secret'], false],
   ['numeric token is rejected', { WEB_APP_SECRET: '123456' }, 123456, false],
   ['boolean token is rejected', { WEB_APP_SECRET: 'true' }, true, false],
@@ -44,8 +44,8 @@ for (const [name, settings, token, authFailure] of [
 ]) {
   test(name + ': no workbook, lock or diagnostic access', () => {
     const { ctx, calls } = harness(settings, authFailure);
-    for (const action of ['ingest', 'update', 'gettransaction', 'validateschema']) {
-      const result = ctx.pfisRouteRequest({
+    for (const action of ['ingest', 'update', 'resolvepurpose', 'gettransaction', 'validateschema']) {
+      const result = ctx.finoraRouteRequest({
         action, token, sourceType: 'SMS', originalText: '=SYNTHETIC()', requestId: 'test'
       }, 'POST', { isHttp: true });
       assert.equal(result.success, false);
@@ -60,14 +60,14 @@ for (const [name, settings, token, authFailure] of [
 
 test('valid credential preserves health contract', () => {
   const { ctx, calls } = harness({ WEB_APP_SECRET: 'synthetic-secret' });
-  const result = ctx.pfisRouteRequest({ action: 'health', token: 'synthetic-secret' }, 'GET', { isHttp: true });
+  const result = ctx.finoraRouteRequest({ action: 'health', token: 'synthetic-secret' }, 'GET', { isHttp: true });
   assert.equal(result.success, true);
   assert.equal(result.engineVersion, 'v1.0.0');
   assert.deepEqual(calls, { workbook: 0, lock: 0, diagnostic: 0 });
 });
 
 test('unconfigured health/ping remain read-only', () => {
-  const { ctx, calls } = harness({ PFIS_ALLOW_UNAUTHENTICATED: 'TRUE' });
+  const { ctx, calls } = harness({ FINORA_ALLOW_UNAUTHENTICATED: 'TRUE' });
   for (const action of ['health', 'ping']) {
     const result = JSON.parse(ctx.doGet({ parameter: { action } }));
     assert.equal(result.success, true);
@@ -76,7 +76,7 @@ test('unconfigured health/ping remain read-only', () => {
 });
 
 test('HTTP entry points reject spoofed email and missing secret even with legacy flag', () => {
-  const { ctx, calls } = harness({ PFIS_ALLOW_UNAUTHENTICATED: 'TRUE' });
+  const { ctx, calls } = harness({ FINORA_ALLOW_UNAUTHENTICATED: 'TRUE' });
   const payload = { action: 'ingest', email: 'owner@example.invalid', sourceType: 'SMS',
     originalText: 'synthetic' };
   const result = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(payload) } }));
@@ -93,7 +93,7 @@ test('valid configured token retains GET mutation denial and review flag contrac
   const { ctx, calls } = harness({ WEB_APP_SECRET: 'synthetic-secret' });
   const get = JSON.parse(ctx.doGet({ parameter: { action: 'ingest', token: 'synthetic-secret' } }));
   assert.equal(get.error, 'METHOD_NOT_ALLOWED');
-  const read = ctx.pfisRouteRequest({ action: 'gettransaction', token: 'synthetic-secret',
+  const read = ctx.finoraRouteRequest({ action: 'gettransaction', token: 'synthetic-secret',
     isReviewNeeded: true }, 'POST', { isHttp: true });
   assert.equal(read.error, 'REVIEW_FLAG_NOT_ALLOWED_FOR_ACTION');
   assert.deepEqual(calls, { workbook: 0, lock: 0, diagnostic: 0 });
@@ -101,7 +101,7 @@ test('valid configured token retains GET mutation denial and review flag contrac
 
 test('internal editor/preflight route can still run without configured secret', () => {
   const { ctx, calls } = harness({});
-  const result = ctx.pfisRouteRequest({ action: 'gettransaction', isReviewNeeded: true }, 'POST');
+  const result = ctx.finoraRouteRequest({ action: 'gettransaction', isReviewNeeded: true }, 'POST');
   assert.equal(result.error, 'REVIEW_FLAG_NOT_ALLOWED_FOR_ACTION');
   assert.deepEqual(calls, { workbook: 0, lock: 0, diagnostic: 0 });
 });
@@ -115,7 +115,7 @@ test('configured health/ping still require the matching token', () => {
 
 test('lock service failure cannot write diagnostics', () => {
   const { ctx, calls } = harness({ WEB_APP_SECRET: 'synthetic-secret' });
-  const result = ctx.pfisRouteRequest({ action: 'ingest', token: 'synthetic-secret' }, 'POST', { isHttp: true });
+  const result = ctx.finoraRouteRequest({ action: 'ingest', token: 'synthetic-secret' }, 'POST', { isHttp: true });
   assert.equal(result.error, 'SERVER_ERROR');
   assert.equal(calls.lock, 1);
   assert.equal(calls.diagnostic, 0);
@@ -128,9 +128,9 @@ test('authenticated failure writes diagnostics under lock and flushes before rel
   ctx.LockService.getScriptLock = () => ({tryLock: () => {events.push('lock');return true;},
     releaseLock: () => events.push('release')});
   ctx.SpreadsheetApp.flush = () => events.push('flush');
-  ctx.pfisAssertSchema = () => {throw new Error('synthetic failure');};
-  ctx.pfisLogUnhandledRequestError = () => {events.push('diagnostic');return {sourceLogLogged:true};};
-  const result=ctx.pfisRouteRequest({action:'ingest',token:'synthetic-secret'},'POST',{isHttp:true});
+  ctx.finoraAssertSchema = () => {throw new Error('synthetic failure');};
+  ctx.finoraLogUnhandledRequestError = () => {events.push('diagnostic');return {sourceLogLogged:true};};
+  const result=ctx.finoraRouteRequest({action:'ingest',token:'synthetic-secret'},'POST',{isHttp:true});
   assert.equal(result.error,'SERVER_ERROR');
   assert.equal(result.sourceLogLogged,true);
   assert.deepEqual(events,['lock','flush','diagnostic','flush','release']);
@@ -138,8 +138,8 @@ test('authenticated failure writes diagnostics under lock and flushes before rel
 
 test('read-only failure cannot write diagnostics', () => {
   const {ctx,calls}=harness({WEB_APP_SECRET:'synthetic-secret'});
-  ctx.pfisAssertSchema=()=>{throw new Error('synthetic failure');};
-  const result=ctx.pfisRouteRequest({action:'gettransaction',token:'synthetic-secret'},'GET',{isHttp:true});
+  ctx.finoraAssertSchema=()=>{throw new Error('synthetic failure');};
+  const result=ctx.finoraRouteRequest({action:'gettransaction',token:'synthetic-secret'},'GET',{isHttp:true});
   assert.equal(result.error,'SERVER_ERROR');
   assert.deepEqual(calls,{workbook:0,lock:0,diagnostic:0});
 });
@@ -147,7 +147,7 @@ test('read-only failure cannot write diagnostics', () => {
 test('authenticated non-string financial payloads rejected before workbook or lock', () => {
   const {ctx,calls}=harness({WEB_APP_SECRET:'synthetic-secret'});
   for (const [field,value] of [['txnString',['fake']],['originalText',{text:'fake'}],['sourceType',123]]) {
-    const result=ctx.pfisRouteRequest({action:'ingest',token:'synthetic-secret',[field]:value},'POST',{isHttp:true});
+    const result=ctx.finoraRouteRequest({action:'ingest',token:'synthetic-secret',[field]:value},'POST',{isHttp:true});
     assert.equal(result.error,'INVALID_FIELD_TYPE');
   }
   assert.deepEqual(calls,{workbook:0,lock:0,diagnostic:0});
@@ -159,11 +159,11 @@ test('authenticated ingest and update reach unchanged handlers and release write
   ctx.LockService.getScriptLock = () => ({
     tryLock: () => true, releaseLock: () => { releases++; }
   });
-  ctx.pfisAssertSchema = () => true;
-  ctx.pfisIngestSource = (params, id) => ({ success: true, status: 'ACCEPTED',
+  ctx.finoraAssertSchema = () => true;
+  ctx.finoraIngestSource = (params, id) => ({ success: true, status: 'ACCEPTED',
     requestId: id, nextAction: 'SHOW_RECEIPT', transactionId: 'synthetic-001' });
-  ctx.pfisApplyClientReviewIntent = result => result;
-  ctx.pfisUpdateTransaction = (params, id) => ({ success: true, status: 'UPDATED',
+  ctx.finoraApplyClientReviewIntent = result => result;
+  ctx.finoraUpdateTransaction = (params, id) => ({ success: true, status: 'UPDATED',
     requestId: id, nextAction: 'SHOW_RECEIPT', transactionId: params.transactionId });
   for (const [action, status] of [['ingest', 'ACCEPTED'], ['update', 'UPDATED']]) {
     const result = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({

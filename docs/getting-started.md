@@ -35,14 +35,14 @@ The engine expects the core Transaction Log, Source Log, Change Log, Rules, Conf
 
 The production workbook is private and is not included in this repository. For structure and synthetic examples, see the [Demo Transaction Log reference Google Sheet](https://docs.google.com/spreadsheets/d/1hqta4MgdaTUduJVlqZs2WXzzZZw6JvsYiFGTBceKO0g/edit?usp=sharing). The reference is optional and mutable; do not use it as a production workbook or as a substitute for the versioned code schema and isolated preflight tests. Use a protected backup and a private synthetic workbook for testing. Keep shared reference data synthetic and access view-only.
 
-The v1.0.0 physical contract is Transaction Log A:AC (optional AD:AM auxiliary fields and existing AN:AQ extensions), Source Log A:V, Change Log A:J, Rules A:M (optional N:W), Config A:I (optional J Text Pattern), Categories A:B (additional metadata is workbook-owned), and Rejected & Archive Log with the established transaction layout. Preserve physical positions, formulas, and existing workbook-owned extensions. `PFIS_VALIDATE()` checks the configured workbook and `PFIS_RUN_ALL_PREFLIGHT_TESTS()` exercises an isolated synthetic workbook; neither requires the shared reference URL.
+The v1.0.0 physical contract is Transaction Log A:AC (optional AD:AM auxiliary fields and existing AN:AQ extensions), Source Log A:V, Change Log A:J, Rules A:M (optional N:W), Config A:I (optional J Text Pattern), Categories A:B (additional metadata is workbook-owned), and Rejected & Archive Log with the established transaction layout. Preserve physical positions, formulas, and existing workbook-owned extensions. `FINORA_VALIDATE()` checks the configured workbook and `FINORA_RUN_ALL_PREFLIGHT_TESTS()` exercises an isolated synthetic workbook; neither requires the shared reference URL.
 
 ## Safe installation order
 
 1. Back up the intended Google Sheet.
 2. Copy <code>src/transaction-engine/TransactionEngine.gs</code> into the transaction-engine Apps Script project, replacing the old copy rather than leaving duplicate top-level functions.
 3. Configure Script Properties, including <code>SPREADSHEET_ID</code> and mandatory private <code>WEB_APP_SECRET</code> for ingestion financial requests.
-4. Run <code>PFIS_VALIDATE()</code> and <code>PFIS_RUN_ALL_PREFLIGHT_TESTS()</code> in a safe staging project.
+4. Run <code>FINORA_VALIDATE()</code> and <code>FINORA_RUN_ALL_PREFLIGHT_TESTS()</code> in a safe staging project.
 5. Copy <code>src/mobile-app/</code> into its separate Apps Script project and add <code>tests/mobile-app/VerificationSuite.gs</code> for verification.
 6. Test with a synthetic workbook, including overview, ledger, reviews, accounts, reconciliation, reports and chart interactions.
 7. Deploy new Web App versions only after validation.
@@ -52,4 +52,4 @@ Saving Apps Script source does not update an already-versioned Web App deploymen
 
 ## Version policy
 
-This v1.0.0 source release preserves the production/parser/schema compatibility contract; real deployment acceptance remains open. Historical function and API names using the PFIS prefix remain for compatibility.
+The ledger schema is unchanged. Replace both script bundles and update the [iPhone Shortcut](integrations/ios-shortcut-setup.md). The mobile functions now use the FINORA namespace. See [upgrade notes](deployment.md#compatibility-notes) before deployment.

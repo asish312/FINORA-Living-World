@@ -44,8 +44,8 @@ function testSyntax() {
   assert.ok(indexHtml.includes('.view-animate.dir-tab     { animation: none; }') && indexHtml.includes("if (dir !== 'tab' && isLiveMotionEnabled())"), 'Routine tabs do not stagger or fade');
   assert.ok(indexHtml.includes('renderPromptJourneyHtml(false)') && indexHtml.includes('renderPromptJourneyHtml(true)'), 'Guide and Assistant share prompts');
   const draft = indexHtml.slice(indexHtml.indexOf('function openPromptJourneyDraft('), indexHtml.indexOf('function renderGuideTab()'));
-  assert.ok(draft.includes('input.value = question') && !draft.includes('submitAskPfis('), 'Curated prompts require explicit Send');
-  assert.ok(indexHtml.includes('.PFIS_MOBILE_SYSTEM_CHECK('), 'Settings uses authenticated diagnostics');
+  assert.ok(draft.includes('input.value = question') && !draft.includes('submitAskFinora('), 'Curated prompts require explicit Send');
+  assert.ok(indexHtml.includes('.FINORA_MOBILE_SYSTEM_CHECK('), 'Settings uses authenticated diagnostics');
   // Simulate Apps Script HtmlService template scriptlet parsing (all <? ... ?> blocks must be closed and valid JS)
   const scriptletRe = /<\?(!?=)?([\s\S]*?)\?>/g;
   const matchedTags = [...indexHtml.matchAll(scriptletRe)];
@@ -139,7 +139,7 @@ function testBackendParsers() {
   const rows=[
     tx('T1',1000,'income','Salary'),tx('T2',-200,'expense','Food'),
     tx('T3',-100,'card_payment','Credit Card Payments'),tx('T4',-150,'investment','Investment & Savings'),
-    tx('T5',-50,'expense','Debt Service'),tx('T6',-60,'transfer','Transfers'),
+    tx('T5',-50,'expense','Debt Service'),tx('T6',-60,'transfer','Transfers',{isInternalTransfer:true}),
     tx('T7',20,'refund','Food'),tx('T8',-900,'expense','Food',{isExcluded:true}),
     tx('T9',-40,'expense','Food',{accountCode:'TEST-B',needsReview:true}),
     tx('T10',-30,'expense','Food',{period:'2026-11',dateStr:'2026-11-30',budgetMonth:'2026-12',incomeMonth:'2026-11'})
@@ -152,6 +152,10 @@ function testBackendParsers() {
   assert.strictEqual(evidence.metrics.operatingSurplus,590);
   assert.strictEqual(evidence.metrics.cardSettlements,100);
   assert.strictEqual(evidence.metrics.internalTransfers,60);
+  const external = tx('EXT',-60,'transfer','Transfers',{isInternalTransfer:false});
+  assert.strictEqual(sandbox.classifyTransaction_(external), 'external_transfer');
+  assert.strictEqual(build([external]).metrics.internalTransfers,0);
+  assert.strictEqual(build([external]).metrics.netConsumption,0);
   assert.strictEqual(evidence.metrics.transactionCount,8);
   assert.strictEqual(evidence.coverage.excludedVisibleRows,1);
   assert.strictEqual(evidence.coverage.evidenceTruncated,true);
@@ -181,21 +185,21 @@ function testBackendParsers() {
   assert.strictEqual(build(rows,scope,{hideIncome:false},['degraded read']).metrics,null);
   for(const req of [{period:'2026-13'},{period:'2026-12',viewMode:'invalid'},{period:'2026-12',limit:51},{period:'2026-12',limit:'2'},{period:'2026-12',accountCode:{}}]) assert.strictEqual(sandbox.normalizeIntelligenceScope_(req),null);
   // Exercise the real public endpoint with controlled workbook/auth mocks; no live data.
-  const originalAuth=sandbox.verifyRequestAuth_,originalOpen=sandbox.openPfisSpreadsheet_,originalRead=sandbox.readTransactions_;
+  const originalAuth=sandbox.verifyRequestAuth_,originalOpen=sandbox.openFinoraSpreadsheet_,originalRead=sandbox.readTransactions_;
   let readCount=0;
   try {
     sandbox.verifyRequestAuth_=req=>{if(req.sessionTicket!=='test-ticket')throw Error('unauthorized');};
-    sandbox.openPfisSpreadsheet_=()=>({});
+    sandbox.openFinoraSpreadsheet_=()=>({});
     sandbox.readTransactions_=()=>{readCount++;return rows;};
     const req={sessionTicket:'test-ticket',period:'2026-12',viewMode:'budget_month',accountCode:'TEST-A',limit:2,snapshot:{eligibleIncome:999999},transactions:[tx('FAKE',999999,'income','Salary')]};
-    assert.strictEqual(sandbox.PFIS_MOBILE_INVESTIGATE_LEDGER({period:'2026-12'}).success,false);
-    assert.strictEqual(sandbox.PFIS_MOBILE_INVESTIGATE_LEDGER(Object.assign({},req,{limit:99})).status,400);
+    assert.strictEqual(sandbox.FINORA_MOBILE_INVESTIGATE_LEDGER({period:'2026-12'}).success,false);
+    assert.strictEqual(sandbox.FINORA_MOBILE_INVESTIGATE_LEDGER(Object.assign({},req,{limit:99})).status,400);
     assert.strictEqual(readCount,0);
-    const response=sandbox.PFIS_MOBILE_INVESTIGATE_LEDGER(req);
+    const response=sandbox.FINORA_MOBILE_INVESTIGATE_LEDGER(req);
     assert.strictEqual(response.success,true);assert.strictEqual(response.data.metrics.eligibleIncome,1000);
     assert.strictEqual(readCount,1);assert.ok(!JSON.stringify(response).includes('FAKE'));
   } finally {
-    sandbox.verifyRequestAuth_=originalAuth;sandbox.openPfisSpreadsheet_=originalOpen;sandbox.readTransactions_=originalRead;
+    sandbox.verifyRequestAuth_=originalAuth;sandbox.openFinoraSpreadsheet_=originalOpen;sandbox.readTransactions_=originalRead;
   }
   console.log('[PASS] Phase 3A server-owned evidence, scope, privacy, accounting & authorization');
   // Phase 3A.5: strict raw ledger reads reject malformed inputs before normalized amounts can become zero.
@@ -254,19 +258,19 @@ function testBackendParsers() {
   }
   console.log('[PASS] Phase 3A.5 raw ledger integrity, deterministic comparisons, numeric grounding and scenario arithmetic');
   // All three actual Gemini RPCs use only the server ledger and explicit selectors.
-  const aiOriginal={auth:sandbox.verifyRequestAuth_,open:sandbox.openPfisSpreadsheet_,read:sandbox.readTransactions_,privacy:sandbox.getMobilePrivacySettings_,config:sandbox.getGeminiConfig_,call:sandbox.callGeminiJson_};
+  const aiOriginal={auth:sandbox.verifyRequestAuth_,open:sandbox.openFinoraSpreadsheet_,read:sandbox.readTransactions_,privacy:sandbox.getMobilePrivacySettings_,config:sandbox.getGeminiConfig_,call:sandbox.callGeminiJson_};
   let aiCalls=0, ledgerReads=0, sent='', aiPrivacy={hideIncome:false,aiEnabled:true};
   let modelReply={headline:'Ledger observation',verdict:'Ledger observation',twoSentenceStory:'Ledger observation. Scope is limited.',citedTransactionIds:['T2','T2'],whatHappened:['Observed expense'],dataBasis:'Verified Ledger',confidence:'High',proposedEdits:[{target:'UPDATE_TXN',transactionId:'T2'}]};
   try {
     sandbox.verifyRequestAuth_=req=>{if(req.sessionTicket!=='test-ticket')throw Error('unauthorized');};
-    sandbox.openPfisSpreadsheet_=()=>({});
+    sandbox.openFinoraSpreadsheet_=()=>({});
     sandbox.readTransactions_=()=>{ledgerReads++;return rows;};
     sandbox.getMobilePrivacySettings_=()=>aiPrivacy;
     sandbox.getGeminiConfig_=()=>({apiKey:'synthetic-key',model:'test-model'});
     sandbox.callGeminiJson_=(cfg,system,prompt)=>{aiCalls++;sent=prompt;return JSON.stringify(modelReply);};
     const req={sessionTicket:'test-ticket',period:'2026-12',viewMode:'budget_month',accountCode:'TEST-A',question:'Explain my spending',
       chartKey:'sankey',snapshot:{fake:'CLIENT_SECRET',eligibleIncome:999999},chartData:{fake:'CHART_SECRET'},conversationHistory:[{text:'HISTORY_SECRET'}],chartContext:{summary:'CONTEXT_SECRET'}};
-    for(const fn of ['PFIS_MOBILE_GET_AI_BRIEF','PFIS_MOBILE_ASK_AI','PFIS_MOBILE_EXPLAIN_CHART']){
+    for(const fn of ['FINORA_MOBILE_GET_AI_BRIEF','FINORA_MOBILE_ASK_AI','FINORA_MOBILE_EXPLAIN_CHART']){
       const out=sandbox[fn](req);
       assert.strictEqual(out.success,true,fn+': '+out.error);
       assert.strictEqual(out.data.dataBasis,'AI Interpretation · Server ledger evidence');
@@ -275,45 +279,45 @@ function testBackendParsers() {
       assert.strictEqual(out.data.citedTransactionIds.join(','),'T2');
       assert.ok(sent.includes('"eligibleIncome":1000'));
       for(const secret of ['CLIENT_SECRET','CHART_SECRET','HISTORY_SECRET','CONTEXT_SECRET','private note','private reference','999999'])assert.ok(!sent.includes(secret),secret+' must not be sent to model');
-      if(fn==='PFIS_MOBILE_ASK_AI')assert.strictEqual(out.data.proposedEdits.length,0);
+      if(fn==='FINORA_MOBILE_ASK_AI')assert.strictEqual(out.data.proposedEdits.length,0);
     }
     assert.strictEqual(ledgerReads,3);assert.strictEqual(aiCalls,3);
     modelReply.verdict='See [[fact:current.netConsumption]]';modelReply.navigateTo='ledger';
-    const grounded=sandbox.PFIS_MOBILE_ASK_AI(Object.assign({},req,{priorQuestions:['Earlier question about food']}));
+    const grounded=sandbox.FINORA_MOBILE_ASK_AI(Object.assign({},req,{priorQuestions:['Earlier question about food']}));
     assert.strictEqual(grounded.success,true);assert.ok(grounded.data.verdict.includes('INR 210'));assert.strictEqual(grounded.data.suggestedAction.target,'ledger');assert.ok(sent.includes('Earlier question about food'));
-    modelReply.verdict='Invented spend of ₹999';assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).success,false);
-    modelReply.verdict='Ledger observation';modelReply.navigateTo='javascript:bad';assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).data.suggestedAction,null);
+    modelReply.verdict='Invented spend of ₹999';assert.strictEqual(sandbox.FINORA_MOBILE_ASK_AI(req).success,false);
+    modelReply.verdict='Ledger observation';modelReply.navigateTo='javascript:bad';assert.strictEqual(sandbox.FINORA_MOBILE_ASK_AI(req).data.suggestedAction,null);
     modelReply.citedTransactionIds=['T9']; // real row, outside selected account
-    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).status,422);
+    assert.strictEqual(sandbox.FINORA_MOBILE_ASK_AI(req).status,422);
     modelReply.citedTransactionIds=['FAKE'];
-    assert.strictEqual(sandbox.PFIS_MOBILE_EXPLAIN_CHART(req).status,422);
+    assert.strictEqual(sandbox.FINORA_MOBILE_EXPLAIN_CHART(req).status,422);
     modelReply.citedTransactionIds=[];
-    assert.strictEqual(sandbox.PFIS_MOBILE_EXPLAIN_CHART(req).data.citedTransactionIds.length,0);
+    assert.strictEqual(sandbox.FINORA_MOBILE_EXPLAIN_CHART(req).data.citedTransactionIds.length,0);
     const before=aiCalls;
-    assert.strictEqual(sandbox.PFIS_MOBILE_EXPLAIN_CHART(Object.assign({},req,{chartKey:'forecast'})).status,422);
-    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(Object.assign({},req,{accountCode:'unknown'})).status,422);
-    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(Object.assign({},req,{period:'invalid'})).status,400);
-    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(Object.assign({},req,{sessionTicket:''})).success,false);
+    assert.strictEqual(sandbox.FINORA_MOBILE_EXPLAIN_CHART(Object.assign({},req,{chartKey:'forecast'})).status,422);
+    assert.strictEqual(sandbox.FINORA_MOBILE_ASK_AI(Object.assign({},req,{accountCode:'unknown'})).status,422);
+    assert.strictEqual(sandbox.FINORA_MOBILE_ASK_AI(Object.assign({},req,{period:'invalid'})).status,400);
+    assert.strictEqual(sandbox.FINORA_MOBILE_ASK_AI(Object.assign({},req,{sessionTicket:''})).success,false);
     aiPrivacy={hideIncome:true,aiEnabled:true};
-    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).status,403);
+    assert.strictEqual(sandbox.FINORA_MOBILE_ASK_AI(req).status,403);
     aiPrivacy={hideIncome:false,aiEnabled:false};
-    assert.strictEqual(sandbox.PFIS_MOBILE_GET_AI_BRIEF(req).status,403);
-    const independent=sandbox.PFIS_MOBILE_GET_INTELLIGENCE(req);
+    assert.strictEqual(sandbox.FINORA_MOBILE_GET_AI_BRIEF(req).status,403);
+    const independent=sandbox.FINORA_MOBILE_GET_INTELLIGENCE(req);
     assert.strictEqual(independent.success,true);assert.strictEqual(independent.data.intelligence.facts['current.netConsumption'].value,210);
-    assert.strictEqual(sandbox.PFIS_MOBILE_GET_INTELLIGENCE(Object.assign({},req,{purchaseAmount:'6000'})).status,400);
+    assert.strictEqual(sandbox.FINORA_MOBILE_GET_INTELLIGENCE(Object.assign({},req,{purchaseAmount:'6000'})).status,400);
     aiPrivacy={hideIncome:true,aiEnabled:false};
-    const privateIndependent=sandbox.PFIS_MOBILE_GET_INTELLIGENCE(req);
+    const privateIndependent=sandbox.FINORA_MOBILE_GET_INTELLIGENCE(req);
     assert.strictEqual(privateIndependent.success,true);assert.strictEqual(privateIndependent.data.intelligence,undefined);assert.strictEqual(privateIndependent.data.metrics.eligibleIncome,null);
     assert.strictEqual(aiCalls,before,'Invalid scopes, disabled AI and privacy mode cannot call provider');
     aiPrivacy={hideIncome:false,aiEnabled:true};
     sandbox.callGeminiJson_=()=>{aiPrivacy={hideIncome:true,aiEnabled:true};return JSON.stringify(modelReply);};
-    assert.strictEqual(sandbox.PFIS_MOBILE_ASK_AI(req).status,409);
+    assert.strictEqual(sandbox.FINORA_MOBILE_ASK_AI(req).status,409);
   } finally {
-    sandbox.verifyRequestAuth_=aiOriginal.auth;sandbox.openPfisSpreadsheet_=aiOriginal.open;sandbox.readTransactions_=aiOriginal.read;
+    sandbox.verifyRequestAuth_=aiOriginal.auth;sandbox.openFinoraSpreadsheet_=aiOriginal.open;sandbox.readTransactions_=aiOriginal.read;
     sandbox.getMobilePrivacySettings_=aiOriginal.privacy;sandbox.getGeminiConfig_=aiOriginal.config;sandbox.callGeminiJson_=aiOriginal.call;
   }
   console.log('[PASS] Phase 3A.4 grounded AI endpoints, citation boundaries, privacy and fail-closed paths');
-  const diagnosticAuth=sandbox.assertOwnerAccess_, diagnosticCfg=sandbox.getGeminiConfig_, diagnosticPrivacy=sandbox.getMobilePrivacySettings_, diagnosticBrief=sandbox.PFIS_MOBILE_GET_AI_BRIEF, diagnosticTicket=sandbox.issueSessionTicket_;
+  const diagnosticAuth=sandbox.assertOwnerAccess_, diagnosticCfg=sandbox.getGeminiConfig_, diagnosticPrivacy=sandbox.getMobilePrivacySettings_, diagnosticBrief=sandbox.FINORA_MOBILE_GET_AI_BRIEF, diagnosticTicket=sandbox.issueSessionTicket_;
   try {
     let reads=0;
     sandbox.assertOwnerAccess_=()=>{throw Error('Unauthorized');};
@@ -325,10 +329,10 @@ function testBackendParsers() {
     assert.strictEqual(sandbox.testAiAdvisor().tested,false);
     sandbox.getMobilePrivacySettings_=()=>({hideIncome:false,aiEnabled:true});
     sandbox.issueSessionTicket_=()=>'synthetic-ticket';
-    sandbox.PFIS_MOBILE_GET_AI_BRIEF=()=>({success:true,status:200,data:{headline:'PRIVATE FINANCIAL DATA'}});
+    sandbox.FINORA_MOBILE_GET_AI_BRIEF=()=>({success:true,status:200,data:{headline:'PRIVATE FINANCIAL DATA'}});
     const report=sandbox.testAiAdvisor();
     assert.strictEqual(report.success,true);assert.ok(!JSON.stringify(report).includes('PRIVATE FINANCIAL DATA'));assert.ok(!JSON.stringify(report).includes('synthetic-secret'));
-  } finally {sandbox.assertOwnerAccess_=diagnosticAuth;sandbox.getGeminiConfig_=diagnosticCfg;sandbox.getMobilePrivacySettings_=diagnosticPrivacy;sandbox.PFIS_MOBILE_GET_AI_BRIEF=diagnosticBrief;sandbox.issueSessionTicket_=diagnosticTicket;}
+  } finally {sandbox.assertOwnerAccess_=diagnosticAuth;sandbox.getGeminiConfig_=diagnosticCfg;sandbox.getMobilePrivacySettings_=diagnosticPrivacy;sandbox.FINORA_MOBILE_GET_AI_BRIEF=diagnosticBrief;sandbox.issueSessionTicket_=diagnosticTicket;}
 
 
 
@@ -359,14 +363,14 @@ function testBackendParsers() {
   assert.deepStrictEqual(cfgClamped.greetings, ['Hi there']);
 
   // 2. Server lock-off via Script Property
-  propStore.PFIS_COMPANION_ENABLED = 'FALSE';
+  propStore.FINORA_COMPANION_ENABLED = 'FALSE';
   const cfgLocked = sandbox.parseCompanionConfigFromContext_([]);
   assert.strictEqual(cfgLocked.enabled, false);
   assert.strictEqual(cfgLocked.serverLockedOff, true);
   const bootLocked = sandbox.getCompanionBootSettingsSafe_();
   assert.strictEqual(bootLocked.enabled, false);
   assert.strictEqual(bootLocked.serverLockedOff, true);
-  delete propStore.PFIS_COMPANION_ENABLED;
+  delete propStore.FINORA_COMPANION_ENABLED;
 
   // 3. Cache boot settings & preferences
   sandbox.cacheCompanionBootConfig_({ enabled: true, animationIntensity: 'subtle', greetings: ['Cached hi'] });
@@ -406,8 +410,8 @@ function testBackendParsers() {
   assert.throws(() => sandbox.assertOwnerAccess_(), /Unauthorized/, 'Empty active user must fail closed');
   sessionState.active = 'stranger@example.com';
   assert.throws(() => sandbox.assertOwnerAccess_(), /Unauthorized/, 'Mismatched user must be rejected');
-  propStore.PFIS_ALLOWED_EMAILS = 'partner@example.com';
-  assert.throws(() => sandbox.assertOwnerAccess_(), /PFIS_ALLOWED_EMAILS/, 'Unlisted user must be rejected');
+  propStore.FINORA_ALLOWED_EMAILS = 'partner@example.com';
+  assert.throws(() => sandbox.assertOwnerAccess_(), /FINORA_ALLOWED_EMAILS/, 'Unlisted user must be rejected');
   sessionState.active = 'partner@example.com';
   assert.doesNotThrow(() => sandbox.assertOwnerAccess_(), 'Allowlisted email should be permitted');
   propStore.WORLD_ALLOWED_USERS='owner@example.com';
@@ -415,11 +419,11 @@ function testBackendParsers() {
   propStore.WORLD_ALLOWED_USERS='owner@example.com, PARTNER@example.com ';
   assert.doesNotThrow(()=>sandbox.assertOwnerAccess_());
   sessionState.active='';
-  propStore.PFIS_ALLOW_EMPTY_ACTIVE_USER='TRUE';
+  propStore.FINORA_ALLOW_EMPTY_ACTIVE_USER='TRUE';
   assert.throws(()=>sandbox.assertOwnerAccess_(),/Access restricted/);
-  delete propStore.PFIS_ALLOW_EMPTY_ACTIVE_USER;
+  delete propStore.FINORA_ALLOW_EMPTY_ACTIVE_USER;
   delete propStore.WORLD_ALLOWED_USERS;
-  delete propStore.PFIS_ALLOWED_EMAILS;
+  delete propStore.FINORA_ALLOWED_EMAILS;
   sessionState.active = 'owner@example.com';
   assert.doesNotThrow(() => sandbox.assertOwnerAccess_(), 'Owner email should be permitted');
 
@@ -609,7 +613,7 @@ function testBackendParsers() {
   assert.strictEqual(sanitizedEdits.length, 3, 'Unverified/unmentioned transaction ID edit must be dropped while explicit ID, holding & bulk cleanup pass');
   assert.strictEqual(sanitizedEdits[0].updates.badField, undefined, 'Disallowed field names must be stripped from UPDATE_TXN');
 
-  // Execute PFIS_MOBILE_BULK_RESOLVE_SOURCES against mocked sheets
+  // Execute FINORA_MOBILE_BULK_RESOLVE_SOURCES against mocked sheets
   const srcTable = [
     ['Source ID', 'Received At', 'Source Type', 'Sender', 'Subject', 'Raw Body', 'Source Hash', 'Parser Version', 'Parse Status', 'Extracted Amount', 'Extracted Date', 'Extracted Date Precision', 'Extracted Account/Card Identifier', 'Extracted Merchant', 'Extracted Reference No', 'Linked Txn ID', 'Ingested At', 'Processing Error', 'Archived Flag', 'Notes'],
     ['SRC-LNK', '2026-12-08', 'EMAIL', '', '', '', 'h1', 'v1', 'PARSE_FAILED', '', '', '', '', '', '', '', '', 'err', false, ''],
@@ -655,26 +659,26 @@ function testBackendParsers() {
     }
   };
   const bulkTicket = 'bulk-test-ticket';
-  cacheStore['pfis_ticket_' + bulkTicket] = '1';
+  cacheStore['finora_ticket_' + bulkTicket] = '1';
   sandbox.LockService = { getScriptLock: () => ({ waitLock: () => {}, hasLock: () => true, releaseLock: () => {} }) };
   sandbox.Session = { getActiveUser: () => ({ getEmail: () => 'owner@example.com' }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) };
   sandbox.SpreadsheetApp = { flush: () => {}, openById: () => bulkMockSs };
-  propStore.PFIS_SPREADSHEET_ID = 'mock-id';
-  sandbox.PFIS_MOBILE_GET_BOOTSTRAP = () => ({ success: true, data: { period: '2026-12', transactions: [] } });
-  const bulkRes = sandbox.PFIS_MOBILE_BULK_RESOLVE_SOURCES({
+  propStore.FINORA_SPREADSHEET_ID = 'mock-id';
+  sandbox.FINORA_MOBILE_GET_BOOTSTRAP = () => ({ success: true, data: { period: '2026-12', transactions: [] } });
+  const bulkRes = sandbox.FINORA_MOBILE_BULK_RESOLVE_SOURCES({
     sessionTicket: bulkTicket,
     requestId: 'req-bulk-1',
     clearAllFailed: true
   });
-  assert.strictEqual(bulkRes.success, true, 'PFIS_MOBILE_BULK_RESOLVE_SOURCES must succeed cleanly: ' + bulkRes.error);
+  assert.strictEqual(bulkRes.success, true, 'FINORA_MOBILE_BULK_RESOLVE_SOURCES must succeed cleanly: ' + bulkRes.error);
   assert.strictEqual(bulkRes.data.updatedCount, 2, 'Should archive only the 2 unarchived PARSE_FAILED rows');
   assert.strictEqual(srcTable[1][8], 'RESOLVED', 'Linked failed source must resolve to RESOLVED');
   assert.strictEqual(srcTable[2][8], 'NON_FINANCIAL_IGNORED', 'Unlinked failed source must become NON_FINANCIAL_IGNORED');
   assert.strictEqual(srcTable[1][18], true);
   assert.strictEqual(srcTable[2][18], true);
 
-  // Execute PFIS_MOBILE_UPSERT_HOLDING auto-creating Investment Holdings with formulas
-  const holdRes = sandbox.PFIS_MOBILE_UPSERT_HOLDING({
+  // Execute FINORA_MOBILE_UPSERT_HOLDING auto-creating Investment Holdings with formulas
+  const holdRes = sandbox.FINORA_MOBILE_UPSERT_HOLDING({
     sessionTicket: bulkTicket,
     requestId: 'req-hold-1',
     assetName: 'Protean NPS',
@@ -684,8 +688,8 @@ function testBackendParsers() {
     currentValue: 7200,
     notes: '=Test NPS valuation'
   });
-  assert.strictEqual(holdRes.success, true, 'PFIS_MOBILE_UPSERT_HOLDING must succeed cleanly: ' + holdRes.error);
-  assert.ok(createdSheets['Investment Holdings'], 'PFIS_MOBILE_UPSERT_HOLDING should auto-create Investment Holdings tab');
+  assert.strictEqual(holdRes.success, true, 'FINORA_MOBILE_UPSERT_HOLDING must succeed cleanly: ' + holdRes.error);
+  assert.ok(createdSheets['Investment Holdings'], 'FINORA_MOBILE_UPSERT_HOLDING should auto-create Investment Holdings tab');
   const hRows = createdSheets['Investment Holdings'].getDataRange().getValues();
   assert.strictEqual(hRows[1][1], 'Protean NPS');
   assert.strictEqual(hRows[1][9], "'=Test NPS valuation");
@@ -707,17 +711,17 @@ function testBackendParsers() {
   vm.createContext(teSandbox);
   vm.runInContext(teCode, teSandbox);
   assert.throws(
-    () => teSandbox.pfisAuthorize({}, 'ingest', { isHttp: true }),
+    () => teSandbox.finoraAuthorize({}, 'ingest', { isHttp: true }),
     /WEB_APP_SECRET/,
     'HTTP request must fail closed when WEB_APP_SECRET is unset'
   );
   assert.doesNotThrow(
-    () => teSandbox.pfisAuthorize({}, 'health', { isHttp: true }),
+    () => teSandbox.finoraAuthorize({}, 'health', { isHttp: true }),
     'Health endpoint should remain accessible without secret when unset'
   );
   teProps.WEB_APP_SECRET = 'super-secret-123';
-  assert.throws(() => teSandbox.pfisAuthorize({ token: 'wrong' }, 'ingest', { isHttp: true }), /Unauthorized/);
-  assert.doesNotThrow(() => teSandbox.pfisAuthorize({ token: 'super-secret-123' }, 'ingest', { isHttp: true }));
+  assert.throws(() => teSandbox.finoraAuthorize({ token: 'wrong' }, 'ingest', { isHttp: true }), /Unauthorized/);
+  assert.doesNotThrow(() => teSandbox.finoraAuthorize({ token: 'super-secret-123' }, 'ingest', { isHttp: true }));
 
   console.log('[PASS] Backend companion config, auth, accounting & TransactionEngine tests');
 }
@@ -874,8 +878,8 @@ function testFrontendCompanion() {
     switchTab: () => {},
     navigateFromGuide: () => {},
     filterLedgerByCat: () => {},
-    openAskPfisSheet: () => {},
-    askPfisQuick: () => {},
+    openAskFinoraSheet: () => {},
+    askFinoraQuick: () => {},
     openChartGuideSheet: () => {},
     openPhilosophyPrioritiesSheet: () => {},
     renderAskThread: () => {},
@@ -1168,8 +1172,8 @@ function runFullScriptScenario(opts) {
       run: {
         withSuccessHandler: function () { return this; },
         withFailureHandler: function () { return this; },
-        PFIS_MOBILE_GET_BOOTSTRAP: () => { sandbox.__bootCalled = true; },
-        PFIS_MOBILE_GET_AI_BRIEF: () => {}
+        FINORA_MOBILE_GET_BOOTSTRAP: () => { sandbox.__bootCalled = true; },
+        FINORA_MOBILE_GET_AI_BRIEF: () => {}
       }
     }
   };
@@ -1185,7 +1189,7 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(vm.runInContext('state.surfaceTheme', sandbox), o.expectedSurface || 'obsidian');
   assert.strictEqual(vm.runInContext('(() => { const saved=state.surfaceTheme; const result=applySurfaceTheme("invalid"); applySurfaceTheme(saved); return result; })()', sandbox), 'obsidian', 'Invalid surface falls back to Obsidian Black');
   assert.strictEqual(docAttrs['data-companion-active'], 'true', 'data-companion-active should be true after boot');
-  assert.strictEqual(sandbox.__bootCalled, true, 'PFIS_MOBILE_GET_BOOTSTRAP should have been called on boot');
+  assert.strictEqual(sandbox.__bootCalled, true, 'FINORA_MOBILE_GET_BOOTSTRAP should have been called on boot');
   assert.ok(elCache.mainView && elCache.mainView.innerHTML.includes('finoraLoaderStage'), 'mainView should contain clean skeleton loader');
   assert.ok(elCache.mainView.innerHTML.includes('loaderPctBadge'), 'mainView loader should include loaderPctBadge');
   assert.strictEqual(vm.runInContext('state.ledgerPageSize', sandbox), 10, 'Default Transactions page size should be 10');
@@ -1198,13 +1202,13 @@ function runFullScriptScenario(opts) {
   assert.strictEqual(vm.runInContext('FINORA_COMPANION_CTRL.getPersonalityMood();', sandbox), 'quiet');
   vm.runInContext('FINORA_COMPANION_CTRL.setPersonality("curious");', sandbox);
   assert.strictEqual(vm.runInContext('FINORA_COMPANION_CTRL.getPersonalityMood();', sandbox), 'curious');
-  // Chart guide uses unified Panda naming (no FINORA AI) & askPfisQuick immediate mode works
+  // Chart guide uses unified Panda naming (no FINORA AI) & askFinoraQuick immediate mode works
   vm.runInContext('state.period = "2026-12"; openChartGuideSheet("flow");', sandbox);
   assert.ok(elCache.sheetFooter && elCache.sheetFooter.innerHTML.includes('Ask FINORA'), 'Chart guide should use approved Ask FINORA label');
   assert.ok(!elCache.sheetFooter.innerHTML.includes('FINORA AI'), 'Rendered sheet footer should not show stale FINORA AI branding');
   assert.doesNotThrow(() => {
-    vm.runInContext('askPfisQuick("Test summary", { autoType: false });', sandbox);
-  }, 'askPfisQuick with autoType: false should execute cleanly');
+    vm.runInContext('askFinoraQuick("Test summary", { autoType: false });', sandbox);
+  }, 'askFinoraQuick with autoType: false should execute cleanly');
   // Test interactive story-driven Continue Story / Ask Follow-Up flow
   assert.strictEqual(typeof sandbox.openBriefFollowUpStory, 'function', 'openBriefFollowUpStory should exist');
   const thread = vm.runInContext('state.period = "2026-12"; openBriefFollowUpStory(); state.askThread;', sandbox);
@@ -1317,7 +1321,7 @@ function runFullScriptScenario(opts) {
     'tests/transaction-engine/PreflightTests.gs',
     'prompts/gemini/daily-transaction-verifier.md'
   ];
-  const leakPattern = /\b(H610|Sarada|Susil|KUMARPAN|RGDA|FROOTLEHFZ|PFIS_PREVIEW_202611|1_XynqCifa)\b/i;
+  const leakPattern = /\b(H610|Sarada|Susil|KUMARPAN|RGDA|FROOTLEHFZ|FINORA_PREVIEW_202611|1_XynqCifa)\b/i;
   leakFiles.forEach(f => {
     const content = read(f);
     const m = content.match(leakPattern);
@@ -1480,7 +1484,7 @@ function runFullScriptScenario(opts) {
     let capturedSuccess = null;
     window.google.script.run.withSuccessHandler = function(fn) { capturedSuccess = fn; return this; };
     window.google.script.run.withFailureHandler = function() { return this; };
-    window.google.script.run.PFIS_MOBILE_GET_AI_BRIEF = function() {};
+    window.google.script.run.FINORA_MOBILE_GET_AI_BRIEF = function() {};
     const slotEl = document.getElementById("homeAiBriefSlot");
     requestAiBriefIfNeeded(true);
     const loadingHtml = slotEl.innerHTML;
@@ -1546,13 +1550,13 @@ function runFullScriptScenario(opts) {
     state.tab = 'home';
     state.echartsReady = true;
 
-    // Simulate Phase 1 (PFIS_MOBILE_GET_OVERVIEW_FAST) -> immediate Overview -> Phase 2 (PFIS_MOBILE_GET_BOOTSTRAP)
+    // Simulate Phase 1 (FINORA_MOBILE_GET_OVERVIEW_FAST) -> immediate Overview -> Phase 2 (FINORA_MOBILE_GET_BOOTSTRAP)
     let phase1Cb = null;
     let phase2Cb = null;
     window.google.script.run.withSuccessHandler = function(fn) { this._nextSuccess = fn; return this; };
     window.google.script.run.withFailureHandler = function() { return this; };
-    window.google.script.run.PFIS_MOBILE_GET_OVERVIEW_FAST = function() { phase1Cb = this._nextSuccess; };
-    window.google.script.run.PFIS_MOBILE_GET_BOOTSTRAP = function() { phase2Cb = this._nextSuccess; };
+    window.google.script.run.FINORA_MOBILE_GET_OVERVIEW_FAST = function() { phase1Cb = this._nextSuccess; };
+    window.google.script.run.FINORA_MOBILE_GET_BOOTSTRAP = function() { phase2Cb = this._nextSuccess; };
 
     const bootFixture=state.bootstrap;state.bootstrap=null;
     loadBootstrap('2026-12', 'budget_month');
@@ -1578,7 +1582,7 @@ function runFullScriptScenario(opts) {
 
     state.liveMotion = savedMotion;
     renderHomeTab = savedRenderHome;
-    delete window.google.script.run.PFIS_MOBILE_GET_OVERVIEW_FAST;
+    delete window.google.script.run.FINORA_MOBILE_GET_OVERVIEW_FAST;
     ({ preSyncHtml, afterPhase1Renders, afterPhase1Fresh, hydratedBeforeP2, afterPhase2Renders, afterPhase2Fresh, hydratedAfterP2 });
   `, sandbox);
   assert.ok(asyncBootRes.preSyncHtml.includes('storyLiveClockTime') && asyncBootRes.preSyncHtml.includes('loadStep1') && asyncBootRes.preSyncHtml.includes('Security'), 'Initial loading skeleton should show live IST clock, 3-step stages, and FINORA dimensions immediately');
@@ -1632,7 +1636,7 @@ function runFullScriptScenario(opts) {
 function testFullScriptBoot() {
   runFullScriptScenario({ readyState: 'loading', throwStorage: false });
   runFullScriptScenario({ readyState: 'complete', throwStorage: true, nullQuerySelector: true });
-  runFullScriptScenario({ readyState: 'loading', initialStorage: { pfis_surface_theme: 'cosmic', pfis_theme: 'light' }, expectedSurface: 'cosmic', expectedTheme: 'light' });
+  runFullScriptScenario({ readyState: 'loading', initialStorage: { finora_surface_theme: 'cosmic', finora_theme: 'light' }, expectedSurface: 'cosmic', expectedTheme: 'light' });
   console.log('[PASS] Full Index.html script execution, restricted-storage & late-readyState boot tests');
 }
 
@@ -1924,10 +1928,10 @@ function testUnifiedAskAndMutationReceipts(){
  assert.equal(state.mutationReconcilePending,true);assert.equal(notice.hidden,false);assert.equal(box.finoraDiscoverAiAllowed(),false);
  assert.equal(calls.length,1);assert.equal(calls[0][2].fullOnly,true);assert.equal(calls[0][2].forceRefresh,true);
  box.finoraSetReconcilePending(false);assert.equal(notice.hidden,true);
- for(const name of ['PFIS_MOBILE_UPDATE_TXN','PFIS_MOBILE_RESOLVE_AI_ACTION','PFIS_MOBILE_BULK_UPDATE_TXNS']){
+ for(const name of ['FINORA_MOBILE_UPDATE_TXN','FINORA_MOBILE_RESOLVE_AI_ACTION','FINORA_MOBILE_BULK_UPDATE_TXNS']){
    const start=gs.indexOf('function '+name+'('),next=gs.indexOf('\nfunction ',start+1),body=gs.slice(start,next);
    assert.ok(body.indexOf('SpreadsheetApp.flush()')<body.indexOf('if (req.receiptOnly === true)'),name+' must flush before compact receipt');
-   assert.ok(body.indexOf('if (req.receiptOnly === true)')<body.indexOf('const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP'),name+' must bypass full bootstrap when opted in');
+   assert.ok(body.indexOf('if (req.receiptOnly === true)')<body.indexOf('const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP'),name+' must bypass full bootstrap when opted in');
  }
  assert.ok(html.includes('finoraAccountGroupSummary(ai,grp)')&&html.includes('finoraCardHeaderActions(badgeHtml)'));
  assert.ok(html.includes('finoraDiscoverAsk(question)')&&html.includes('inp.value=q;inp.focus();'));
@@ -2060,7 +2064,7 @@ function testGate0BackendFixes() {
   app.getCurrentPeriodKolkata_ = () => '2026-12';
   app.verifyRequestAuth_ = () => {};
   app.getMobilePrivacySettings_ = () => ({hideIncome:true});
-  app.openPfisSpreadsheet_ = () => sheets;
+  app.openFinoraSpreadsheet_ = () => sheets;
   const safe = data => assert.doesNotMatch(JSON.stringify(data), /85000|71234|PRIVATE_/);
   for (const fastOverviewOnly of [true,false]) {
     const payload = app.buildBootstrapPayload_(sheets, {}, 'datetime', {hideIncome:true},
@@ -2074,16 +2078,16 @@ function testGate0BackendFixes() {
     assert.strictEqual(payload.accounts.banksAndWallets[0].baselineBalance,null);
   }
   for (const section of ['spend','trends','search','review','accounts']) {
-    const reply = app.PFIS_MOBILE_GET_SECTION({section,period:'2026-12'});
+    const reply = app.FINORA_MOBILE_GET_SECTION({section,period:'2026-12'});
     assert.strictEqual(reply.status,200,section);
     safe(reply);
   }
-  const visible = app.PFIS_MOBILE_GET_TRANSACTION_DETAIL({transactionId:'T-2'});
+  const visible = app.FINORA_MOBILE_GET_TRANSACTION_DETAIL({transactionId:'T-2'});
   assert.strictEqual(visible.status,200);
   safe(visible);
-  assert.strictEqual(app.PFIS_MOBILE_GET_TRANSACTION_DETAIL({transactionId:'PRIVATE_ID'}).status,403);
-  app.openPfisSpreadsheet_ = () => { throw new Error('Source access should be blocked before workbook I/O'); };
-  assert.strictEqual(app.PFIS_MOBILE_GET_SOURCE_DETAIL({sourceId:'synthetic'}).status,403);
+  assert.strictEqual(app.FINORA_MOBILE_GET_TRANSACTION_DETAIL({transactionId:'PRIVATE_ID'}).status,403);
+  app.openFinoraSpreadsheet_ = () => { throw new Error('Source access should be blocked before workbook I/O'); };
+  assert.strictEqual(app.FINORA_MOBILE_GET_SOURCE_DETAIL({sourceId:'synthetic'}).status,403);
 
   for (const value of [true, null, [], {}, '2abc5', '=1+1', '1.005', '1e6', Infinity, NaN, 1e18]) {
     assert.throws(() => app.requestMoney_(value));
@@ -2093,7 +2097,7 @@ function testGate0BackendFixes() {
   assert.strictEqual(app.normalizeDateStr_('2024-02-29'), '2024-02-29');
   assert.throws(() => app.requestDate_('2026-02-29','2026-01-01'));
   assert.throws(() => app.validateCreatePayload_({amount:1,txnType:'expense',time:'25:20'}, {}, {}), /valid time/);
-  assert.strictEqual(app.PFIS_MOBILE_GET_SECTION({section:'constructor'}).status,400);
+  assert.strictEqual(app.FINORA_MOBILE_GET_SECTION({section:'constructor'}).status,400);
 
   // 2. classifyTransaction_ negation guard
   assert.strictEqual(box.classifyTransaction_({ txnType: 'expense', merchantDisplay: 'Shop', purpose: 'not an internal transfer', categoryKey: 'shopping', signedAmount: -200, isExcluded: false }), 'consumption');
@@ -2283,7 +2287,7 @@ function testLivingCreativeLayers() {
   box.window.scrollY = 0;
   box.window.scrollTo = () => {};
   box.window.addEventListener = () => {};
-  box.window.google = { script: { run: { withSuccessHandler() { return this; }, withFailureHandler() { return this; }, PFIS_MOBILE_GET_BOOTSTRAP() {}, PFIS_MOBILE_GET_AI_BRIEF() {} } } };
+  box.window.google = { script: { run: { withSuccessHandler() { return this; }, withFailureHandler() { return this; }, FINORA_MOBILE_GET_BOOTSTRAP() {}, FINORA_MOBILE_GET_AI_BRIEF() {} } } };
 
   vm.createContext(box);
   vm.runInContext(fullScript, box);
@@ -2618,10 +2622,10 @@ function testReviewStateSyncAndQueueSelfHeal() {
     'Rejected & Archive Log': makeMockSheet([txHeaders]),
     'Categories': makeMockSheet([['Category Name'], ['Food & dining']])
   };
-  propStore.PFIS_SPREADSHEET_ID = 'sync-mock';
-  cacheStore['pfis_ticket_t-sync'] = '1';
+  propStore.FINORA_SPREADSHEET_ID = 'sync-mock';
+  cacheStore['finora_ticket_t-sync'] = '1';
   sandbox.SpreadsheetApp = { flush: () => {}, openById: () => ({ getSheetByName: n => sheets[n] || null }) };
-  sandbox.PFIS_MOBILE_GET_BOOTSTRAP = () => ({ success: true, data: { period: '2026-12' } });
+  sandbox.FINORA_MOBILE_GET_BOOTSTRAP = () => ({ success: true, data: { period: '2026-12' } });
 
   // 1. Single consistent clean-row check in buildReviewCases_
   const driftedCases = sandbox.buildReviewCases_(
@@ -2643,7 +2647,7 @@ function testReviewStateSyncAndQueueSelfHeal() {
   assert.strictEqual(driftedCases.groups.source_parse_failure[0].sourceId, 'SRC-D', 'Only Approved+false+VALID may suppress linked source errors');
 
   // 2. AI Action Queue execution heals TXN-HEAL, updates Merchant Col F + Cleaned Col AI, and syncs O/T/AA on TXN-Q1
-  const res = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+  const res = sandbox.FINORA_MOBILE_RESOLVE_AI_ACTION({
     sessionTicket: 't-sync',
     requestId: 'req-ai-sync-1',
     queueId: 'AQ-1',
@@ -2651,9 +2655,9 @@ function testReviewStateSyncAndQueueSelfHeal() {
     confirmReview: true,
     receiptOnly: true
   });
-  assert.strictEqual(res.success, true, 'PFIS_MOBILE_RESOLVE_AI_ACTION failed: ' + (res && res.error));
+  assert.strictEqual(res.success, true, 'FINORA_MOBILE_RESOLVE_AI_ACTION failed: ' + (res && res.error));
   assert.strictEqual(txRows[1][5], 'Blue Tokai Coffee!', 'Col F Merchant updated');
-  assert.strictEqual(txRows[1][34], 'blue tokai coffee', 'Col AI Merchant Cleaned synced via pfisNormalizeMerchant');
+  assert.strictEqual(txRows[1][34], 'blue tokai coffee', 'Col AI Merchant Cleaned synced via finoraNormalizeMerchant');
   assert.strictEqual(txRows[1][14], false, 'Col O Needs Review synced false');
   assert.strictEqual(txRows[1][19], 'Approved', 'Col T Review Status synced Approved');
   assert.strictEqual(txRows[1][26], 'VALID', 'Col AA Validation Flag synced VALID');
@@ -2661,13 +2665,13 @@ function testReviewStateSyncAndQueueSelfHeal() {
   assert.strictEqual(txRows[2][14], false, 'Self-healed row Needs Review remains false');
   assert.strictEqual(txRows[2][19], 'Approved', 'Self-healed row Review Status remains Approved');
   assert.strictEqual(txRows[2][26], 'VALID', 'Self-healed row Validation Flag corrected to VALID');
-  assert.strictEqual(txRows[2][34], 'blue tokai', 'Self-healed row Merchant Cleaned synced to pfisNormalizeMerchant');
+  assert.strictEqual(txRows[2][34], 'blue tokai', 'Self-healed row Merchant Cleaned synced to finoraNormalizeMerchant');
 
   const healLogs = changeRows.filter(r => r[1] === 'TXN-HEAL' && r[5] === 'Validation Flag' && r[6] === 'NEEDS_REVIEW' && r[7] === 'VALID');
   assert.strictEqual(healLogs.length, 1, 'Self-heal must log one Change Log entry');
 
   // 3. ENRICH_NOTE populates blank User Notes via AI Action Queue without 400 error
-  const enrichRes = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+  const enrichRes = sandbox.FINORA_MOBILE_RESOLVE_AI_ACTION({
     sessionTicket: 't-sync',
     requestId: 'req-ai-enrich-1',
     queueId: 'AQ-2',
@@ -2679,7 +2683,7 @@ function testReviewStateSyncAndQueueSelfHeal() {
   assert.strictEqual(txRows[1][7], '[AI] Morning brew', 'ENRICH_NOTE should update Col H User Notes');
 
   // 4. ARCHIVE_DUPLICATE honors Canonical Txn ID, archives duplicate, and relinks Source Log evidence
-  const dupRes = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+  const dupRes = sandbox.FINORA_MOBILE_RESOLVE_AI_ACTION({
     sessionTicket: 't-sync',
     requestId: 'req-ai-dup-1',
     queueId: 'AQ-3',
@@ -2695,8 +2699,8 @@ function testReviewStateSyncAndQueueSelfHeal() {
   assert.strictEqual(srcRows[2][8], 'RECONCILED', 'Distinct channel source relinked to RECONCILED');
   assert.strictEqual(sheets['Rejected & Archive Log']._rows.length, 2, 'Archived row copied to Rejected & Archive Log');
 
-  // 5. Updating merchantCleaned or merchant via PFIS_MOBILE_UPDATE_TXN keeps Col F, Col AI, Audit Trail, and readTransactions_ display in sync
-  const updCleanOnly = sandbox.PFIS_MOBILE_UPDATE_TXN({
+  // 5. Updating merchantCleaned or merchant via FINORA_MOBILE_UPDATE_TXN keeps Col F, Col AI, Audit Trail, and readTransactions_ display in sync
+  const updCleanOnly = sandbox.FINORA_MOBILE_UPDATE_TXN({
     sessionTicket: 't-sync',
     requestId: 'req-upd-clean-1',
     transactionId: 'TXN-Q1',
@@ -2718,14 +2722,14 @@ function testReviewStateSyncAndQueueSelfHeal() {
   assert.strictEqual(q1Parsed.merchantDisplay, 'Medplus', 'UI display preserves proper case Medplus when Col AI is lowercase medplus');
 
   // Archive + duplicate archive guard + restore with Audit Trail
-  const archRes = sandbox.PFIS_MOBILE_ARCHIVE_TXN({
+  const archRes = sandbox.FINORA_MOBILE_ARCHIVE_TXN({
     sessionTicket: 't-sync',
     requestId: 'req-arch-sync-1',
     transactionId: 'TXN-Q1',
     reason: 'Test archive'
   });
   assert.strictEqual(archRes.success, true);
-  const archAgain = sandbox.PFIS_MOBILE_ARCHIVE_TXN({
+  const archAgain = sandbox.FINORA_MOBILE_ARCHIVE_TXN({
     sessionTicket: 't-sync',
     requestId: 'req-arch-sync-2',
     transactionId: 'TXN-Q1',
@@ -2734,7 +2738,7 @@ function testReviewStateSyncAndQueueSelfHeal() {
   assert.strictEqual(archAgain.success, false);
   assert.strictEqual(archAgain.status, 409);
 
-  const restRes = sandbox.PFIS_MOBILE_RESTORE_TXN({
+  const restRes = sandbox.FINORA_MOBILE_RESTORE_TXN({
     sessionTicket: 't-sync',
     requestId: 'req-rest-sync-1',
     transactionId: 'TXN-Q1',
@@ -2768,11 +2772,11 @@ function testDataHealthQueueUpgrades() {
   const html = read('src/mobile-app/Index.html');
 
   // Flush-before-receipt invariant on new bulk endpoint
-  const bulkStart = gs.indexOf('function PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS(');
+  const bulkStart = gs.indexOf('function FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS(');
   const bulkNext = gs.indexOf('\nfunction ', bulkStart + 1);
   const bulkBody = gs.slice(bulkStart, bulkNext);
-  assert.ok(bulkStart >= 0 && bulkBody.indexOf('SpreadsheetApp.flush()') < bulkBody.indexOf('if (req.receiptOnly === true)'), 'PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS must flush before compact receipt');
-  assert.ok(bulkBody.indexOf('if (req.receiptOnly === true)') < bulkBody.indexOf('const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP'), 'PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS must bypass bootstrap for receiptOnly');
+  assert.ok(bulkStart >= 0 && bulkBody.indexOf('SpreadsheetApp.flush()') < bulkBody.indexOf('if (req.receiptOnly === true)'), 'FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS must flush before compact receipt');
+  assert.ok(bulkBody.indexOf('if (req.receiptOnly === true)') < bulkBody.indexOf('const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP'), 'FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS must bypass bootstrap for receiptOnly');
 
   const txHeaders = [
     'Transaction ID', 'DateTime', 'Amount', 'Bank', 'Account Type', 'Merchant', 'Category', 'User Notes',
@@ -2868,11 +2872,11 @@ function testDataHealthQueueUpgrades() {
   vm.createContext(sandbox);
   vm.runInContext(gs, sandbox);
   sandbox.verifyRequestAuth_ = () => {};
-  sandbox.openPfisSpreadsheet_ = () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://example.com' });
+  sandbox.openFinoraSpreadsheet_ = () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://example.com' });
   sandbox.readConfigSheet_ = () => ({ accountResolution: [{ account: 'SBI_CASHBACK_CC', bank: 'SBI', accountType: 'Credit Card', cardName: 'SBI Cashback', instrument: 'Credit Card' }] });
 
   // 1. readAiActionQueue_ retains ALL pending rows even with 65 newer closed rows & marks stale rows
-  const parsedQueue = sandbox.readAiActionQueue_(sandbox.openPfisSpreadsheet_(), []);
+  const parsedQueue = sandbox.readAiActionQueue_(sandbox.openFinoraSpreadsheet_(), []);
   assert.strictEqual(parsedQueue.filter(x => x.isPending).length, 4, 'All 4 open queue rows must be retained despite >60 newer closed rows');
   assert.strictEqual(parsedQueue.filter(x => !x.isPending).length, 60, 'Closed history remains capped at 60');
   assert.strictEqual(parsedQueue.find(x => x.queueId === 'AQ-OLD-PENDING').isStale, true, 'Obsolete pending row flagged isStale');
@@ -2888,7 +2892,7 @@ function testDataHealthQueueUpgrades() {
   assert.strictEqual(deduped.structuredGroups[0].items.length, 0);
 
   // 3. INSERT_TXN inserts pipe-delimited alert and rejects duplicate retry with 409
-  const insRes = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+  const insRes = sandbox.FINORA_MOBILE_RESOLVE_AI_ACTION({
     sessionTicket: 't-up', requestId: 'req-ins-1', queueId: 'AQ-INSERT', action: 'APPROVE_APPLY', receiptOnly: true
   });
   assert.strictEqual(insRes.success, true, 'INSERT_TXN should succeed: ' + (insRes && insRes.error));
@@ -2901,14 +2905,14 @@ function testDataHealthQueueUpgrades() {
 
   // Reset status to simulate a duplicate INSERT_TXN proposal and verify 409 guard
   qRows.push(['AQ-INSERT-DUP', 'RUN-2', '2026-12-24 10:05:00', 'INSERT_TXN', 'NEW', '', 'Transaction', '', '2026-12-23 18:31:56 | -1093.00 | SBI_CASHBACK_CC | FirstClub | Food & dining | Retry', 'Duplicate alert', 'Gmail', 'PENDING', '', '']);
-  const dupInsRes = sandbox.PFIS_MOBILE_RESOLVE_AI_ACTION({
+  const dupInsRes = sandbox.FINORA_MOBILE_RESOLVE_AI_ACTION({
     sessionTicket: 't-up', requestId: 'req-ins-dup', queueId: 'AQ-INSERT-DUP', action: 'APPROVE_APPLY', receiptOnly: true
   });
   assert.strictEqual(dupInsRes.success, false, 'Duplicate INSERT_TXN must be blocked');
   assert.strictEqual(dupInsRes.status, 409);
 
   // 4. Bulk CLEAN_OBSOLETE marks AQ-OLD-PENDING SUPERSEDED without touching fresh open items
-  const cleanRes = sandbox.PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS({
+  const cleanRes = sandbox.FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS({
     sessionTicket: 't-up', requestId: 'req-bulk-clean', action: 'CLEAN_OBSOLETE', receiptOnly: true
   });
   assert.strictEqual(cleanRes.success, true);
@@ -2916,7 +2920,7 @@ function testDataHealthQueueUpgrades() {
   assert.strictEqual(qRows[1][11], 'SUPERSEDED');
 
   // 5. Bulk APPLY_SAFE executes safe ARCHIVE_DUPLICATE + ENRICH_NOTE, skips AQ-INSERT-DUP
-  const applyRes = sandbox.PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS({
+  const applyRes = sandbox.FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS({
     sessionTicket: 't-up', requestId: 'req-bulk-safe', action: 'APPLY_SAFE', receiptOnly: true
   });
   assert.strictEqual(applyRes.success, true);
@@ -2926,7 +2930,7 @@ function testDataHealthQueueUpgrades() {
   assert.strictEqual(txRows[4][7], '[AI] Morning latte');
 
   // 6. Bulk DISMISS closes remaining open queue items
-  const dismissRes = sandbox.PFIS_MOBILE_BULK_RESOLVE_AI_ACTIONS({
+  const dismissRes = sandbox.FINORA_MOBILE_BULK_RESOLVE_AI_ACTIONS({
     sessionTicket: 't-up', requestId: 'req-bulk-dismiss', action: 'DISMISS', receiptOnly: true
   });
   assert.strictEqual(dismissRes.success, true);
@@ -2942,12 +2946,12 @@ testDataHealthQueueUpgrades();
 
 function testUpdatePerformanceHotPath() {
   const gs = read('src/mobile-app/MobileDataService.gs');
-  for (const name of ['PFIS_MOBILE_UPDATE_TXN', 'PFIS_MOBILE_ARCHIVE_TXN', 'PFIS_MOBILE_RESTORE_TXN']) {
+  for (const name of ['FINORA_MOBILE_UPDATE_TXN', 'FINORA_MOBILE_ARCHIVE_TXN', 'FINORA_MOBILE_RESTORE_TXN']) {
     const start = gs.indexOf('function ' + name + '(');
     const next = gs.indexOf('\nfunction ', start + 1);
     const body = gs.slice(start, next);
     assert.ok(body.indexOf('SpreadsheetApp.flush()') < body.indexOf('if (req.receiptOnly === true)'), name + ' must flush before compact receipt');
-    assert.ok(body.indexOf('if (req.receiptOnly === true)') < body.indexOf('const bootstrapRes = PFIS_MOBILE_GET_BOOTSTRAP'), name + ' must bypass full bootstrap for receiptOnly');
+    assert.ok(body.indexOf('if (req.receiptOnly === true)') < body.indexOf('const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP'), name + ' must bypass full bootstrap for receiptOnly');
     assert.ok(body.includes('findTxnRowById_('), name + ' should use narrow findTxnRowById_ lookup');
   }
 
@@ -3020,10 +3024,10 @@ function testUpdatePerformanceHotPath() {
   vm.createContext(sandbox);
   vm.runInContext(gs, sandbox);
   sandbox.verifyRequestAuth_ = () => {};
-  sandbox.openPfisSpreadsheet_ = () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://example.com' });
+  sandbox.openFinoraSpreadsheet_ = () => ({ getSheetByName: n => sheets[n] || null, getUrl: () => 'https://example.com' });
 
   // Routine note + review approval edit on a non-conflict row should NOT scan full Txn Log, Change Log body, Source Log, Categories, or Config
-  const res = sandbox.PFIS_MOBILE_UPDATE_TXN({
+  const res = sandbox.FINORA_MOBILE_UPDATE_TXN({
     sessionTicket: 't-perf',
     requestId: 'req-perf-1',
     transactionId: 'TXN-42',
@@ -3035,7 +3039,7 @@ function testUpdatePerformanceHotPath() {
   assert.strictEqual(res.data.receiptOnly, true);
   assert.strictEqual(txRows[42][7], 'Team lunch');
   assert.strictEqual(chgRows.length, 202, 'Change Log row appended cleanly at tail');
-  assert.strictEqual(stats.txDataRange, 0, 'PFIS_MOBILE_UPDATE_TXN must not call full Transaction Log getDataRange()');
+  assert.strictEqual(stats.txDataRange, 0, 'FINORA_MOBILE_UPDATE_TXN must not call full Transaction Log getDataRange()');
   assert.strictEqual(stats.chgBodyReads, 0, 'appendChangeLogRows_ must append directly without scanning Change Log history');
   assert.strictEqual(stats.srcReads, 0, 'Routine edit on non-conflict row must skip scanning Source Log');
   assert.strictEqual(stats.catReads, 0, 'Edit without category change must skip reading Categories');
@@ -3044,7 +3048,7 @@ function testUpdatePerformanceHotPath() {
   // selfHealApprovedReviewRows_ skips full formula read when 0 rows need healing
   let fullFormulaCalls = 0;
   const fakeHealSheet = { getDataRange: () => ({ getFormulas: () => { fullFormulaCalls++; return []; } }) };
-  const healedCount = sandbox.selfHealApprovedReviewRows_(sandbox.openPfisSpreadsheet_(), fakeHealSheet, txRows, sandbox.buildHeaderIndex_(txHeaders), 'test', 'req-h', []);
+  const healedCount = sandbox.selfHealApprovedReviewRows_(sandbox.openFinoraSpreadsheet_(), fakeHealSheet, txRows, sandbox.buildHeaderIndex_(txHeaders), 'test', 'req-h', []);
   assert.strictEqual(healedCount, 0);
   assert.strictEqual(fullFormulaCalls, 0, 'selfHealApprovedReviewRows_ must not call getDataRange().getFormulas() when 0 rows are drifted');
 
@@ -3056,7 +3060,7 @@ function testUpdatePerformanceHotPath() {
   assert.ok(jsonErrMsg.includes('INSERT_TXN JSON payload is invalid'), 'Malformed INSERT_TXN JSON must fail gracefully with clear message');
 
   // Bulk update must not read full-sheet formulas and must skip Source Log when approving non-conflict rows
-  const bulkRes = sandbox.PFIS_MOBILE_BULK_UPDATE_TXNS({
+  const bulkRes = sandbox.FINORA_MOBILE_BULK_UPDATE_TXNS({
     sessionTicket: 't-perf', requestId: 'req-bulk-perf-1', transactionIds: ['TXN-41', 'TXN-42'],
     updates: { approve: true }, reason: 'Bulk approve non-conflicts', receiptOnly: true
   });
@@ -3067,7 +3071,7 @@ function testUpdatePerformanceHotPath() {
   // Verify Index.html handles failure on transaction detail RPC
   const html = read('src/mobile-app/Index.html');
   assert.ok(html.includes('Could not load audit details right now. Please retry.'), 'Transaction detail RPC must include graceful failure handler');
-  assert.ok(!gs.includes('const formulas = sheet.getDataRange().getFormulas();'), 'Dead full-sheet getFormulas() removed from PFIS_MOBILE_BULK_UPDATE_TXNS');
+  assert.ok(!gs.includes('const formulas = sheet.getDataRange().getFormulas();'), 'Dead full-sheet getFormulas() removed from FINORA_MOBILE_BULK_UPDATE_TXNS');
 
   console.log('[PASS] Update hot-path performance (narrow row read, O(1) Change Log append, lazy sheet reads, receiptOnly)');
 }
