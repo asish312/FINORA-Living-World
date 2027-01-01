@@ -1158,6 +1158,8 @@ test('explicit words and exact configured labels beat conflicting suggestions; m
     ['Transportation','NO_RELIABLE_CATEGORY','expense','Transportation'],
     ['Train to work','Transportation','expense','Transportation'],
     ['Sending money to a friend','NO_RELIABLE_CATEGORY','transfer','Transfers'],
+    ['Transfer to brother for emergency fund','Transportation','transfer','Transfers'],
+    ['Sent money to mom for savings','NO_RELIABLE_CATEGORY','transfer','Transfers'],
     ['Purchase - groceries','','expense','Miscellaneous']
   ]) {
     const {answer}=shortcutFixture();
@@ -1171,7 +1173,8 @@ test('explicit words and exact configured labels beat conflicting suggestions; m
 
 test('ambiguous, blank, own-account and mixed replies never manufacture an expense or internal transfer',()=>{
   for(const purpose of ['','Payment','NA','DEMO RECIPIENT','Transfer to my own account','Self transfer',
-    'Credit card bill payment','Transfer or purchase','Maybe taxi fare']) {
+    'Credit card bill payment','Transfer or purchase','Maybe taxi fare',
+    'Transfer to brother for groceries','Transfer to vendor for curtains','Transfer to brother for emergency fund and a jacket']) {
     const {answer,w}=shortcutFixture();
     const r=answer(purpose,'Transportation');
     assert.equal(r.transaction.type,'transfer',purpose);
