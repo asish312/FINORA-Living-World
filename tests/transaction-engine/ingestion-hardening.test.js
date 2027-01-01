@@ -1174,7 +1174,7 @@ test('explicit words and exact configured labels beat conflicting suggestions; m
 test('ambiguous, blank, own-account and mixed replies never manufacture an expense or internal transfer',()=>{
   for(const purpose of ['','Payment','NA','DEMO RECIPIENT','Transfer to my own account','Self transfer',
     'Credit card bill payment','Transfer or purchase','Maybe taxi fare',
-    'Transfer to brother for groceries','Transfer to vendor for curtains','Transfer to brother for emergency fund and a jacket']) {
+    'Transfer to brother for groceries','Transfer to vendor for curtains','Transfer to vendor for curtains for birthday','Transfer to brother for emergency fund and a jacket']) {
     const {answer,w}=shortcutFixture();
     const r=answer(purpose,'Transportation');
     assert.equal(r.transaction.type,'transfer',purpose);

@@ -6973,8 +6973,10 @@ function finoraPurposeIntent_(purpose) {
       /[<>]|\b(?:ignore|instructions?|prompt|return|output|classify)\b/i.test(purpose)) return 'unknown';
   const transfer = /^(?:(?:money |bank |upi )?transfer(?:red)?|sent money|family support|sending money)(?: |$)/.test(s);
   const expense = /\b(?:purchase(?:d)?|bought|expense|groceries|vegetables|taxi|auto fare|cab fare|rent|electricity bill|medicines?|dinner)\b/.test(s);
-  const nonSpendingTransferReason = /\b(?:for|towards)\s+(?:(?:an?|his|her|their|the|my)\s+)?(?:emergency(?:\s+fund)?|savings?|family(?:\s+support)?|support|pocket\s+money|allowance|backup(?:\s+funds)?|gift|birthday|wedding|festival|help|loan\s+repayment|repaying)\s*$/.test(s);
-  if (transfer && (expense || (/\b(?:for|towards)\b/.test(s) && !nonSpendingTransferReason))) return 'unknown';
+  const reasonMatches = s.match(/\b(?:for|towards)\b/g) || [];
+  const nonSpendingTransferReason = reasonMatches.length === 1 &&
+    /\b(?:for|towards)\s+(?:(?:an?|his|her|their|the|my)\s+)?(?:emergency(?:\s+fund)?|savings?|family(?:\s+support)?|support|pocket\s+money|allowance|backup(?:\s+funds)?|gift|birthday|wedding|festival|help|loan\s+repayment|repaying)\s*$/.test(s);
+  if (transfer && (expense || (reasonMatches.length > 0 && !nonSpendingTransferReason))) return 'unknown';
   return transfer ? 'transfer' : expense ? 'expense' : '';
 }
 
