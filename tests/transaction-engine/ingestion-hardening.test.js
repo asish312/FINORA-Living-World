@@ -903,6 +903,92 @@ test('explicit transfer corrects an unmatched UPI expense guess but never overri
   assert.equal(known.transaction.category,'Transportation');
 });
 
+test('compact Lock Screen receipts use dynamic emojis, short labels, balance, and stay under iOS limits', () => {
+  const { ctx } = shortcutFixture();
+  const sipReceipt = ctx.finoraShortcutReceipt_(
+    { success: true, status: 'ACCEPTED', verificationStatus: 'SMS_ONLY' },
+    {
+      amount: -15250, type: 'investment', merchant: 'DEMO - SIP',
+      category: 'Investment & savings', account: 'EXAMPLE_SAVINGS', instrument: 'Auto Debit',
+      balanceAfter: 90407.41, isRecurring: true
+    }
+  );
+  assert.equal(sipReceipt, '−₹15,250 · Demo - SIP\n📈 Investment · Example Auto\n🔁 Saved · Bal ₹90,407');
+  assert.ok(sipReceipt.split('\n').length <= 3);
+  assert.ok(sipReceipt.length <= 220);
+
+  const foodReceipt = ctx.finoraShortcutReceipt_(
+    { success: true, status: 'ACCEPTED', verificationStatus: 'VERIFIED' },
+    {
+      amount: -425.19, type: 'expense', merchant: 'FRESH SUPERMARKET LTD',
+      category: 'Food & dining', account: 'MEAL_WALLET', instrument: 'Wallet',
+      refNo: '999988887777'
+    }
+  );
+  assert.match(foodReceipt, /^−₹425\.19 · Fresh Supermarket…\n🛒 Food · Meal Wallet\n✅ Saved · SMS\+Email$/);
+  assert.doesNotMatch(foodReceipt, /999988887777/);
+
+  const cardBillReceipt = ctx.finoraShortcutReceipt_(
+    { success: true, status: 'ACCEPTED', verificationStatus: 'VERIFIED' },
+    {
+      amount: -140000, type: 'card_payment', merchant: 'Example Credit Card Bill',
+      category: 'Credit card payments', account: 'DEMO_SAVINGS', instrument: 'NEFT'
+    }
+  );
+  assert.match(cardBillReceipt, /^💳 ₹1,40,000 · Example CC Bill\n💳 Card Bill · Demo NEFT\n✅ Saved · SMS\+Email$/);
+
+  const recReceipt = ctx.finoraShortcutReceipt_(
+    { success: true, status: 'RECONCILED', silentReceipt: true },
+    { amount: -15250, type: 'investment', merchant: 'DEMO - SIP' }
+  );
+  assert.equal(recReceipt, '🔗 −₹15,250 · Demo - SIP\nMatched the existing transaction.');
+
+  const recCardReceipt = ctx.finoraShortcutReceipt_(
+    { success: true, status: 'RECONCILED', silentReceipt: true },
+    { amount: -5000, type: 'card_payment', merchant: 'Example Credit Card Bill' }
+  );
+  assert.equal(recCardReceipt, '🔗 ₹5,000 · Example CC Bill\nMatched the existing transaction.');
+
+  const fullText = ctx.finoraBuildDisplayText({
+    success: true, status: 'IDEMPOTENT_REPLAY', silentReceipt: true,
+    transaction: { amount: -15250, type: 'investment', merchant: 'DEMO - SIP', category: 'Investment & savings', account: 'DEMO_SAVINGS', instrument: 'Auto Debit' }
+  });
+  const topLines = fullText.split('\n').slice(0, 3).join('\n');
+  assert.match(topLines, /NO ACTION NEEDED/);
+  assert.match(topLines, /−₹15,250 · Demo - SIP/);
+  assert.match(topLines, /📈 Investment · Demo Auto/);
+});
+
+test('Source Log retains rawTxnString for debugging and Change Log captures rejected suggestions', () => {
+  const { w, post, a, answer } = shortcutFixture();
+  const srcNotes = JSON.parse(w.tables['Source Log'].rows[1][19]);
+  assert.equal(typeof srcNotes.rawTxnString, 'string');
+  assert.equal(srcNotes.rawTxnFieldCount, 12);
+  assert.equal(srcNotes.rawTxnTruncated, false);
+  assert.doesNotMatch(JSON.stringify(srcNotes), /test-only/);
+
+  const badRaw = '2026-12-12|-50.00|NA|Savings Account|NA|UPI|NA|bad-output';
+  const failed = post({
+    action: 'capture', sourceType: 'SMS', txnString: badRaw,
+    originalText: 'Unparseable debit alert INR 50.00 with missing pipes'
+  });
+  assert.equal(failed.purposeQuestion, '');
+  const failRow = w.tables['Source Log'].rows.find(r => r[8] === 'PARSE_FAILED');
+  assert.ok(failRow);
+  const failNotes = JSON.parse(failRow[19]);
+  assert.equal(failNotes.rawTxnString, badRaw);
+  assert.equal(failNotes.rawTxnFieldCount, 8);
+  assert.equal(failRow[5], 'Unparseable debit alert INR 50.00 with missing pipes');
+  assert.doesNotMatch(failRow[19], /test-only/);
+
+  const res = answer('An evening out', '"Transportation"');
+  assert.equal(res.transaction.type, 'transfer');
+  assert.equal(res.transaction.category, 'Miscellaneous');
+  const rejLog = w.tables['Change Log'].rows.find(r => r[1] === a.transactionId && r[5] === 'Rejected Category Suggestion');
+  assert.ok(rejLog);
+  assert.equal(rejLog[7], '"Transportation"');
+});
+
 test('compact HTTP capture asks once, rechecks active categories and returns only a receipt',()=>{
   for (const enabled of [true,false]) {
     const {w,ctx,post,input}=shortcutFixture();

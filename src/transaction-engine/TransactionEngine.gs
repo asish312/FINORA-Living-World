@@ -3544,24 +3544,20 @@ function finoraUpdateTransaction(params, requestId) {
   const current = finoraObjectFromRow(
     sheet.getRange(rowNumber, 1, 1, FINORA_TX_FIELDS.length).getValues()[0], FINORA_TX_FIELDS);
   const resolvingPurpose = finoraNormalizeAction(params.action) === 'resolvepurpose';
+  let rejectedSuggestion = '';
   if (resolvingPurpose) {
+    const rawSuggestion = typeof params.suggestion === 'string' ? params.suggestion.trim() : '';
     params = finoraPurposeUpdate_(current, params, finoraGetCategoryList(), redirected, requestId);
     if (params.success === false) return params;
+    if (rawSuggestion && rawSuggestion.toUpperCase() !== 'NO_RELIABLE_CATEGORY' &&
+        !Object.prototype.hasOwnProperty.call(params, 'category') &&
+        params.reason !== 'shortcut_explicit_transfer') {
+      rejectedSuggestion = rawSuggestion.replace(/[\r\n\t]+/g, ' ').slice(0, 80);
+    }
   }
   const has = function (key) { return Object.prototype.hasOwnProperty.call(params, key); };
   const tolerant = params.ignoreBlankOptionalFields === true;
   const ignoredFields = [];
-  const stripCategoryQuotes = function (value) {
-    let s = finoraString(value);
-    const pairs = [['"', '"'], ['\u201C', '\u201D'], ["'", "'"], ['\u2018', '\u2019']];
-    for (let i = 0; i < pairs.length; i++) {
-      if (s.length >= 2 && s[0] === pairs[i][0] && s[s.length - 1] === pairs[i][1]) {
-        s = s.slice(1, -1).trim();
-        break;
-      }
-    }
-    return s;
-  };
   const patch = {};
   const categories = finoraGetCategoryList();
   let categoryFallbackAssigned = false;
@@ -3571,7 +3567,7 @@ function finoraUpdateTransaction(params, requestId) {
   // When ignoreBlankOptionalFields=true, blank/sentinel/invalid optional fields
   // are skipped cleanly so a single combined Shortcut update never drops Purpose.
   if (has('category')) {
-    const category = tolerant ? stripCategoryQuotes(params.category) : finoraString(params.category);
+    const category = tolerant ? finoraStripCategoryQuotes_(params.category) : finoraString(params.category);
     if (tolerant) {
       const upperCat = category.toUpperCase();
       if (!category || !categories.length || upperCat === 'NO_RELIABLE_CATEGORY' ||
@@ -3749,6 +3745,17 @@ function finoraUpdateTransaction(params, requestId) {
       }
     });
   });
+  if (rejectedSuggestion) {
+    updateAuditEvents.push({
+      eventKey: 'rejected-suggestion:' + transactionId + ':' + requestId,
+      change: {
+        transactionId: transactionId, targetTable: FINORA_SHEETS.transactions,
+        actor: 'system_capture', field: 'Rejected Category Suggestion',
+        oldValue: '', newValue: rejectedSuggestion,
+        reason: 'shortcut_suggestion_rejected', requestId: requestId
+      }
+    });
+  }
   finoraAppendChangeOnceBatch(updateAuditEvents);
 
   // Enrichment can clear only the enrichment-specific review reason. Independent
@@ -4957,6 +4964,14 @@ function finoraBuildSourceNotes_(baseMeta, parsed, params) {
   meta.sourceReceivedAt = receivedAt ? receivedAt.toISOString() : '';
   meta.capturedAt = capturedAt ? capturedAt.toISOString() : '';
   meta.receivedAtBasis = receivedAt ? 'SOURCE_RECEIVED' : (capturedAt ? 'CAPTURED_FALLBACK' : 'BACKEND_INGESTED_FALLBACK');
+  const rawTxnString = params && typeof params.txnString === 'string' ? params.txnString.trim() : '';
+  if (rawTxnString) {
+    // Store the exact extraction string (without credentials) for debugging
+    // parse failures and unexpected classifications without changing schema.
+    meta.rawTxnString = rawTxnString.slice(0, 500);
+    meta.rawTxnTruncated = rawTxnString.length > 500;
+    meta.rawTxnFieldCount = rawTxnString.split('|').length;
+  }
   return JSON.stringify(meta);
 }
 
@@ -6919,28 +6934,245 @@ function finoraShortcutResponse_(action, result) {
   return reply;
 }
 
+function finoraStripCategoryQuotes_(value) {
+  let s = finoraString(value);
+  const pairs = [['"', '"'], ['\u201C', '\u201D'], ["'", "'"], ['\u2018', '\u2019']];
+  for (let i = 0; i < pairs.length; i++) {
+    if (s.length >= 2 && s[0] === pairs[i][0] && s[s.length - 1] === pairs[i][1]) {
+      s = s.slice(1, -1).trim();
+      break;
+    }
+  }
+  return s;
+}
+
+function finoraFormatCompactInr_(value, hidePaise) {
+  const num = Number(value);
+  if (!isFinite(num)) return '';
+  const abs = Math.abs(num);
+  const hasPaise = !hidePaise && Math.abs(abs - Math.round(abs)) >= 0.005;
+  return '₹' + abs.toLocaleString('en-IN', {
+    minimumFractionDigits: hasPaise ? 2 : 0,
+    maximumFractionDigits: hasPaise ? 2 : 0
+  });
+}
+
+function finoraCompactMerchant_(value, maxLen) {
+  const limit = maxLen || 18;
+  let text = finoraCleanText(value)
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\bCredit Card Bill\b/gi, 'CC Bill')
+    .replace(/\bCredit Card Payment\b/gi, 'CC Bill')
+    .replace(/\bBalance Top-?up\b/gi, 'Top-up')
+    .trim();
+  if (!text || /^(?:na|n\/a|unspecified|unknown|none|null|-)$/i.test(text)) return '';
+  const letters = text.replace(/[^A-Za-z]/g, '');
+  if (letters.length >= 3 && letters === letters.toUpperCase()) {
+    const keepUpper = { UPI: 1, LIC: 1, PPF: 1, SIP: 1, EMI: 1, ATM: 1, NPS: 1, FD: 1, RD: 1, CC: 1, DC: 1, OTT: 1 };
+    text = text.split(' ').map(function (word) {
+      const clean = word.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (keepUpper[clean] || (clean.length <= 2 && /^[A-Z]+$/.test(clean))) return word.toUpperCase();
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    }).join(' ');
+  }
+  return text.length > limit ? text.slice(0, limit - 1).trimEnd() + '…' : text;
+}
+
+function finoraCategoryEmoji_(category, type, merchant) {
+  const cat = finoraCleanText(category).toLowerCase();
+  const txType = finoraNormalizeType(type);
+  const merch = finoraCleanText(merchant).toLowerCase();
+  if (txType === 'card_payment' || cat.indexOf('credit card') >= 0) return '💳';
+  if (txType === 'refund') return '↩️';
+  if (txType === 'income' || cat === 'income') return '💰';
+  if (cat.indexOf('reimbursement') >= 0 || cat.indexOf('allowance') >= 0) return '🎁';
+  if (cat.indexOf('investment') >= 0 || txType === 'investment') {
+    if (/\blic\b|insurance/.test(merch)) return '🛡️';
+    if (/\bppf\b|\bfd\b|\brd\b/.test(merch)) return '🏦';
+    return '📈';
+  }
+  if (cat.indexOf('food') >= 0 || cat.indexOf('dining') >= 0) {
+    if (/grocer|superm|market|mart|farm|milk|dairy|bakery|fresh/.test(merch)) return '🛒';
+    if (/cafe|coffee|tiffin|dine|restaurant|pizza|biryani|bistro|food|delivery/.test(merch)) return '🍜';
+    return '🍽️';
+  }
+  if (cat.indexOf('transport') >= 0) {
+    if (/metro|rail|train|subway|transit/.test(merch)) return '🚇';
+    if (/cab|auto|taxi|ride/.test(merch)) return '🚕';
+    if (/petrol|fuel|diesel|gas|station/.test(merch)) return '⛽';
+    return '🚗';
+  }
+  if (cat.indexOf('shopping') >= 0) {
+    if (/online|order|parcel|store|shop|retail/.test(merch)) return '📦';
+    return '🛍️';
+  }
+  if (cat.indexOf('housing') >= 0 || cat.indexOf('utilit') >= 0) {
+    if (/\brent\b/.test(merch)) return '🏠';
+    if (/electric|power|energy|utility/.test(merch)) return '⚡';
+    if (/garbage|waste|trash/.test(merch)) return '🧹';
+    if (/maintenance|society|apartment/.test(merch)) return '🏢';
+    if (/water/.test(merch)) return '💧';
+    return '🏡';
+  }
+  if (cat.indexOf('bill') >= 0 || cat.indexOf('subscription') >= 0) {
+    if (/stream|music|video|movie|media|ott|subscri/.test(merch)) return '🎬';
+    if (/broadband|fiber|internet|telecom|mobile|wifi/.test(merch)) return '📶';
+    return '📱';
+  }
+  if (cat.indexOf('health') >= 0) {
+    if (/pharma|medic|chemist|rx/.test(merch)) return '💊';
+    if (/hospital|clinic|diagnostic|lab|health/.test(merch)) return '🏥';
+    return '🩺';
+  }
+  if (cat.indexOf('debt') >= 0) return '🏛️';
+  if (cat.indexOf('family') >= 0) return '💛';
+  if (cat.indexOf('personal care') >= 0) return '✨';
+  if (cat === 'cash') return '💵';
+  if (cat.indexOf('transfer') >= 0 || txType === 'transfer') return '↔️';
+  if (cat.indexOf('opening') >= 0) return '⚖️';
+  return '🏷️';
+}
+
+function finoraShortCategory_(category, type) {
+  const cat = finoraCleanText(category);
+  const key = cat.toLowerCase();
+  if (!cat) return finoraNormalizeType(type) === 'transfer' ? 'Transfer' : 'Uncategorized';
+  if (key === 'food & dining') return 'Food';
+  if (key === 'housing & utilities') return 'Housing';
+  if (key === 'bills & subscription') return 'Bills';
+  if (key === 'investment & savings') return 'Investment';
+  if (key === 'reimbursements & allowances') return 'Allowance';
+  if (key === 'credit card payments') return 'Card Bill';
+  if (key === 'family & household') return 'Family';
+  if (key === 'opening balance') return 'Opening';
+  if (key === 'personal care') return 'Care';
+  if (key === 'transportation') return 'Transit';
+  if (key === 'healthcare') return 'Health';
+  if (key === 'debt service') return 'Debt';
+  if (key === 'miscellaneous') return 'Misc';
+  return cat.length > 14 ? cat.slice(0, 13).trimEnd() + '…' : cat;
+}
+
+function finoraShortInstrument_(instrument) {
+  const key = finoraCleanText(instrument).toUpperCase();
+  if (!key) return '';
+  if (key === 'CREDIT CARD') return 'CC';
+  if (key === 'DEBIT CARD') return 'DC';
+  if (key === 'AUTO DEBIT') return 'Auto';
+  if (key === 'NET BANKING') return 'NB';
+  if (key === 'BANK TRANSFER') return 'Bank';
+  if (key === 'WALLET') return 'Wallet';
+  if (key === 'UPI' || key === 'NEFT' || key === 'IMPS' || key === 'RTGS' || key === 'CASH') return key === 'CASH' ? 'Cash' : key;
+  return finoraCleanText(instrument).slice(0, 6);
+}
+
+function finoraShortAccount_(tx) {
+  const rail = finoraShortInstrument_(tx && tx.instrument);
+  const card = finoraCleanText(tx && tx.cardName);
+  if (card) {
+    const compact = card
+      .replace(/\bCredit\s+Card\b/gi, 'CC')
+      .replace(/\bDebit\s+Card\b/gi, 'DC')
+      .replace(/\bSavings?\s+Account\b/gi, '')
+      .replace(/\bMeal\s+Card\b/gi, '')
+      .replace(/\bCashback\b/gi, 'CB')
+      .replace(/\s+/g, ' ').trim();
+    const hasRail = /\b(CC|DC|Wallet)\b/i.test(compact);
+    const label = hasRail || !rail ? compact : compact + ' ' + rail;
+    return label.length > 14 ? label.slice(0, 13).trimEnd() + '…' : label;
+  }
+  const acc = finoraCleanText(tx && tx.account);
+  if (acc) {
+    const pretty = acc
+      .replace(/_SAVINGS$/i, '')
+      .replace(/_CREDIT_CARD$/i, ' CC')
+      .replace(/_DEBIT_CARD$/i, ' DC')
+      .replace(/_CC$/i, ' CC')
+      .replace(/_WALLET$/i, '')
+      .replace(/_/g, ' ')
+      .trim();
+    const title = finoraCompactMerchant_(pretty, 12);
+    return /\b(CC|DC)\b/i.test(title) || !rail ? title : [title, rail].filter(Boolean).join(' ');
+  }
+  const bank = finoraCleanText(tx && tx.bank);
+  if (bank) return [bank.replace(/\s*Card$/i, '').slice(0, 10), rail].filter(Boolean).join(' ');
+  return rail;
+}
+
+function finoraLockScreenHeader_(tx, forceEmoji) {
+  const amount = Number(tx && tx.amount);
+  const hasAmount = isFinite(amount) && amount !== 0;
+  if (!hasAmount) return '';
+  const txType = finoraNormalizeType(tx && tx.type);
+  const prefix = forceEmoji ? forceEmoji + ' ' : '';
+  const sign = txType === 'card_payment' ? (prefix || '💳 ') :
+    txType === 'refund' ? (prefix || '↩️ ') + '+' :
+    txType === 'transfer' ? (prefix || '⇄ ') :
+    prefix + (amount < 0 ? '−' : '+');
+  const amtText = finoraFormatCompactInr_(amount, false);
+  const merchant = finoraCompactMerchant_(tx && tx.merchant, 18) ||
+    finoraCompactMerchant_(tx && tx.counterparty, 18);
+  return merchant ? sign + amtText + ' · ' + merchant : sign + amtText;
+}
+
 function finoraShortcutReceipt_(result, tx) {
-  if (result.status === 'PARSE_FAILED') return 'Check Source Log. No transaction created.';
-  if (result.status === 'NON_FINANCIAL_IGNORED') return 'No transaction detected.';
-  if (result.status === 'CONFLICT' || result.status === 'SOURCE_CONFLICT') return 'Conflicting alerts. Review in FINORA.';
-  if (result.status === 'DUPLICATE_CANDIDATE') return 'Possible duplicate. Review in FINORA.';
-  if (result.status === 'RECONCILED') return 'Matched the existing transaction.';
+  const safeTx = tx || {};
+  if (result.status === 'PARSE_FAILED') return '🧾 Check Source Log. No transaction created.';
+  if (result.status === 'NON_FINANCIAL_IGNORED') return '🔕 No transaction detected.';
+  if (result.status === 'CONFLICT' || result.status === 'SOURCE_CONFLICT') {
+    const conflictHead = finoraLockScreenHeader_(safeTx, '🚧');
+    return conflictHead ? conflictHead + '\nConflicting alerts. Review in FINORA.' : '🚧 Conflicting alerts. Review in FINORA.';
+  }
+  if (result.status === 'DUPLICATE_CANDIDATE') {
+    const dupHead = finoraLockScreenHeader_(safeTx, '⚠️');
+    return dupHead ? dupHead + '\nPossible duplicate. Review in FINORA.' : '⚠️ Possible duplicate. Review in FINORA.';
+  }
+  if (result.status === 'RECONCILED') {
+    const recHead = finoraLockScreenHeader_(safeTx, '🔗');
+    return recHead ? recHead + '\nMatched the existing transaction.' : '🔗 Matched the existing transaction.';
+  }
   if (result.silentReceipt) return 'Alert already processed.';
   if (!result.success) {
     if (result.error === 'CONCURRENT_USER_EDIT' || result.error === 'PURPOSE_NOT_REQUESTED') {
       return 'Transaction changed. Check FINORA before editing.';
     }
     if (result.error === 'UNAUTHORIZED') return 'Check the FINORA Shortcut token.';
-    return 'Request failed. Check FINORA before retrying.';
+    return '❌ Request failed. Check FINORA before retrying.';
   }
-  const label = result.requiresPaymentClarification ? 'Purpose unclear' :
-    tx.type === 'transfer' ? 'Transfer' :
-    result.requiresCategoryClassification ? 'Category pending' : finoraCleanText(tx.category);
-  const note = finoraReviewReasonCode_(tx.reviewReason) === 'config_mapping_unresolved'
-    ? 'Check account mapping' : result.needsReview || result.nextAction === 'REVIEW' ? 'Review needed' : '';
-  const amount = Math.abs(Number(tx.amount));
-  return [amount ? '₹' + amount.toLocaleString('en-IN', { maximumFractionDigits: 2 }) : 'FINORA',
-    label, note || (result.status === 'NO_CHANGE' ? 'No change' : 'Saved')].filter(Boolean).join(' · ');
+
+  const clarify = !!result.requiresPaymentClarification;
+  const reviewCode = finoraReviewReasonCode_(safeTx.reviewReason);
+  const needsReview = !!(result.needsReview || result.nextAction === 'REVIEW');
+  const line1 = finoraLockScreenHeader_(safeTx, clarify ? '❓' : '') || 'FINORA';
+
+  const emoji = clarify ? '❓' : finoraCategoryEmoji_(safeTx.category, safeTx.type, safeTx.merchant);
+  const label = clarify ? 'Purpose unclear' :
+    (safeTx.type === 'transfer' && !finoraCleanText(safeTx.category)) ? 'Transfer' :
+    result.requiresCategoryClassification ? 'Category pending' : finoraShortCategory_(safeTx.category, safeTx.type);
+  const acct = finoraShortAccount_(safeTx);
+  const line2 = emoji + ' ' + [label, acct].filter(Boolean).join(' · ');
+
+  const balNum = Number(safeTx.balanceAfter);
+  const hasBal = safeTx.balanceAfter !== '' && safeTx.balanceAfter !== null && safeTx.balanceAfter !== undefined && isFinite(balNum) && balNum !== 0;
+  const verified = finoraString(result.verificationStatus || safeTx.verificationStatus).toUpperCase() === 'VERIFIED';
+  const statusIcon = reviewCode === 'config_mapping_unresolved' ? '⚠️' :
+    needsReview ? '🟡' :
+    finoraTruthy(safeTx.isRecurring) ? '🔁' :
+    result.status === 'NO_CHANGE' ? '👌' : '✅';
+  const statusNote = reviewCode === 'config_mapping_unresolved' ? 'Check account mapping' :
+    needsReview ? 'Review needed' :
+    result.status === 'NO_CHANGE' ? 'No change' :
+    hasBal ? 'Bal ' + finoraFormatCompactInr_(balNum, true) :
+    verified ? 'SMS+Email' : '';
+  const baseStatus = reviewCode === 'config_mapping_unresolved' || needsReview ? 'Saved' :
+    result.status === 'NO_CHANGE' ? 'No change' : 'Saved';
+  const line3 = statusNote && statusNote !== baseStatus
+    ? statusIcon + ' ' + baseStatus + ' · ' + statusNote
+    : statusIcon + ' ' + baseStatus;
+
+  const out = [line1, line2, line3].filter(Boolean).join('\n');
+  return out.length <= 220 ? out : out.slice(0, 219) + '…';
 }
 
 function finoraJsonOutput(payload, action) {
@@ -7104,40 +7336,44 @@ function finoraBuildDisplayText(payload) {
   } else if (['REJECTED', 'ALREADY_REJECTED', 'TRANSACTION_REJECTED', 'ARCHIVED_REPLAY'].indexOf(status) >= 0) {
     title = '🗃️ TRANSACTION REJECTED & ARCHIVED';
   } else if (status === 'RECONCILED') {
-    title = '🔗 ALERTS VERIFIED — NO ACTION NEEDED';
+    title = '🔗 Matched · NO ACTION NEEDED';
   } else if (status === 'DUPLICATE_SUPPRESSED') {
-    title = '♻️ DUPLICATE IGNORED — NO ACTION NEEDED';
+    title = '♻️ Duplicate · NO ACTION NEEDED';
   } else if (status === 'IDEMPOTENT_REPLAY') {
-    title = '♻️ ALREADY PROCESSED — NO ACTION NEEDED';
+    title = '♻️ Done · NO ACTION NEEDED';
   } else if (needsEnrichment &&
     ['enrichment_required', ''].indexOf(String(tx.reviewReason || p.reviewReason || '').toLowerCase()) >= 0) {
     title = status === 'UPDATED'
-      ? '📝 UPDATE SAVED — DETAILS NEEDED'
-      : '✅ TRANSACTION SAVED — DETAILS NEEDED';
+      ? '📝 Updated · DETAILS NEEDED'
+      : '✅ Saved · DETAILS NEEDED';
   } else if (needsReview) {
-    title = '🟡 TRANSACTION NEEDS REVIEW';
+    title = '🟡 Needs review';
   } else if (status === 'UPDATED') {
-    title = '📝 TRANSACTION UPDATED';
+    title = '📝 Updated';
   } else if (status === 'NO_CHANGE') {
-    title = '👌 NO CHANGES NEEDED';
+    title = '👌 No changes needed';
   } else if (status === 'HEALTHY') {
-    title = '🟢 FINORA HEALTHY';
+    title = '🟢 FINORA healthy';
   } else if (status === 'ACCEPTED') {
     title = needsEnrichment
-      ? '✅ TRANSACTION SAVED — DETAILS NEEDED'
-      : '✅ TRANSACTION SAVED';
+      ? '✅ Saved · DETAILS NEEDED'
+      : '✅ Saved';
   } else {
     title = p.success === true
       ? '✅ REQUEST COMPLETED'
       : '❌ REQUEST FAILED';
   }
 
-  // 1. Transaction identity and amount
-  const lines = [
-    title,
-    '────────────',
-    '🧾 TRANSACTION'
-  ];
+  // Put vital facts on the first 3 lines so collapsed iOS Lock Screen banners
+  // show amount, merchant, category, and account instead of a divider bar.
+  const lockHead = finoraLockScreenHeader_(tx, '');
+  const lockCat = finoraCategoryEmoji_(tx.category, tx.type, tx.merchant) + ' ' +
+    [finoraShortCategory_(tx.category, tx.type), finoraShortAccount_(tx)].filter(Boolean).join(' · ');
+  const lines = [title];
+  if (lockHead) lines.push(lockHead);
+  if (tx.category || tx.account || tx.cardName || tx.bank) lines.push(lockCat);
+  lines.push('────────────');
+  lines.push('🧾 TRANSACTION');
   add(lines, 'ID', firstValue(p.transactionId, tx.transactionId));
 
   if (tx.amount !== undefined && tx.amount !== null && tx.amount !== '') {
