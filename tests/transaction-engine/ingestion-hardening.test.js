@@ -1351,7 +1351,7 @@ test('documented card and store samples parse, preserve underscores and keep rec
 });
 
 test('documented multiline P2A email asks once, keeps the reference and updates in place', () => {
-  const guide = fs.readFileSync(path.join(__dirname, '../../prompts/capture/ios-transaction-capture.md'), 'utf8');
+  const guide = fs.readFileSync(path.join(__dirname, '../../prompts/capture/ios-transaction-capture.md'), 'utf8').replace(/\r\n/g, '\n');
   const prompt = guide.split('~~~text\n')[1].split('\n~~~')[0];
   const lines = prompt.split('\n');
   const start = lines.indexOf('16-09-2026');
