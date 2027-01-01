@@ -1248,13 +1248,122 @@ function finoraAlertContradiction_(parsed, evidence, sourceType) {
     if (!verb || /^\s+\d/.test(after)) continue; // A wrapped amount may be incomplete.
     events.push({ value: finoraParseAmount(match[1], false), verb: verb[1].toLowerCase() });
   }
-  if (events.length !== 1) return ''; // No single unambiguous comparison.
-  const event = events[0];
-  if (!finoraSameMoney(Math.abs(amount), event.value)) return 'Extracted amount conflicts with the alert.';
-  // A card issuer describes bill settlement as money received or credited.
-  if (type === 'card_payment') return '';
-  const inflow = ['credited', 'received', 'refunded', 'reversed'].indexOf(event.verb) >= 0;
-  return inflow !== (amount > 0) ? wrongDirection : '';
+  if (events.length === 1) {
+    const event = events[0];
+    if (!finoraSameMoney(Math.abs(amount), event.value)) return 'Extracted amount conflicts with the alert.';
+    // A card issuer describes bill settlement as money received or credited.
+    if (type !== 'card_payment') {
+      const inflow = ['credited', 'received', 'refunded', 'reversed'].indexOf(event.verb) >= 0;
+      if (inflow !== (amount > 0)) return wrongDirection;
+    }
+  }
+
+  return finoraAlertFactContradiction_(parsed, body);
+}
+
+function finoraExtractAlertDates_(body) {
+  const dates = Object.create(null);
+  const addDate = function (year, month, day) {
+    if (!finoraValidCalendarDate(null, year, month, day, 0, 0, 0)) return;
+    dates[year + '-' + finoraPad2(month) + '-' + finoraPad2(day)] = true;
+  };
+  let m;
+  const iso = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
+  while ((m = iso.exec(body))) addDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  const numeric = /\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/g;
+  while ((m = numeric.exec(body))) {
+    const yr = Number(m[3]) < 100 ? Number(m[3]) + 2000 : Number(m[3]);
+    addDate(yr, Number(m[2]), Number(m[1]));
+  }
+  const monthNames = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
+  const named = /\b(\d{1,2})[-\s](Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)[-\s,]?\s*(\d{2,4})\b/gi;
+  while ((m = named.exec(body))) {
+    const mo = monthNames[m[2].toLowerCase().slice(0, 3)];
+    const yr = Number(m[3]) < 100 ? Number(m[3]) + 2000 : Number(m[3]);
+    if (mo) addDate(yr, mo, Number(m[1]));
+  }
+  return Object.keys(dates);
+}
+
+function finoraExtractAlertClocks_(body) {
+  const clocks = [];
+  const re = /(?:^|[\s,(T])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(AM|PM))?(?=\s*(?:IST|UTC|Z|[+-]\d{2}:?\d{2}|$|[,.;)\]]|\b))/gi;
+  let m;
+  while ((m = re.exec(body))) {
+    let h = Number(m[1]);
+    const min = Number(m[2]);
+    const hasSec = m[3] !== undefined;
+    const sec = hasSec ? Number(m[3]) : null;
+    const ampm = m[4] ? m[4].toUpperCase() : '';
+    if (min > 59 || (hasSec && sec > 59)) continue;
+    if (ampm) {
+      if (h < 1 || h > 12) continue;
+      if (ampm === 'PM' && h < 12) h += 12;
+      if (ampm === 'AM' && h === 12) h = 0;
+      clocks.push({ h: h, m: min, s: sec, ambiguous: false });
+    } else {
+      if (h > 23) continue;
+      clocks.push({ h: h, m: min, s: sec, ambiguous: h >= 1 && h <= 12 });
+    }
+  }
+  return clocks;
+}
+
+function finoraAlertFactContradiction_(parsed, body) {
+  const hasDate = parsed.datetime instanceof Date && !isNaN(parsed.datetime.getTime());
+  if (hasDate) {
+    const alertDates = finoraExtractAlertDates_(body);
+    if (alertDates.length) {
+      const parsedDate = Utilities.formatDate(parsed.datetime, FINORA_TIME_ZONE, 'yyyy-MM-dd');
+      if (alertDates.indexOf(parsedDate) < 0) return 'Extracted date conflicts with the alert.';
+    }
+    if (parsed.datePrecision === 'DATETIME' && parsed.datetimeBasis === 'TRANSACTION_TIME') {
+      const clocks = finoraExtractAlertClocks_(body);
+      if (clocks.length) {
+        const parts = Utilities.formatDate(parsed.datetime, FINORA_TIME_ZONE, 'HH:mm:ss').split(':').map(Number);
+        const matched = clocks.some(function (c) {
+          const hourOk = c.h === parts[0] || (c.ambiguous && c.h + 12 === parts[0]);
+          return hourOk && c.m === parts[1] && (c.s === null || c.s === parts[2]);
+        });
+        if (!matched) return 'Extracted time conflicts with the alert.';
+      }
+    }
+  }
+
+  const parsedRef = finoraCleanText(parsed.refNo);
+  const hasParsedRef = !!parsedRef && !/^(?:na|n\/a|unspecified|unknown|none|null|-)$/i.test(parsedRef);
+  const upiRoute = body.match(/\bUPI\/(?:P2A|P2M)\/([A-Za-z0-9]{6,22})\/([^|\r\n]{2,60}?)(?=\s*(?:\bon\b|\bat\b|\bref\b|\bavl\b|\bif\b|\bnot\b|\bcall\b|\binfo\b|\bbal\b|\bfrom\b|\bto\b|\brs\.?|\binr\b|₹|\d{2}[-/]\d{2}[-/]\d{2,4})|$)/i);
+  if (upiRoute) {
+    const routeRef = upiRoute[1];
+    if (hasParsedRef && parsedRef.toUpperCase() !== routeRef.toUpperCase()) {
+      return 'Extracted reference conflicts with the alert.';
+    }
+    const parsedMerchant = finoraCleanText(parsed.merchant);
+    if (parsedMerchant && !/^(?:na|n\/a|unspecified|unknown|none|null|-)$/i.test(parsedMerchant)) {
+      const normPayee = finoraNormalizeMerchant(upiRoute[2]);
+      const normMerchant = finoraNormalizeMerchant(parsedMerchant);
+      if (normPayee && normMerchant && finoraIsMatchableMerchant(normPayee) && finoraIsMatchableMerchant(normMerchant)) {
+        const payeeCompact = normPayee.replace(/\s+/g, '');
+        const merchCompact = normMerchant.replace(/\s+/g, '');
+        const overlap = payeeCompact.indexOf(merchCompact) >= 0 ||
+          merchCompact.indexOf(payeeCompact) >= 0 ||
+          finoraAreCounterpartyVariants(normPayee, normMerchant);
+        if (!overlap) return 'Extracted payee conflicts with the alert.';
+      }
+    }
+  } else if (hasParsedRef) {
+    const refMatches = [];
+    const refRe = /\b(?:upi\s*ref(?:\s*(?:no\.?|id|#))?|utr(?:\s*(?:no\.?|id))?|rrn(?:\s*(?:no\.?|id))?|ref(?:\s*(?:no\.?|id|#))?)\s*[:#\-]?\s*([A-Za-z0-9]{6,22})\b/gi;
+    let rm;
+    while ((rm = refRe.exec(body))) {
+      const token = rm[1].toUpperCase();
+      if (refMatches.indexOf(token) < 0) refMatches.push(token);
+    }
+    if (refMatches.length === 1 && parsedRef.toUpperCase() !== refMatches[0]) {
+      return 'Extracted reference conflicts with the alert.';
+    }
+  }
+  return '';
 }
 
 function finoraIsClearlyNonFinancialAlert(evidenceText) {

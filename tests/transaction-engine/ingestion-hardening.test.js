@@ -1350,6 +1350,66 @@ test('documented card and store samples parse, preserve underscores and keep rec
   assert.equal(w.active().length,2);
 });
 
+test('deterministic alert validation rejects wrong date, time, UPI ref, leading-zero mismatch and payee', () => {
+  const email = [
+    '16-09-2026',
+    'Amount Debited:',
+    'INR 320.00',
+    'Account Number:',
+    'XX9999',
+    'Date & Time:',
+    '16-09-26, 16:40:09 IST',
+    'Transaction Info:',
+    'UPI/P2A/001122334455/DEMO PAYEE'
+  ].join('\n');
+  const valid = '2026-09-16 16:40:09|-320.00|Other|Savings Account|NA|UPI|NA|DEMO PAYEE|DEMO PAYEE|001122334455|NA|TRANSACTION_TIME';
+
+  const cases = [
+    [valid.replace('2026-09-16', '2026-09-17'), /date conflicts/i],
+    [valid.replace('16:40:09', '16:41:09'), /time conflicts/i],
+    [valid.replace('16:40:09', '16:40:00'), /time conflicts/i],
+    [valid.replace('001122334455', '1122334455'), /reference conflicts/i],
+    [valid.replace('001122334455', '991122334455'), /reference conflicts/i],
+    [valid.replaceAll('DEMO PAYEE', 'WRONG VENDOR'), /payee conflicts/i]
+  ];
+  for (const [badTxn, errRe] of cases) {
+    const { post, w } = shortcutFixture();
+    const res = post({ action: 'capture', sourceType: 'EMAIL', originalText: email, txnString: badTxn, isReviewNeeded: false });
+    assert.equal(res.purposeQuestion, '');
+    assert.match(res.displayText, /Source Log/);
+    const failed = w.tables['Source Log'].rows.find(r => r[8] === 'PARSE_FAILED');
+    assert.ok(failed, 'Expected PARSE_FAILED for ' + badTxn);
+    assert.match(failed[17], errRe);
+    assert.equal(w.active().length, 1);
+  }
+
+  // Exact match including leading zeros succeeds.
+  const ok = shortcutFixture();
+  const saved = ok.post({ action: 'capture', sourceType: 'EMAIL', originalText: email, txnString: valid, isReviewNeeded: false });
+  assert.ok(saved.purposeQuestion);
+  assert.equal(ok.w.get(saved.transactionId).refNo, '001122334455');
+
+  // Named month date and 12-hour AM/PM clock match deterministically.
+  const sms = 'INR 250.00 debited from Axis A/c on 14-Sep-2026 at 04:15 PM at DEMO MART. Ref 0099887766.';
+  const ok2 = shortcutFixture();
+  const r2 = ok2.post({
+    action: 'capture', sourceType: 'SMS', originalText: sms,
+    txnString: '2026-09-14 16:15:00|-250.00|Axis|Savings Account|NA|UPI|expense|DEMO MART|DEMO MART|0099887766|NA|TRANSACTION_TIME',
+    isReviewNeeded: false
+  });
+  assert.ok(r2.purposeQuestion);
+
+  const badRef = shortcutFixture();
+  badRef.post({
+    action: 'capture', sourceType: 'SMS', originalText: sms,
+    txnString: '2026-09-14 16:15:00|-250.00|Axis|Savings Account|NA|UPI|expense|DEMO MART|DEMO MART|99887766|NA|TRANSACTION_TIME',
+    isReviewNeeded: false
+  });
+  const fail2 = badRef.w.tables['Source Log'].rows.find(r => r[8] === 'PARSE_FAILED');
+  assert.ok(fail2);
+  assert.match(fail2[17], /reference conflicts/i);
+});
+
 test('documented multiline P2A email asks once, keeps the reference and updates in place', () => {
   const guide = fs.readFileSync(path.join(__dirname, '../../prompts/capture/ios-transaction-capture.md'), 'utf8').replace(/\r\n/g, '\n');
   const prompt = guide.split('~~~text\n')[1].split('\n~~~')[0];
