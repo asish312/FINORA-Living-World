@@ -14,7 +14,8 @@ If your deployed engine already supports `capture` and `resolvepurpose`, updatin
 ## 2. Capture the alert
 
 1. Pass `SMS` or `EMAIL` as `sourceType` and the unmodified message body as `originalText`. Keep sender and subject separately when available.
-2. Add **Use Model → On-Device** with [Prompt 1](../../prompts/capture/ios-transaction-capture.md#prompt-1--extract-one-transaction). Use the original alert as the Magic Variable. Use Text output and turn Follow Up off. Name its result `txnString`.
+2. Add **Use Model → On-Device** (or **ChatGPT** with **Follow Up / Continuous Chat** turned **off** so prior transactions never leak into the next run) with [Prompt 1](../../prompts/capture/ios-transaction-capture.md#prompt-1--extract-one-transaction). Use the original alert as the Magic Variable. Use Text output and turn Follow Up off. Name its result `txnString`.
+   - If the incoming message `body` is empty, show a notification (`No message received`) and **Stop This Shortcut** — never put a manual **Ask for Text** fallback at the start of the live automation.
 3. If `txnString` is `IGNORE`, **Stop This Shortcut**. Otherwise keep it intact. The engine validates the field count and values.
 4. Add **Get Contents of URL** for the ingestion `/exec`. Set **Method → POST** and **Request Body → JSON**. Set the following fields. Use the actual Magic Variables for dynamic values.
 
@@ -45,17 +46,18 @@ Never put the token in a model prompt. Test with synthetic data and keep real al
 Prompt 1 extracts facts. The backend saves a valid new payment and checks its rules. **Ask for Input** collects the purpose when requested. Prompt 2 can then suggest a category using that answer. Keep the user question in the Shortcut, outside both model prompts.
 
 1. Use **Get Dictionary Value** on `Capture` for `purposeQuestion`. Stop on a missing or invalid response.
-2. **If** `purposeQuestion` **does not have any value**, get `displayText` from `Capture`, use **Show Notification** with Play Sound off, then **Stop This Shortcut**. End If. The server handles receipts, duplicates, locked review and errors.
+2. Add **Count → Characters** on `purposeQuestion`. **If** `Count` **is 0** (more reliable in iOS Shortcuts than `does not have any value`, which can misbehave on JSON `""`), get `displayText` from `Capture`, use **Show Notification** with **Title → FINORA** and **Play Sound** off (fall back to `Couldn't reach FINORA — check connection.` if `displayText` is empty), then **Stop This Shortcut**. End If. The server handles receipts, duplicates, locked review and errors.
 3. Read `classificationPrompt`, `transactionId` and `expectedLastUpdatedAt` directly from `Capture`. Keep the last value as the original ISO text including milliseconds. No nested dictionary or date formatting is needed.
-4. Add **Ask for Input → Text**. Set Prompt to `purposeQuestion`. Leave Default Answer empty. Rename **Provided Input** to `Purpose`. If it has no value, stop. Cancellation also leaves the original row saved.
-5. **If** `classificationPrompt` **has any value**, add **Use Model → On-Device** with Follow Up off and Text output. Insert the two Magic Variables on the first line below. Type the closing tag on the second line.
+4. Add **Ask for Input → Text**. Set Prompt to `purposeQuestion`. Leave Default Answer empty and Allow Multiple Lines off. Rename **Provided Input** to `Purpose`. If it has no value, stop. Cancellation also leaves the original row saved.
+5. Add **Count → Characters** on `classificationPrompt` (never **Count Items**, which returns `1` for any single string). **If** `Count` **is greater than 1** (do not add `purposeQuestion has any value` with `Any`, or empty prompts will call the model), add **Use Model → On-Device** (or **ChatGPT**) with **Follow Up / Continuous Chat** off and Text output. Insert the two Magic Variables on the first line below. Type the closing tag on the second line.
 
 ~~~text
 [classificationPrompt] [Purpose]
 </data>
 ~~~
 
-6. Under **Otherwise** use a **Text** action containing `NO_RELIABLE_CATEGORY`. End If. Rename **If Result** to `Suggestion`. This keeps the model optional. To run without Apple classification, use the sentinel as `Suggestion` for every answer.
+   Inside the **If** branch, explicitly add **Set Variable `categorySuggestion` to `Response`** (do not rely on **If Result**, which can return the prompt `Text` instead of the model output in iOS Shortcuts).
+6. Under **Otherwise** use a **Text** action containing `NO_RELIABLE_CATEGORY` followed by **Set Variable `categorySuggestion` to `Text`**. End If. This keeps the model optional. To run without classification, use the sentinel as `categorySuggestion` for every answer.
 7. Add a second **Get Contents of URL** to the same ingestion `/exec`. Use **POST → JSON** with exactly these six Text fields.
 
 | Key | Value |
@@ -65,7 +67,7 @@ Prompt 1 extracts facts. The backend saves a valid new payment and checks its ru
 | `transactionId` | `Capture → transactionId` |
 | `expectedLastUpdatedAt` | `Capture → expectedLastUpdatedAt` |
 | `purpose` | `Purpose` from Ask for Input |
-| `suggestion` | `Suggestion` from If Result |
+| `suggestion` | `categorySuggestion` variable |
 
 8. Read `displayText` from the **second** response, show it as a notification, then stop. Do not loop. Keep notification previews private. An invalid or stale reply needs a fresh read of the transaction, never a forced overwrite.
 
@@ -75,6 +77,7 @@ Use a synthetic staging workbook and distinct references for each new event. Tes
 
 | Test | Expected result |
 |---|---|
+| Unnamed outgoing `IMPS` / `NEFT` debit (`type: NA`, no payee name) | Asks once (`What was this IMPS debit for?`). Explicit transfer replies resolve to `transfer` / `Transfers`; spending replies resolve to `expense` + validated category while preserving payee review. Locked phone defers cleanly to `REVIEW`. |
 | Unmatched UPI debit (type `NA`, `transfer` or an unsupported `expense` guess), answer “Taxi to airport” | One question, one existing row becomes an expense. An active Transportation suggestion supplies the category. |
 | Answer “Transfer to brother” | Transfer, no consumption, no internal ownership inferred. |
 | Answer “Paid a friend” or cancel | No fabricated category or expense. The item stays available for follow-up. |
