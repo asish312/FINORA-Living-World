@@ -914,7 +914,7 @@ test('compact receipts use category icons and omit balances within the display b
       balanceAfter: 90407.41, isRecurring: true
     }
   );
-  assert.equal(sipReceipt, '−₹15,250 · Demo - SIP\n📈 Investment · Example Auto\n🔁 Saved');
+  assert.equal(sipReceipt, '−₹15,250 · Demo - SIP\n📈 Investment · Example Auto\n🔁 Recurring entry recorded');
   assert.ok(sipReceipt.split('\n').length <= 3);
   assert.ok(sipReceipt.length <= 220);
 
@@ -926,7 +926,7 @@ test('compact receipts use category icons and omit balances within the display b
       refNo: '999988887777'
     }
   );
-  assert.match(foodReceipt, /^−₹425\.19 · Fresh Supermarket…\n🍽️ Food · Meal Wallet\n✅ Saved · SMS\+Email$/);
+  assert.equal(foodReceipt, '−₹425.19 · Fresh Supermarket…\n🍽️ Food · Meal Wallet\n🔗 SMS and email matched');
   assert.doesNotMatch(foodReceipt, /999988887777/);
 
   const cardBillReceipt = ctx.finoraShortcutReceipt_(
@@ -936,7 +936,7 @@ test('compact receipts use category icons and omit balances within the display b
       category: 'Credit card payments', account: 'DEMO_SAVINGS', instrument: 'NEFT'
     }
   );
-  assert.match(cardBillReceipt, /^💳 ₹1,40,000 · Example CC Bill\n💳 Card Bill · Demo NEFT\n✅ Saved · SMS\+Email$/);
+  assert.equal(cardBillReceipt, '−₹1,40,000 · Example CC Bill\n💳 Card Bill · Demo NEFT\n🔗 SMS and email matched');
 
   const recReceipt = ctx.finoraShortcutReceipt_(
     { success: true, status: 'RECONCILED', silentReceipt: true },
@@ -948,7 +948,7 @@ test('compact receipts use category icons and omit balances within the display b
     { success: true, status: 'RECONCILED', silentReceipt: true },
     { amount: -5000, type: 'card_payment', merchant: 'Example Credit Card Bill' }
   );
-  assert.equal(recCardReceipt, '🔗 ₹5,000 · Example CC Bill\nMatched the existing transaction.');
+  assert.equal(recCardReceipt, '🔗 −₹5,000 · Example CC Bill\nMatched the existing transaction.');
 
   const fullText = ctx.finoraBuildDisplayText({
     success: true, status: 'IDEMPOTENT_REPLAY', silentReceipt: true,
@@ -1013,7 +1013,7 @@ test('compact HTTP capture asks once, rechecks active categories and returns onl
     assert.equal(saved.reviewReason,'config_mapping_unresolved');
     assert.equal(saved.userNotes,'Taxi to airport');
     const replay=post(payload);
-    assert.deepEqual(replay,{purposeQuestion:'',displayText:'Alert already processed.'});
+    assert.deepEqual(replay,{purposeQuestion:'',displayText:'🔁 Already recorded · No new entry'});
     assert.equal(w.active().length,2);
     assert.equal(ctx.finoraRouteRequest({action:'capture',token:'test-only'},'GET').error,'METHOD_NOT_ALLOWED');
   }
@@ -1027,7 +1027,7 @@ test('compact API keeps terminal branches private and bypasses the historical pu
   let scans=0;
   ctx.finoraFindPurposeExamples=()=>{scans++;return []};
   const denied=post({...request,token:'bad'});
-  assert.deepEqual(denied,{purposeQuestion:'',displayText:'Check the FINORA Shortcut token.'});
+  assert.deepEqual(denied,{purposeQuestion:'',displayText:'🔐 Check the FINORA Shortcut token.'});
   assert.equal(w.active().length,1);
   const parsed=post({...request,txnString:'invalid',originalText:'A debit alert with no usable date'});
   assert.match(parsed.displayText,/Source Log/);
@@ -1037,7 +1037,7 @@ test('compact API keeps terminal branches private and bypasses the historical pu
   assert.equal(scans,0);
   const stale=post({action:'resolvepurpose',transactionId:pending.transactionId,
     expectedLastUpdatedAt:'2020-01-01T00:00:00Z',purpose:'taxi',suggestion:'Transportation'});
-  assert.deepEqual(stale,{displayText:'Transaction changed. Check FINORA before editing.'});
+  assert.deepEqual(stale,{displayText:'🔄 Transaction changed. Check FINORA before editing.'});
   assert.equal(w.get(pending.transactionId).userNotes,'');
   const locked=post({...request,txnString:request.txnString.replace('222222222222','333333333333').replace('18:04:26','10:04:26'),
     originalText:'UPI paid DEMO RECIPIENT at 10:04:26 on 12/12/2026 ref 333333333333',isReviewNeeded:true});
@@ -1576,6 +1576,8 @@ test('all ambiguous UPI guesses stay outside spending until the answer supplies 
     const request={action:'resolvepurpose',transactionId:a.transactionId,expectedLastUpdatedAt:a.expectedLastUpdatedAt};
     const r=post({...request,purpose:'Paid a friend',suggestion:'Transportation'});
     assert.match(r.displayText,/Purpose unclear/);
+    assert.match(r.displayText,/Add a purpose later/);
+    assert.doesNotMatch(r.displayText,/✅|Transfers|Paid a friend/);
     const row=w.get(a.transactionId);
     assert.equal(row.type,'transfer');
     assert.match(row.ruleApplied,/UPI_INTENT:PENDING/);
@@ -1584,6 +1586,7 @@ test('all ambiguous UPI guesses stay outside spending until the answer supplies 
     assert.ok(ctx.finoraGetNeedsEnrichment(30,true).some(item=>item.transactionId===a.transactionId));
     const saved=post({...request,expectedLastUpdatedAt:row.lastUpdatedAt.toISOString(),purpose:'Taxi fare',suggestion:'Transportation'});
     assert.ok(saved.displayText.includes('Transit'));
+    assert.match(saved.displayText,/✅ Expense recorded/);
     assert.equal(w.get(a.transactionId).type,'expense');
     assert.equal(ctx.finoraGetFinancialOverview({}).totals.expenses,1120);
     assert.equal(w.active().length,2);
@@ -1622,6 +1625,61 @@ test('locked capture leaves resolved transactions alone and preserves existing r
   assert.equal(r.purposeQuestion,'');
   assert.match(r.displayText,/Check account mapping/);
   assert.equal(w.active().at(-1).reviewReason,'config_mapping_unresolved');
+});
+
+test('compact receipts distinguish confirmed transfers, mixed intent and unclassified spending', () => {
+  for (const [purpose, suggestion, expected] of [
+    ['Transfer to brother for emergency fund', 'Transportation', '✅ Excluded from spending'],
+    ['Transfer to brother for groceries', 'Transportation', '🕓 Saved · Add a purpose later'],
+    ['Medicines', 'NO_RELIABLE_CATEGORY', '🕓 Saved · Choose a category later']
+  ]) {
+    const {post, w} = shortcutFixture();
+    const before = w.active().length;
+    const capture = post(alertPayload('NA'));
+    assert.match(capture.purposeQuestion, /^💬 ₹1,120 to DEMO PAYEE/);
+    const reply = post({action:'resolvepurpose', transactionId:capture.transactionId,
+      expectedLastUpdatedAt:capture.expectedLastUpdatedAt, purpose, suggestion});
+    assert.deepEqual(Object.keys(reply), ['displayText']);
+    assert.equal(reply.displayText.split('\n')[2], expected);
+    assert.ok(!reply.displayText.includes(purpose));
+    assert.equal(w.active().length, before + 1);
+  }
+});
+
+test('pending work outranks recurring and verified success without exposing free text', () => {
+  const {ctx} = setup();
+  const tx = {amount:-499.50, type:'expense', merchant:'DEMO', category:'Child care',
+    bank:'Other', instrument:'UPI', isRecurring:true, userNotes:'Private note'};
+  const result = {success:true, status:'UPDATED', verificationStatus:'VERIFIED'};
+  const receipt = (fields, flags) => ctx.finoraShortcutReceipt_({...result, ...flags}, {...tx, ...fields});
+  assert.equal(receipt({}, {}), '−₹499.50 · Demo\n🏷️ Child care · UPI\n🔗 SMS and email matched');
+  for (const [fields, flags, expected] of [
+    [{type:'transfer', ruleApplied:'UPI_INTENT:PENDING'}, {}, /Purpose unclear/],
+    [{}, {requiresCategoryClassification:true}, /Choose a category later/],
+    [{}, {requiresPurpose:true, status:'NO_CHANGE'}, /Add a purpose later/],
+    [{reviewReason:'merchant_missing_or_unusable: Private details'}, {needsReview:true}, /Check the payee/],
+    [{reviewReason:'config_mapping_ambiguous'}, {needsReview:true, requiresPurpose:true}, /Check account mapping/],
+    [{reviewReason:'unknown_transaction_type'}, {needsReview:true}, /Check the payment type/]
+  ]) {
+    const text = receipt(fields, flags);
+    assert.match(text, expected);
+    assert.doesNotMatch(text, /✅|Private|Recurring|SMS and email matched/);
+    assert.ok(text.length <= 220 && text.split('\n').length <= 3);
+  }
+  const refund = receipt({amount:499.50, type:'refund', isRecurring:false}, {verificationStatus:'SMS_ONLY'});
+  assert.equal(refund, '+₹499.50 · Demo\n↩️ Child care · UPI\n✅ Refund received');
+});
+
+test('hard validation flags block the unknown-type prompt on unnamed IMPS and NEFT debits', () => {
+  const {ctx} = setup();
+  for (const instrument of ['IMPS', 'NEFT']) {
+    const tx = {instrument, amount:-500, merchant:'Unspecified', type:'', reviewReason:'unknown_transaction_type'};
+    const state = ctx.finoraTransactionEnrichment_(tx, ['Transportation']);
+    assert.equal(ctx.finoraRecommendNextAction('ACCEPTED', tx, state), 'ASK_PURPOSE');
+    for (const validationFlag of ['SOURCE_CONFLICT', 'DUPLICATE_CANDIDATE', 'DUPLICATE', 'PROVISIONAL']) {
+      assert.equal(ctx.finoraRecommendNextAction('ACCEPTED', {...tx, validationFlag}, state), 'REVIEW');
+    }
+  }
 });
 
 test('all compact receipt paths hide identifiers and balances but the ledger retains signed balances',()=>{

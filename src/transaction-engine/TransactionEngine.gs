@@ -6797,17 +6797,13 @@ function finoraRecommendNextAction(status, transaction, enrichment) {
   // Serious source/type conflicts require review before AI enrichment. Missing
   // category, purpose, merchant readability, card mapping, and timestamp precision
   // must not block safe enrichment of fields that have independent evidence.
-  const hardReviewReasons = [
-    'source_conflict', 'same_reference_conflicting_transaction_facts',
-    'duplicate_candidate', 'unknown_transaction_type'
-  ];
-  const state = enrichment || finoraTransactionEnrichment_(tx);
-  // Ask once for unnamed outgoing IMPS/NEFT debits instead of leaving them silent.
-  if (reviewReason === 'unknown_transaction_type' && state.requiresPaymentClarification) return 'ASK_PURPOSE';
-  if (hardReviewReasons.indexOf(reviewReason) >= 0) return 'REVIEW';
-
+  if (['source_conflict', 'same_reference_conflicting_transaction_facts', 'duplicate_candidate']
+      .indexOf(reviewReason) >= 0) return 'REVIEW';
   if (['SOURCE_CONFLICT', 'DUPLICATE_CANDIDATE', 'DUPLICATE', 'PROVISIONAL'].indexOf(
       finoraString(tx.validationFlag).toUpperCase()) >= 0) return 'REVIEW';
+  // Only clarify unnamed IMPS/NEFT debits after ruling out conflicts and duplicates.
+  const state = enrichment || finoraTransactionEnrichment_(tx);
+  if (reviewReason === 'unknown_transaction_type') return state.requiresPaymentClarification ? 'ASK_PURPOSE' : 'REVIEW';
   // Ask once before classification. An independent mapping problem remains open.
   if (state.requiresPurpose) return 'ASK_PURPOSE';
   if (state.requiresCategoryClassification) return 'CLASSIFY_CATEGORY';
@@ -6946,16 +6942,15 @@ function finoraCapturePayee_(tx) {
 
 function finoraPurposeQuestion_(tx, reason) {
   const party = finoraCapturePayee_(tx);
-  const amount = Math.abs(Number(tx.amount)).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-  const heading = '₹' + amount + (party ? ' to ' + party : '');
+  const heading = '💬 ' + finoraFormatCompactInr_(tx.amount) + (party ? ' to ' + party : '');
   if (reason === 'PAYMENT_CONTEXT' || finoraUnmatchedUpiExpense_(tx, reason)) {
     const inst = finoraOutgoingBankRail_(tx) ? finoraString(tx.instrument).toUpperCase() : 'UPI';
     return inst === 'UPI'
-      ? heading + '\nWhat was this UPI payment for? e.g. groceries, taxi fare, transfer to brother'
-      : heading + '\nWhat was this ' + inst + ' debit for? e.g. transfer to savings, rent, bill';
+      ? heading + '\nWhat was this UPI payment for?\nTry “taxi fare” or “transfer to brother”.'
+      : heading + '\nWhat was this ' + inst + ' debit for?\nTry “rent” or “transfer to savings”.';
   }
   return heading + (reason === 'MERCHANT_RULE_VARIANCE'
-    ? '\nThis payment was different from usual. What was it for?' : '\nWhat was this payment for?');
+    ? '\nThis payment looks different. What was it for?' : '\nWhat was this payment for?');
 }
 
 // The Shortcut adds the answer after "Purpose:" and closes </data>. Never
@@ -7286,7 +7281,7 @@ function finoraShortAccount_(tx) {
     return /\b(CC|DC)\b/i.test(title) || !rail ? title : [title, rail].filter(Boolean).join(' ');
   }
   const bank = finoraCaptureLabel_(tx && tx.bank);
-  if (bank) return [bank.replace(/\s*Card$/i, '').slice(0, 10), rail].filter(Boolean).join(' ');
+  if (bank && bank !== 'Other') return [bank.replace(/\s*Card$/i, '').slice(0, 10), rail].filter(Boolean).join(' ');
   return rail;
 }
 
@@ -7294,12 +7289,8 @@ function finoraLockScreenHeader_(tx, forceEmoji) {
   const amount = Number(tx && tx.amount);
   const hasAmount = isFinite(amount) && amount !== 0;
   if (!hasAmount) return '';
-  const txType = finoraNormalizeType(tx && tx.type);
   const prefix = forceEmoji ? forceEmoji + ' ' : '';
-  const sign = txType === 'card_payment' ? (prefix || '💳 ') :
-    txType === 'refund' ? (prefix || '↩️ ') + '+' :
-    txType === 'transfer' ? (prefix || '⇄ ') :
-    prefix + (amount < 0 ? '−' : '+');
+  const sign = prefix + (amount < 0 ? '−' : '+');
   const amtText = finoraFormatCompactInr_(amount);
   const merchant = finoraCompactMerchant_(finoraCapturePayee_(tx), 18);
   return merchant ? sign + amtText + ' · ' + merchant : sign + amtText;
@@ -7307,58 +7298,70 @@ function finoraLockScreenHeader_(tx, forceEmoji) {
 
 function finoraShortcutReceipt_(result, tx) {
   const safeTx = tx || {};
-  if (result.status === 'PARSE_FAILED') return '🧾 Check Source Log. No transaction created.';
+  if (result.status === 'PARSE_FAILED') return '🧾 No entry created. Check Source Log.';
   if (result.status === 'NON_FINANCIAL_IGNORED') return '🔕 No transaction detected.';
   if (result.status === 'CONFLICT' || result.status === 'SOURCE_CONFLICT') {
-    const conflictHead = finoraLockScreenHeader_(safeTx, '🚧');
-    return conflictHead ? conflictHead + '\nConflicting alerts. Review in FINORA.' : '🚧 Conflicting alerts. Review in FINORA.';
+    const head = finoraLockScreenHeader_(safeTx, '🚧');
+    return (head ? head + '\n' : '🚧 ') + 'Alerts disagree. Compare them in FINORA.';
   }
   if (result.status === 'DUPLICATE_CANDIDATE') {
-    const dupHead = finoraLockScreenHeader_(safeTx, '⚠️');
-    return dupHead ? dupHead + '\nPossible duplicate. Review in FINORA.' : '⚠️ Possible duplicate. Review in FINORA.';
+    const head = finoraLockScreenHeader_(safeTx, '⚠️');
+    return (head ? head + '\n' : '⚠️ ') + 'Possible duplicate. Review in FINORA.';
   }
-  if (result.status === 'RECONCILED') {
-    const recHead = finoraLockScreenHeader_(safeTx, '🔗');
-    return recHead ? recHead + '\nMatched the existing transaction.' : '🔗 Matched the existing transaction.';
-  }
-  if (result.silentReceipt) return 'Alert already processed.';
   if (!result.success) {
     if (result.error === 'CONCURRENT_USER_EDIT' || result.error === 'PURPOSE_NOT_REQUESTED') {
-      return 'Transaction changed. Check FINORA before editing.';
+      return '🔄 Transaction changed. Check FINORA before editing.';
     }
-    if (result.error === 'UNAUTHORIZED') return 'Check the FINORA Shortcut token.';
+    if (result.error === 'UNAUTHORIZED') return '🔐 Check the FINORA Shortcut token.';
+    if (result.error === 'BUSY') return '⏳ FINORA is busy. Try again shortly.';
     return '❌ Request failed. Check FINORA before retrying.';
   }
+  if (result.status === 'RECONCILED') {
+    const head = finoraLockScreenHeader_(safeTx, '🔗');
+    return (head ? head + '\n' : '🔗 ') + 'Matched the existing transaction.';
+  }
+  if (result.status === 'ARCHIVED_REPLAY') return '🗄️ Already archived · No new entry';
+  if (result.silentReceipt) return '🔁 Already recorded · No new entry';
 
-  const clarify = !!result.requiresPaymentClarification;
-  const reviewCode = finoraReviewReasonCode_(safeTx.reviewReason);
-  const needsReview = !!(result.needsReview || result.nextAction === 'REVIEW');
-  const line1 = finoraLockScreenHeader_(safeTx, clarify ? '❓' : '') || 'FINORA';
-
-  const emoji = clarify ? '❓' : finoraCategoryEmoji_(safeTx.category, safeTx.type);
-  const label = clarify ? 'Purpose unclear' :
-    (safeTx.type === 'transfer' && !finoraCleanText(safeTx.category)) ? 'Transfer' :
-    result.requiresCategoryClassification ? 'Category pending' : finoraShortCategory_(safeTx.category, safeTx.type);
-  const acct = finoraShortAccount_(safeTx);
-  const line2 = emoji + ' ' + [label, acct].filter(Boolean).join(' · ');
-
-  const verified = finoraString(result.verificationStatus || safeTx.verificationStatus).toUpperCase() === 'VERIFIED';
-  const statusIcon = reviewCode === 'config_mapping_unresolved' ? '⚠️' :
-    needsReview ? '🟡' :
-    finoraTruthy(safeTx.isRecurring) ? '🔁' :
-    result.status === 'NO_CHANGE' ? '👌' : '✅';
-  const statusNote = reviewCode === 'config_mapping_unresolved' ? 'Check account mapping' :
-    needsReview ? 'Review needed' :
-    result.status === 'NO_CHANGE' ? 'No change' :
-    verified ? 'SMS+Email' : '';
-  const baseStatus = reviewCode === 'config_mapping_unresolved' || needsReview ? 'Saved' :
-    result.status === 'NO_CHANGE' ? 'No change' : 'Saved';
-  const line3 = statusNote && statusNote !== baseStatus
-    ? statusIcon + ' ' + baseStatus + ' · ' + statusNote
-    : statusIcon + ' ' + baseStatus;
-
-  const out = [line1, line2, line3].filter(Boolean).join('\n');
+  const kind = finoraReportingType_(safeTx);
+  const category = finoraCaptureLabel_(safeTx.category);
+  const clarify = result.requiresPaymentClarification || finoraUpiIntent_(safeTx.ruleApplied) === 'PENDING';
+  const label = clarify ? '💬 Purpose unclear' :
+    result.requiresCategoryClassification ? '🏷️ Category pending' :
+    finoraCategoryEmoji_(category, kind) + ' ' + finoraShortCategory_(category, kind);
+  const lines = [
+    finoraLockScreenHeader_(safeTx) || 'FINORA',
+    [label, finoraShortAccount_(safeTx)].filter(Boolean).join(' · '),
+    finoraShortcutStatus_(result, safeTx, kind, clarify || result.requiresPurpose)
+  ];
+  const out = lines.join('\n');
   return out.length <= 220 ? out : out.slice(0, 219) + '…';
+}
+
+// A saved row can still need a purpose, a category or an independent review.
+// Use only existing state and fixed copy. Never echo notes, raw messages or review details.
+function finoraShortcutStatus_(result, tx, kind, pendingPurpose) {
+  const reason = finoraReviewReasonCode_(tx.reviewReason);
+  if (reason === 'config_mapping_unresolved' || reason === 'config_mapping_ambiguous') return '⚠️ Check account mapping';
+  if (reason === 'merchant_missing_or_unusable') return '🔎 Check the payee';
+  if (reason === 'time_precision_unavailable') return '🕓 Check the transaction time';
+  if (reason === 'date_far_from_received_at') return '📅 Check the transaction date';
+  if (reason === 'unknown_transaction_type' && !pendingPurpose) return '🔎 Check the payment type';
+  if (result.needsReview || result.nextAction === 'REVIEW' || finoraTruthy(tx.needsReview)) {
+    return pendingPurpose
+      ? '🟡 Review needed · Add a purpose' : '🟡 Review needed in FINORA';
+  }
+  if (pendingPurpose) return '🕓 Saved · Add a purpose later';
+  if (result.requiresCategoryClassification) return '🕓 Saved · Choose a category later';
+  if (result.status === 'NO_CHANGE') return '👌 No changes made';
+  if (finoraString(result.verificationStatus || tx.verificationStatus).toUpperCase() === 'VERIFIED') return '🔗 SMS and email matched';
+  if (finoraTruthy(tx.isRecurring)) return '🔁 Recurring entry recorded';
+  if (kind === 'transfer') return '✅ Excluded from spending';
+  if (kind === 'refund') return '✅ Refund received';
+  if (kind === 'card_payment') return '✅ Bill payment recorded';
+  if (kind === 'income') return '✅ Income received';
+  if (kind === 'investment') return '✅ Investment recorded';
+  return kind === 'expense' ? '✅ Expense recorded' : '🧾 Entry saved';
 }
 
 function finoraJsonOutput(payload, action) {

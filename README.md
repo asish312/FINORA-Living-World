@@ -44,27 +44,37 @@ The demo lets you explore a fictional ledger. Editing, approvals, AI requests an
 
 An alert arrives for ₹1,120 paid over UPI. FINORA checks the original evidence, links matching SMS and email alerts, applies your Rules and Config, and saves the transaction. When the purpose is unclear, the phone asks one question.
 
-> ₹1,120 to DEMO PERSON
-> What was this UPI payment for?
+> 💬 ₹1,120 to DEMO PERSON<br>
+> What was this UPI payment for?<br>
+> Try “taxi fare” or “transfer to brother”.
 
 Say “Taxi to airport” for a purchase or “Transfer to brother” for a transfer. No menu, category picker or second question. A vague answer leaves the payment open. A known merchant may still need a purpose if a trusted rule has not supplied one.
 
 | When | What happens |
 |---|---|
 | Trusted purpose and category, confirmed internal transfer or confirmed replay | No question |
-| Expense with a missing purpose or ambiguous outgoing UPI | One text or dictation prompt |
-| Category still needed | On-device model suggests one active spending label. FINORA checks it before updating the original row. |
+| Expense missing a purpose, ambiguous outgoing UPI, or unnamed IMPS/NEFT debit of unknown type | Ask once by text or dictation if safe to clarify. |
+| Category still needed | The Shortcut can suggest one active spending label. FINORA checks it before updating the original row. |
 | Locked phone | Save resolved payments automatically. Defer only a missing answer. |
 | Conflicting alerts or possible duplicate | Keep the existing review open. |
 | Completed alert with a missing date or amount, or a detected conflict with the alert | Retain the evidence in Source Log for correction. No spending is recorded. |
 
-A UPI debit to an unmatched payee stays outside spending until the alert, your answer or a trusted rule establishes a purchase. A vague answer leaves it open. The notification omits balances and filters phone numbers and UPI addresses.
+A UPI debit to an unmatched payee stays outside spending until the alert, your answer or a trusted rule establishes a purchase. The notification omits balances and filters phone numbers and UPI addresses. Its last line tells you what happened.
+
+| Answer or event | Receipt |
+|---|---|
+| “Taxi to airport” with a valid category | ✅ Expense recorded |
+| “Transfer to brother” | ✅ Excluded from spending |
+| “Paid a friend” with intent still unclear | 🕓 Saved · Add a purpose later |
+| Same alert replayed | 🔁 Already recorded · No new entry |
+
+An independent issue takes priority. For example, **⚠️ Check account mapping** can still appear after you supply a clear purpose.
 
 ### Set up the iPhone Shortcut
 
 1. [Update both Apps Script deployments](docs/deployment.md). The ingestion project serves the Shortcut. The separate mobile project displays the ledger.
-2. Run [Prompt 1](prompts/capture/ios-transaction-capture.md#prompt-1--extract-one-transaction) on the full alert with **On-Device → Output → Text** and **Follow Up** off. [Check the model without writing to the ledger](docs/integrations/ios-shortcut-setup.md#check-the-model-before-sending-a-request). Stop on `IGNORE`. Send other results to `capture`.
-3. If `purposeQuestion` is empty, show `displayText` and stop. Otherwise ask once, run the on-device classifier only when `classificationPrompt` has a value and send the answer to `resolvepurpose`.
+2. Run [Prompt 1](prompts/capture/ios-transaction-capture.md#prompt-1--extract-one-transaction) on the full alert with **On-Device** or **ChatGPT**, **Output → Text** and **Follow Up** off. [Check the model without writing to the ledger](docs/integrations/ios-shortcut-setup.md#check-the-model-before-sending-a-request). Stop on `IGNORE`. Send other results to `capture`.
+3. Count characters in `purposeQuestion`. At zero, show `displayText` and stop. Otherwise ask once. If `classificationPrompt` has more than one character, set `categorySuggestion` to the model response. Otherwise set it to `NO_RELIABLE_CATEGORY`. Send the answer and suggestion to `resolvepurpose`.
 
 The question response has four fields. The final receipt has one. Active categories still come from **Categories**. No additional spreadsheet column, feature flag or category list on the phone is needed. Existing integrations can still call `ingest` for the full response.
 
