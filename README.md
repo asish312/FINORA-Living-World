@@ -63,7 +63,7 @@ A UPI debit to an unmatched payee stays outside spending until the alert, your a
 ### Set up the iPhone Shortcut
 
 1. [Update both Apps Script deployments](docs/deployment.md). The ingestion project serves the Shortcut. The separate mobile project displays the ledger.
-2. In **FINORA**, use [Prompt 1](prompts/capture/ios-transaction-capture.md) on the complete alert. Stop on `IGNORE`. Change the first POST action from `ingest` to `capture`.
+2. Run [Prompt 1](prompts/capture/ios-transaction-capture.md#prompt-1--extract-one-transaction) on the full alert with **On-Device → Output → Text** and **Follow Up** off. [Check the model without writing to the ledger](docs/integrations/ios-shortcut-setup.md#check-the-model-before-sending-a-request). Stop on `IGNORE`. Send other results to `capture`.
 3. If `purposeQuestion` is empty, show `displayText` and stop. Otherwise ask once, run the on-device classifier only when `classificationPrompt` has a value and send the answer to `resolvepurpose`.
 
 The question response has four fields. The final receipt has one. Active categories still come from **Categories**. No additional spreadsheet column, feature flag or category list on the phone is needed. Existing integrations can still call `ingest` for the full response.

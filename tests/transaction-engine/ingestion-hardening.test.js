@@ -1326,7 +1326,7 @@ test('renamed sequence key continues above both saved counters without touching 
   assert.equal(props[previous],'120');
 });
 
-test('both documented bank samples parse, preserve underscores and keep receipt time separate',()=>{
+test('documented card and store samples parse, preserve underscores and keep receipt time separate',()=>{
   const text=fs.readFileSync(path.join(__dirname,'../../prompts/capture/ios-transaction-capture.md'),'utf8');
   const samples=text.split('\n').filter(line=>/^2026-09-14( |\|)/.test(line));
   assert.equal(samples.length,2);
@@ -1342,12 +1342,52 @@ test('both documented bank samples parse, preserve underscores and keep receipt 
   assert.equal(meta.accountAlias,'HDFC_MILLENNIA_CC');
   assert.equal(meta.sourceReceivedAt,new Date(m.receivedAt).toISOString());
   assert.equal(meta.capturedAt,new Date(m.capturedAt).toISOString());
-  const b=w.ingest('SMS',upi,'Axis Bank A/c: Rs.120.00 paid via UPI to DEMO STORE on 14/09/26 at 18:42:05. Ref 123456.',m);
+  const b=w.ingest('SMS',upi,'Axis Bank A/c: Rs.120.00 paid via UPI to DEMO STORE for groceries on 14/09/26 at 18:42:05. Ref 123456.',m);
   assert.equal(b.transaction.datePrecision,'DATETIME');
   assert.equal(b.transaction.dateTime.toISOString(),'2026-09-14T13:12:05.000Z');
   const missing=w.ingest('SMS','NA|-100.00|Other|Wallet|NA|Wallet|expense|DEMO|DEMO|NA|NA|NA','INR 100 spent at DEMO.',m);
   assert.equal(missing.status,'PARSE_FAILED');
   assert.equal(w.active().length,2);
+});
+
+test('documented multiline P2A email asks once, keeps the reference and updates in place', () => {
+  const guide = fs.readFileSync(path.join(__dirname, '../../prompts/capture/ios-transaction-capture.md'), 'utf8');
+  const prompt = guide.split('~~~text\n')[1].split('\n~~~')[0];
+  const lines = prompt.split('\n');
+  const start = lines.indexOf('16-09-2026');
+  const end = lines.findIndex(line => line.startsWith('2026-09-16 '));
+  assert.ok(start >= 0 && end > start);
+  const originalText = lines.slice(start, end).join('\n');
+  const txnString = lines[end];
+  assert.deepEqual(txnString.split('|'), [
+    '2026-09-16 16:40:09', '-320.00', 'Other', 'Savings Account', 'NA', 'UPI',
+    'NA', 'DEMO PAYEE', 'DEMO PAYEE', '111122223333', 'NA', 'TRANSACTION_TIME'
+  ]);
+  assert.equal(prompt.replace('[Variable_rawmessage]',originalText).split('<message>\n').pop(),
+    originalText + '\n</message>');
+
+  const {post, w} = shortcutFixture();
+  const before = w.active().length;
+  const request = {action:'capture', sourceType:'EMAIL', originalText, txnString, isReviewNeeded:false};
+  const first = post(request);
+  assert.match(first.purposeQuestion, /What was this UPI payment for/);
+  assert.match(first.classificationPrompt, /UPI debit, intent unknown/);
+  assert.match(first.classificationPrompt, /Purpose:$/);
+  const row = w.get(first.transactionId);
+  assert.equal(row.dateTime.toISOString(), '2026-09-16T11:10:09.000Z');
+  assert.equal(row.userNotes, '');
+  assert.match(row.ruleApplied, /UPI_INTENT:PENDING/);
+  assert.equal(row.refNo, '111122223333');
+  assert.equal(row.amount, -320);
+  assert.equal(post(request).purposeQuestion, '');
+  const receipt = post({action:'resolvepurpose', transactionId:first.transactionId,
+    expectedLastUpdatedAt:first.expectedLastUpdatedAt, purpose:'Taxi to airport', suggestion:'Transportation'});
+  assert.ok(receipt.displayText);
+  const updated = w.get(first.transactionId);
+  assert.equal(updated.type, 'expense');
+  assert.equal(updated.category, 'Transportation');
+  assert.equal(updated.userNotes, 'Taxi to airport');
+  assert.equal(w.active().length, before + 1);
 });
 
 function alertPayload(type='expense', amount='-1120.00', payee='DEMO PAYEE') {

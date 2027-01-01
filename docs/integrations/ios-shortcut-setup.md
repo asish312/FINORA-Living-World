@@ -1,15 +1,15 @@
 # FINORA · iPhone Shortcut setup
 
-Use one Shortcut named **FINORA** for SMS and email. A valid new event is saved first. An eligible unknown payment gets one text question. No Purchase/Transfer menu or category picker is needed.
+Use the same capture shortcut for SMS and email. It can run directly or receive the alert from your existing SMS and email shortcuts. A valid new event is saved first. An eligible unknown payment gets one text question. No Purchase/Transfer menu or category picker is needed.
 
-If both projects already use FINORA and your Shortcut calls `capture` and `resolvepurpose`, this update needs only the transaction engine deployment. Keep the existing request fields and Shortcut actions. The full setup follows for earlier installations.
+If your deployed engine already supports `capture` and `resolvepurpose`, updating Prompt 1 and the model settings requires no redeployment. [Test the model in isolation](#check-the-model-before-sending-a-request) before changing the rest of your shortcut.
 
 ## 1. Update the two deployments
 
 1. In the ingestion Apps Script project replace [TransactionEngine.gs](../../src/transaction-engine/TransactionEngine.gs) and [Archive.gs](../../src/transaction-engine/Archive.gs) together. Update [PreflightTests.gs](../../tests/transaction-engine/PreflightTests.gs) if installed. Retain `SPREADSHEET_ID` and `WEB_APP_SECRET`. Use the same private workbook and schema.
 2. In the separate mobile project replace [code.gs](../../src/mobile-app/code.gs), [MobileDataService.gs](../../src/mobile-app/MobileDataService.gs), [AIAdvisor.gs](../../src/mobile-app/AIAdvisor.gs) and [Index.html](../../src/mobile-app/Index.html) together. Update [VerificationSuite.gs](../../tests/mobile-app/VerificationSuite.gs) if installed.
 3. Follow [deployment and verification](../deployment.md). Edit each existing web app deployment and choose a new version. Use the **ingestion** `/exec` URL below. Retain the existing URL if the deployment ID stays the same.
-4. Rename the existing Shortcut to **`FINORA`** so iOS Lock Screen notifications display a clean, calm title. Set the Shortcut icon to a minimalist glyph (e.g., **Sparkles**, **Chart**, or **Wallet**) in **Slate / Teal**, keep **Show Notification → Title** set to `FINORA` (leave **Subtitle** empty), and turn **Play Sound** off. Check that both automations target it. Keep your first POST and change its action to `capture`. Replace the old response-handling section, including payee confirmation, Purchase/Transfer, `skipAI`, `newType`, `effectiveType`, the old classifier call and the old update. Keep only one active automation per source.
+4. Keep your existing **FINORA - Capture** shortcut and its callers. Use **Show Notification → Title → FINORA** with **Play Sound** off. Keep your first POST and change its action to `capture`. Replace the old response-handling section, including payee confirmation, Purchase/Transfer, `skipAI`, `newType`, `effectiveType`, the old classifier call and the old update. Keep only one active automation per source.
 
 ## 2. Capture the alert
 
@@ -29,7 +29,20 @@ If both projects already use FINORA and your Shortcut calls `capture` and `resol
 
 Keep existing `sender`, `subject`, `receivedAt`, `capturedAt` or stable retry `requestId` values if available. These are optional. Do not fabricate missing dates. Name the result `Capture`. Use **Get Dictionary from Input** first if the response is text. Keep the secret out of both model prompts.
 
+### Check the model before sending a request
+
+If **Use Model** reports an unexpected response format that Shortcuts cannot decode, that action failed before its output reached the first POST. The message alone does not identify the cause. A replacement prompt cannot repair a failing model connection.
+
+1. In **FINORA - Capture**, expand **Use Model**. Tap **Automatic → Text** in the Output row. Choose **On-Device** and turn **Follow Up** off. FINORA expects plain text even though the later HTTP request uses JSON.
+2. To test without a ledger write, create a temporary shortcut with just **Use Model → Show Result**. Use those same settings and the literal prompt `Return only the word IGNORE`. If this also fails, troubleshoot the model action before editing the bank prompt or API.
+3. In the temporary shortcut, try [Prompt 1](../../prompts/capture/ios-transaction-capture.md#prompt-1--extract-one-transaction) with the synthetic UPI email in its example. Check for one line with 11 pipes, `Other|Savings Account|NA|UPI|NA`, the payee twice and the reference in field 10. The line printed below the example is the expected output. Do not put that line in the test email.
+4. For a Notes template, save only the first prompt block in one uniquely named note. In **Find Notes**, match that note by name and limit the result to one. Use **Get Text** from that note. In **Replace Text**, find the literal `[Variable_rawmessage]` **including brackets**, turn **Regular Expression** off and replace it with the full body variable. Pass **Updated Text** to **Use Model**. Pass the untouched body as `originalText`. For an inline prompt, skip Notes and replacement actions.
+
+Never put the token in a model prompt. Test with synthetic data and keep real alerts out of debug output.
+
 ## 3. Replace the menu with one question
+
+Prompt 1 extracts facts. The backend saves a valid new payment and checks its rules. **Ask for Input** collects the purpose when requested. Prompt 2 can then suggest a category using that answer. Keep the user question in the Shortcut, outside both model prompts.
 
 1. Use **Get Dictionary Value** on `Capture` for `purposeQuestion`. Stop on a missing or invalid response.
 2. **If** `purposeQuestion` **does not have any value**, get `displayText` from `Capture`, use **Show Notification** with Play Sound off, then **Stop This Shortcut**. End If. The server handles receipts, duplicates, locked review and errors.
@@ -74,6 +87,6 @@ Use a synthetic staging workbook and distinct references for each new event. Tes
 | Conflicting source | Preserve the conflict for review. |
 | Date without a clock, even with receipt metadata | `DATE_ONLY`. Missing date instead produces a source-only failure. |
 
-A hard failure in **Use Model** may stop iOS before the second POST. The transaction remains saved, but an answer that never reached FINORA cannot be recovered from Sheets. Use `getneedsenrichment` with `includeMissingPurpose: true` for unfinished rows. Separate account and payee reviews survive purpose updates.
+A failure in the category model after a successful capture may stop iOS before the second POST. The transaction remains saved, but an answer that never reached FINORA cannot be recovered from Sheets. Use `getneedsenrichment` with `includeMissingPurpose: true` for unfinished rows. Separate account and payee reviews survive purpose updates.
 
 See [Apple's model action](https://support.apple.com/guide/shortcuts/use-apple-intelligence-in-shortcuts-tpg3vrvwmclv/ios) and the [operating contract](../operations/ingestion-workflow.md).
