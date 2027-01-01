@@ -1669,3 +1669,49 @@ test('matched counterpart and suppressed duplicates omit debug extraction, confl
   assert.equal(dispute.status,'CONFLICT');
   assert.equal(JSON.parse(w.tables['Source Log'].rows.at(-1)[19]).rawTxnString,different.txnString);
 });
+
+test('unnamed outgoing IMPS/NEFT debit asks once, resolves transfer or expense, and defers when locked',()=>{
+  const sms='Debit INR 66000.00\nAxis Bank A/c XX9999\n31-12-26 14:28:24\nIMPS/P2A/111122223333//X12';
+  const txnString='2026-12-31 14:28:24|-66000.00|Axis|Savings Account|NA|IMPS|NA|Unspecified|Unspecified|111122223333|NA|TRANSACTION_TIME';
+
+  // Unlocked transfer answer resolves to transfer / Transfers and clears unknown_transaction_type.
+  const w1=workbook();
+  const captured=w1.ingest('SMS',txnString,sms);
+  assert.equal(captured.nextAction,'ASK_PURPOSE');
+  assert.equal(captured.requiresPaymentClarification,true);
+  assert.match(captured.purposeQuestion,/IMPS debit for\?/);
+  assert.match(captured.classificationPrompt,/IMPS debit, intent unknown/);
+  const resolved=w1.ctx.finoraUpdateTransaction({
+    action:'resolvepurpose',transactionId:captured.transactionId,
+    expectedLastUpdatedAt:new Date(captured.transaction.lastUpdatedAt).toISOString(),
+    purpose:'Transfer to savings for emergency money',suggestion:'NO_RELIABLE_CATEGORY'
+  },'req-imps-1');
+  assert.equal(resolved.success,true);
+  assert.equal(resolved.transaction.type,'transfer');
+  assert.equal(resolved.transaction.category,'Transfers');
+  assert.equal(resolved.transaction.reviewReason,'merchant_missing_or_unusable');
+  assert.equal(resolved.needsReview,true);
+
+  // Unlocked spending answer flips to expense and uses validated category suggestion.
+  const w2=workbook();
+  const cap2=w2.ingest('SMS',txnString,sms);
+  const exp=w2.ctx.finoraUpdateTransaction({
+    action:'resolvepurpose',transactionId:cap2.transactionId,
+    expectedLastUpdatedAt:new Date(cap2.transaction.lastUpdatedAt).toISOString(),
+    purpose:'Taxi to airport',suggestion:'Transportation'
+  },'req-imps-2');
+  assert.equal(exp.transaction.type,'expense');
+  assert.equal(exp.transaction.category,'Transportation');
+  assert.equal(exp.transaction.reviewReason,'merchant_missing_or_unusable');
+
+  // Locked capture suppresses the prompt and keeps unknown_transaction_type in review.
+  const w3=workbook();
+  const locked=w3.ctx.finoraApplyClientReviewIntent(
+    w3.ingest('SMS',txnString,sms),
+    {action:'capture',sourceType:'SMS',txnString,originalText:sms,isReviewNeeded:true},
+    'req-imps-3'
+  );
+  assert.equal(locked.nextAction,'REVIEW');
+  assert.equal(locked.purposeQuestion,'');
+  assert.equal(locked.transaction.reviewReason,'unknown_transaction_type');
+});
