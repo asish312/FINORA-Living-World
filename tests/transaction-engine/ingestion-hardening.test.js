@@ -1410,6 +1410,47 @@ test('deterministic alert validation rejects wrong date, time, UPI ref, leading-
   assert.match(fail2[17], /reference conflicts/i);
 });
 
+test('UPI reference labels preserve leading zeros and still reject a different ID', () => {
+  const valid = '2027-01-04|-215.00|Axis|Savings Account|NA|UPI|NA|TEST PERSON|TEST PERSON|008822234455|8000.00|DATE_ONLY';
+  for (const label of ['UPI Ref:', 'UPI Reference No:', 'Reference No.', 'UPI Reference ID:', 'Reference Number:', 'UTR:', 'RRN:']) {
+    const body = 'Axis A/c debited INR 215.00 on 04/01/27 via UPI to TEST PERSON. ' + label + ' 008822234455. Avl bal: INR 8000.00. For reference only.';
+    const w = workbook();
+    const mismatch = w.ingest('SMS', valid.replace('008822234455', '8822234455'), body);
+    assert.equal(mismatch.status, 'PARSE_FAILED', label);
+    assert.match(mismatch.message, /reference conflicts/i);
+    assert.equal(w.active().length, 0);
+    const corrected = w.ingest('SMS', valid, body);
+    assert.equal(corrected.status, 'ACCEPTED', label);
+    assert.equal(corrected.transaction.refNo, '008822234455');
+    assert.equal(w.active().length, 1);
+  }
+});
+
+test('a completed debit with unknown amount stays in Source Log even when a balance is present', () => {
+  const {post, w} = shortcutFixture();
+  const before = w.active().length;
+  const originalText = 'Axis A/c debited on 04-02-27 via UPI to TEST PERSON. Avl bal: INR 1700.00.';
+  const reply = post({action:'capture', sourceType:'SMS', originalText,
+    txnString:'2027-02-04|NA|Axis|Savings Account|NA|UPI|NA|TEST PERSON|TEST PERSON|NA|1700.00|DATE_ONLY'});
+  assert.equal(reply.purposeQuestion, '');
+  assert.match(reply.displayText, /Source Log/);
+  assert.equal(w.active().length, before);
+  const evidence = w.tables['Source Log'].rows.find(row => row[5] === originalText);
+  assert.equal(evidence[8], 'PARSE_FAILED');
+});
+
+test('a credited refund after a failed payment uses the refund date and a positive amount', () => {
+  const w = workbook();
+  const result = w.ingest('EMAIL',
+    '2027-02-03|+850.00|SBI|Savings Account|NA|NA|refund|Unspecified|NA|NA|NA|DATE_ONLY',
+    'Your payment failed on 01/02/27. A refund of INR 850.00 was credited to your SBI A/c on 03/02/27.');
+  assert.equal(result.status, 'ACCEPTED');
+  assert.equal(result.transaction.type, 'refund');
+  assert.equal(result.transaction.amount, 850);
+  assert.equal(result.transaction.dateTime.toISOString(), '2027-02-02T18:30:00.000Z');
+  assert.equal(w.active().length, 1);
+});
+
 test('documented multiline P2A email asks once, keeps the reference and updates in place', () => {
   const guide = fs.readFileSync(path.join(__dirname, '../../prompts/capture/ios-transaction-capture.md'), 'utf8').replace(/\r\n/g, '\n');
   const prompt = guide.split('~~~text\n')[1].split('\n~~~')[0];

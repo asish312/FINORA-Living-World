@@ -1353,10 +1353,12 @@ function finoraAlertFactContradiction_(parsed, body) {
     }
   } else if (hasParsedRef) {
     const refMatches = [];
-    const refRe = /\b(?:upi\s*ref(?:\s*(?:no\.?|id|#))?|utr(?:\s*(?:no\.?|id))?|rrn(?:\s*(?:no\.?|id))?|ref(?:\s*(?:no\.?|id|#))?)\s*[:#\-]?\s*([A-Za-z0-9]{6,22})\b/gi;
+    // Consume the whole label so "Reference No." cannot yield "ERENCE" as the ID.
+    const refRe = /\b(?:(?:upi)?ref(?:erence)?|utr|rrn)(?:\s*(?:number|no\.?|id|#))?\s*[:#-]?\s*([a-z0-9]{6,22})\b/gi;
     let rm;
     while ((rm = refRe.exec(body))) {
       const token = rm[1].toUpperCase();
+      if (!/[\s:#\d-]/.test(rm[0])) continue; // A bare word like "reference" has no separator or digits.
       if (refMatches.indexOf(token) < 0) refMatches.push(token);
     }
     if (refMatches.length === 1 && parsedRef.toUpperCase() !== refMatches[0]) {

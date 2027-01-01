@@ -35,7 +35,7 @@ If **Use Model** reports an unexpected response format that Shortcuts cannot dec
 
 1. In **FINORA - Capture**, expand **Use Model**. Tap **Automatic → Text** in the Output row. Choose **On-Device** and turn **Follow Up** off. FINORA expects plain text even though the later HTTP request uses JSON.
 2. To test without a ledger write, create a temporary shortcut with just **Use Model → Show Result**. Use those same settings and the literal prompt `Return only the word IGNORE`. If this also fails, troubleshoot the model action before editing the bank prompt or API.
-3. In the temporary shortcut, try [Prompt 1](../../prompts/capture/ios-transaction-capture.md#prompt-1--extract-one-transaction) with the synthetic UPI email in its example. Check for one line with 11 pipes, `Other|Savings Account|NA|UPI|NA`, the payee twice and the reference in field 10. The line printed below the example is the expected output. Do not put that line in the test email.
+3. Test [Prompt 1](../../prompts/capture/ios-transaction-capture.md#prompt-1--extract-one-transaction) with the [separate UPI sample](../../prompts/capture/ios-transaction-capture.md#additional-checks-outside-the-prompt). Replace the placeholder with the input only. Compare all 12 fields, then repeat with the debit amount removed. Keep both tests disconnected from the API.
 4. For a Notes template, save only the first prompt block in one uniquely named note. In **Find Notes**, match that note by name and limit the result to one. Use **Get Text** from that note. In **Replace Text**, find the literal `[Variable_rawmessage]` **including brackets**, turn **Regular Expression** off and replace it with the full body variable. Pass **Updated Text** to **Use Model**. Pass the untouched body as `originalText`. For an inline prompt, skip Notes and replacement actions.
 
 Never put the token in a model prompt. Test with synthetic data and keep real alerts out of debug output.
@@ -83,6 +83,8 @@ Use a synthetic staging workbook and distinct references for each new event. Tes
 | Phone locked, trusted category and purpose | No question or new review. |
 | Phone locked, unresolved payment | No question. Defer the answer and preserve independent reviews. |
 | Failed payment, contradictory amount or reversed debit sign | Check Source Log. No new transaction. |
+| Completed debit with an unreadable amount and a visible balance | Field 2 is `NA`. The alert goes to Source Log for correction. |
+| Failed payment followed by a completed refund | Record the positive refund once using its own date. A promised refund alone returns `IGNORE`. |
 | Phone number or UPI address as payee | The compact receipt hides it and omits any balance. |
 | Conflicting source | Preserve the conflict for review. |
 | Date without a clock, even with receipt metadata | `DATE_ONLY`. Missing date instead produces a source-only failure. |

@@ -56,7 +56,7 @@ Say “Taxi to airport” for a purchase or “Transfer to brother” for a tran
 | Category still needed | On-device model suggests one active spending label. FINORA checks it before updating the original row. |
 | Locked phone | Save resolved payments automatically. Defer only a missing answer. |
 | Conflicting alerts or possible duplicate | Keep the existing review open. |
-| Clear failure or contradictory amount or direction | Retain the alert in Source Log for correction. No spending is recorded. |
+| Completed alert with a missing date or amount, or a detected conflict with the alert | Retain the evidence in Source Log for correction. No spending is recorded. |
 
 A UPI debit to an unmatched payee stays outside spending until the alert, your answer or a trusted rule establishes a purchase. A vague answer leaves it open. The notification omits balances and filters phone numbers and UPI addresses.
 
@@ -70,7 +70,7 @@ The question response has four fields. The final receipt has one. Active categor
 
 **[Follow the exact Shortcut actions and JSON field mappings](docs/integrations/ios-shortcut-setup.md)** · [How unresolved rows and retries work](docs/operations/ingestion-workflow.md)
 
-Use the same private workbook and existing `SPREADSHEET_ID` and `WEB_APP_SECRET`. The engine keeps receipt/capture times as metadata. A date-only alert stays date-only. A missing date is retained for correction in Source Log. [Archive.gs](src/transaction-engine/Archive.gs) shares the ingestion project's write lock.
+Use the same private workbook and existing `SPREADSHEET_ID` and `WEB_APP_SECRET`. The engine keeps receipt/capture times as metadata. A date-only alert stays date-only. [Test a UPI debit with and without a visible amount](prompts/capture/ios-transaction-capture.md#additional-checks-outside-the-prompt) before enabling automations. [Archive.gs](src/transaction-engine/Archive.gs) shares the ingestion project's write lock.
 
 ---
 

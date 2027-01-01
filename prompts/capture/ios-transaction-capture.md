@@ -59,6 +59,24 @@ For `UPI/P2A/reference/payee`, fields 8 and 9 hold the payee and field 10 holds 
 
 ### Additional checks outside the prompt
 
+In a temporary shortcut, replace the placeholder in Prompt 1 with just the input below. Keep the expected output out of the model input. This alert tests day-first dates, leading zeros and the distinction between a debit and a balance.
+
+**Input**
+
+```text
+Axis A/c debited INR 215.00 on 04/01/27 via UPI to TEST PERSON. UPI Reference No: 008822234455. Avl bal: INR 8000.00. For reference only.
+```
+
+**Expected output**
+
+```text
+2027-01-04|-215.00|Axis|Savings Account|NA|UPI|NA|TEST PERSON|TEST PERSON|008822234455|8000.00|DATE_ONLY
+```
+
+Remove only `INR 215.00` and repeat. The event is still a completed debit. Field 2 must become `NA` and field 11 must stay `8000.00`. The Shortcut sends this line for Source Log review. Returning `IGNORE` would drop the evidence.
+
+**Other input and output pairs**
+
 ```text
 Axis Bank A/c: Rs.120.00 paid via UPI to DEMO STORE for groceries on 14/09/26 at 18:42:05. Ref 123456.
 2026-09-14 18:42:05|-120.00|Axis|Savings Account|NA|UPI|expense|DEMO STORE|DEMO STORE|123456|NA|TRANSACTION_TIME

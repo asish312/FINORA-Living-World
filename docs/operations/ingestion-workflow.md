@@ -31,6 +31,8 @@ The engine checks exact replays and strong reference or supported cross-channel 
 
 For SMS and email, FINORA checks for explicit failed, declined or pending status and compares a clear transaction amount and direction with the extraction. A contradiction stays in Source Log for correction. A corrected retry can create the transaction once. If no single amount is clearly tied to the transaction, FINORA skips the amount comparison. It never infers the amount from the balance. An older positive issuer acknowledgement can link to a matching card settlement debit but cannot create a standalone payment.
 
+FINORA also compares the extracted date, clock time and reference with recognizable values in the alert. For supported UPI P2A and P2M descriptors it checks the merchant against the named payee. References are text, including leading zeros. A detected contradiction goes to Source Log before matching. These checks cannot verify facts absent from the alert or reliably choose between several dates.
+
 ## What the phone needs
 
 The first POST uses `capture`. It runs the same authenticated ingestion pipeline as `ingest`. The phone receives only the fields used in the current step.
