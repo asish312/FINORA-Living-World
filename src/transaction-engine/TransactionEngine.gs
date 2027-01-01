@@ -43,8 +43,8 @@
  * - resolvepurpose accepts a user answer, optional on-device suggestion and the original
  *   transaction.lastUpdatedAt as expectedLastUpdatedAt. The server derives the patch.
  * - Optional ingest/reprocess input `isReviewNeeded` is a strict JSON boolean.
- *   true requests an auditable human review when the capture client could not
- *   complete an interactive review. It is semantic intent, not device state.
+ *   For capture, true defers a needed question while the phone is locked.
+ *   For detailed ingest/reprocess, true explicitly requests human review.
  *   Omitted/false never clears backend review state. Do not send `deviceLocked`.
  * - For existing records that need a controlled, evidence-backed Rules/Config refresh, use POST action
  *   "reclassifyfromevidence" with transactionId and a human reason. This does not change financial facts.
@@ -643,6 +643,9 @@ function finoraIngestSource(params, requestId, options) {
     return finoraStoreParseFailure(sourceType, evidenceText, params, requestId,
       'Expected 12 pipe-separated fields (legacy 10-field payloads are accepted); datetime, non-zero signed amount and bank are required.', opts);
   }
+  // Check the original alert before matching or writing any ledger row.
+  const contradiction = finoraAlertContradiction_(parsed, evidenceText, sourceType);
+  if (contradiction) return finoraRejectExtraction_(sourceType, evidenceText, params, requestId, contradiction, opts);
   parsed.rawEvidence = evidenceText;
   parsed.accountIdentifier = finoraExtractAccountIdentifier(evidenceText);
   // An internal midnight value is not a real timestamp unless the original
@@ -656,6 +659,18 @@ function finoraIngestSource(params, requestId, options) {
   parsed.resolvedType = finoraResolveEffectiveType(ruleResult.typeOverride, parsed.type, parsed.amount);
   const canonicalMerchant = finoraCleanText(ruleResult.merchantOverride || parsed.merchant);
   parsed.canonicalMerchant = canonicalMerchant;
+
+  // An older issuer alert may describe a card bill as a positive credit.
+  // It can corroborate one existing debit, never create another payment.
+  if (sourceType !== 'MANUAL' && parsed.resolvedType === 'card_payment' && parsed.amount > 0) {
+    const match = finoraFindCardPaymentEventMatch(parsed, evidenceText, sourceType);
+    const settlement = match.status === 'MATCHED' && finoraGetTransaction(match.transactionId, false);
+    if (settlement && Number(settlement.amount) < 0) {
+      return finoraLinkPaymentEventSource(match, parsed, evidenceText, params, requestId, sourceType, sourceHash, ruleResult, configResult);
+    }
+    return finoraRejectExtraction_(sourceType, evidenceText, params, requestId,
+      'Positive card payment has no matching settlement debit.', opts);
+  }
 
   const confirmDistinct = sourceType === 'MANUAL' && params.confirmDistinct === true;
   const strongMatch = confirmDistinct ? { status: 'NO_MATCH' } : finoraFindStrongReferenceMatch_(parsed, sourceType);
@@ -906,6 +921,17 @@ function finoraBuildTransaction(parsed, params, sourceType, transactionId, sourc
     isInvestment: type === 'investment', isCardPayment: type === 'card_payment',
     budgetMonthOffset: isFinite(Number(ruleResult.budgetMonthOffset)) ? Math.trunc(Number(ruleResult.budgetMonthOffset)) : 0
   };
+  // A model's expense guess alone cannot establish what an unrecognised
+  // UPI debit bought. Use the existing provisional transfer path for all
+  // ambiguous alerts. Manual entries and explicit rules remain authoritative.
+  if ((sourceType === 'SMS' || sourceType === 'EMAIL') && finoraOutgoingUpi_(tx) &&
+      !ruleResult.typeOverride && !userNotes && !ruleResult.ruleApplied &&
+      (tx.type === 'expense' || tx.type === 'transfer')) {
+    const body = finoraTransactionText_(parsed.rawEvidence || (params && params.originalText));
+    tx.type = /\b(?:purchased|purchase (?:at|of|from)|spent (?:at|on)|paid for (?:goods|services))\b/i.test(body)
+      ? 'expense' : 'transfer';
+    if (tx.type === 'transfer' && configResult.isInternal) tx.isInternalTransfer = true;
+  }
   if (finoraExternalUpiTransfer_(tx)) {
     const intent = finoraNormalizeType(ruleResult.typeOverride) || (userNotes && finoraPurposeIntent_(userNotes));
     if (intent === 'expense') tx.type = 'expense';
@@ -1074,7 +1100,7 @@ function finoraRetryOrphanedSource(previousSource, params, requestId) {
 function finoraRecoverLegacyConflictSource(source, params, requestId) {
   const txnString = finoraString(params.txnString);
   const parsed = finoraParseTxnString(txnString, source.sourceType);
-  if (!parsed) {
+  if (!parsed || finoraAlertContradiction_(parsed, source.rawBody || params.originalText, source.sourceType)) {
     return {
       success: false, status: 'CONFLICT_NEEDS_RECOVERY', error: 'INVALID_TXN_STRING',
       message: 'This conflict source has no independent transaction row yet. Supply a valid 12-field txnString (legacy 10-field payloads are accepted) to record it.',
@@ -1134,6 +1160,13 @@ function finoraRecoverLegacyConflictSource(source, params, requestId) {
   return response;
 }
 
+function finoraRejectExtraction_(sourceType, evidenceText, params, requestId, message, opts) {
+  // A failed correction must leave the original source recoverable.
+  if (opts.ignoreSourceId) return { success: false, status: 'PARSE_FAILED', error: 'PARSE_FAILED',
+    message: message, sourceId: opts.ignoreSourceId, transactionId: null, requestId: requestId };
+  return finoraStoreParseFailure(sourceType, evidenceText, params, requestId, message, opts);
+}
+
 function finoraStoreParseFailure(sourceType, evidenceText, params, requestId, message, options) {
   const opts = options || {};
   const ignoredNonFinancial = finoraIsClearlyNonFinancialAlert(evidenceText);
@@ -1178,6 +1211,52 @@ function finoraStoreParseFailure(sourceType, evidenceText, params, requestId, me
   };
 }
 
+function finoraTransactionText_(evidence) {
+  return finoraSanitizeRawText(finoraAlertBody_(evidence), false)
+    .split(/\b(?:not you\?|if (?:you|this|the transaction)\b|sms block\b|whatsapp bal\b|view bal:)/i, 1)[0];
+}
+
+// Reject clear contradictions only. Compare the amount attached to the event
+// verb, never a balance, reference, limit or an arbitrary number in the email.
+function finoraAlertContradiction_(parsed, evidence, sourceType) {
+  if (sourceType !== 'SMS' && sourceType !== 'EMAIL') return '';
+  const body = finoraTransactionText_(evidence);
+  const amount = parsed.amount;
+  const type = parsed.type;
+  const wrongDirection = 'Extracted direction conflicts with the transaction.';
+  if ((amount > 0 && type === 'expense') ||
+      (amount < 0 && (type === 'income' || type === 'refund'))) return wrongDirection;
+
+  // A completed reversal of a failed payment is a separate, valid event.
+  const reversal = amount > 0 && /\b(?:refunded|reversed|(?:refund|reversal)\b.{0,65}\b(?:credited|processed|completed))\b/i.test(body) &&
+    !/\b(?:will|shall|to) be (?:refunded|reversed|credited)\b/i.test(body);
+  const incomplete = /\b(?:payment|transaction|txn|transfer|purchase|withdrawal|debit|upi|status)\b[^!?;]{0,110}\b(?:failed|declined|unsuccessful|cancelled|canceled|pending(?! (?:balance|dues?|amount)))\b/i;
+  const denied = /\b(?:failed|declined|pending) (?:upi |card )?(?:payment|transaction|transfer)\b|\b(?:not debited|no amount (?:was |has been )?debited|authori[sz]ation only)\b/i;
+  if (!reversal && (incomplete.test(body) || denied.test(body))) {
+    return 'Alert reports an incomplete or unsuccessful transaction.';
+  }
+  if (finoraIsClearlyNonFinancialAlert(body)) return 'No completed transaction in alert.';
+
+  const money = /(?:₹|\bINR|\bRs\.?)\s*(\d[\d,]*(?:\.\d{1,2})?)(?!\d|\.\d)/gi;
+  const events = [];
+  let match;
+  while ((match = money.exec(body))) {
+    const before = body.slice(Math.max(0, match.index - 48), match.index);
+    const after = body.slice(money.lastIndex, money.lastIndex + 40);
+    const verb = before.match(/\b(debited|credited|paid|spent|withdrawn|received|refunded|reversed)\s*(?:(?:by|for|of|with|an amount of)\s+)?[:\-]?\s*$/i) ||
+      after.match(/^\s*(?:(?:has been|was|is|successfully)\s+)?(debited|credited|paid|spent|withdrawn|received|refunded|reversed)\b/i);
+    if (!verb || /^\s+\d/.test(after)) continue; // A wrapped amount may be incomplete.
+    events.push({ value: finoraParseAmount(match[1], false), verb: verb[1].toLowerCase() });
+  }
+  if (events.length !== 1) return ''; // No single unambiguous comparison.
+  const event = events[0];
+  if (!finoraSameMoney(Math.abs(amount), event.value)) return 'Extracted amount conflicts with the alert.';
+  // A card issuer describes bill settlement as money received or credited.
+  if (type === 'card_payment') return '';
+  const inflow = ['credited', 'received', 'refunded', 'reversed'].indexOf(event.verb) >= 0;
+  return inflow !== (amount > 0) ? wrongDirection : '';
+}
+
 function finoraIsClearlyNonFinancialAlert(evidenceText) {
   const text = finoraSanitizeRawText(evidenceText, false);
   if (!text.trim()) return false;
@@ -1192,7 +1271,7 @@ function finoraIsClearlyNonFinancialAlert(evidenceText) {
 
 function finoraRecoverProcessingSource(source, txnString, params, requestId) {
   const parsed = finoraParseTxnString(txnString, source.sourceType);
-  if (!parsed) {
+  if (!parsed || finoraAlertContradiction_(parsed, source.rawBody || params.originalText, source.sourceType)) {
     return {
       success: false, status: 'PROCESSING_RECOVERY_REQUIRED', error: 'PARSE_FAILED',
       message: 'The source is in a recoverable processing state, but the submitted 12-field txnString (legacy 10-field payloads are accepted) is invalid.',
@@ -4964,10 +5043,11 @@ function finoraBuildSourceNotes_(baseMeta, parsed, params) {
   meta.sourceReceivedAt = receivedAt ? receivedAt.toISOString() : '';
   meta.capturedAt = capturedAt ? capturedAt.toISOString() : '';
   meta.receivedAtBasis = receivedAt ? 'SOURCE_RECEIVED' : (capturedAt ? 'CAPTURED_FALLBACK' : 'BACKEND_INGESTED_FALLBACK');
-  const rawTxnString = params && typeof params.txnString === 'string' ? params.txnString.trim() : '';
-  if (rawTxnString) {
-    // Store the exact extraction string (without credentials) for debugging
-    // parse failures and unexpected classifications without changing schema.
+  // The original alert is already retained. Keep extra extraction details
+  // only for failures or disputed matches, never routine payments or OTPs.
+  const disputed = meta.phase === 'CONFLICT' || (meta.phase === 'INSERT' && !!meta.duplicateCandidateId);
+  if ((meta.phase === 'PARSE_FAILED' || disputed) && params && typeof params.txnString === 'string' && params.txnString.trim()) {
+    const rawTxnString = params.txnString.trim();
     meta.rawTxnString = rawTxnString.slice(0, 500);
     meta.rawTxnTruncated = rawTxnString.length > 500;
     meta.rawTxnFieldCount = rawTxnString.split('|').length;
@@ -6329,6 +6409,17 @@ function finoraBuildIngestResponse(transaction, requestId, sourceType, status, s
 function finoraApplyClientReviewIntent(response, params, requestId) {
   if (!params || params.isReviewNeeded !== true) return response;
   if (!response) return response;
+  // In the compact Shortcut this input means the phone cannot ask now.
+  // A fully resolved payment needs no follow-up or extra audit writes.
+  // Detailed clients retain their explicit request-for-review contract.
+  if (finoraNormalizeAction(params.action) === 'capture' && response.transactionId) {
+    if (response.nextAction !== 'ASK_PURPOSE') return response;
+    if (response.needsReview) {
+      response.nextAction = 'REVIEW';
+      response.purposeQuestion = response.classificationPrompt = '';
+      return response;
+    }
+  }
 
   if (!response.transactionId) {
     if (finoraString(response.status).toUpperCase() === 'PARSE_FAILED' && response.sourceId) {
@@ -6718,11 +6809,17 @@ function finoraExpenseCategories_(categories) {
   });
 }
 
+function finoraCaptureLabel_(value) {
+  const text = finoraCleanText(value).replace(/[<>\r\n]+/g, ' ').trim();
+  if (/@|(?:\d[\s().+\-]*){6,}|[x*]{2,}\s*\d{3,}/i.test(text)) return '';
+  return text;
+}
+
 function finoraCapturePayee_(tx) {
-  const party = [tx.merchant, tx.counterparty].map(finoraCleanText).find(function (s) {
-    return finoraIsMatchableMerchant(finoraNormalizeMerchant(s)) && !/@|(?:\d[ .-]*){6,}/.test(s);
+  const party = [tx.merchant, tx.counterparty].map(finoraCaptureLabel_).find(function (s) {
+    return finoraIsMatchableMerchant(finoraNormalizeMerchant(s));
   });
-  return party ? party.replace(/[<>\r\n]+/g, ' ').trim().slice(0, 60) : '';
+  return party ? party.slice(0, 60) : '';
 }
 
 function finoraPurposeQuestion_(tx, reason) {
@@ -6946,11 +7043,11 @@ function finoraStripCategoryQuotes_(value) {
   return s;
 }
 
-function finoraFormatCompactInr_(value, hidePaise) {
+function finoraFormatCompactInr_(value) {
   const num = Number(value);
   if (!isFinite(num)) return '';
   const abs = Math.abs(num);
-  const hasPaise = !hidePaise && Math.abs(abs - Math.round(abs)) >= 0.005;
+  const hasPaise = Math.abs(abs - Math.round(abs)) >= 0.005;
   return '₹' + abs.toLocaleString('en-IN', {
     minimumFractionDigits: hasPaise ? 2 : 0,
     maximumFractionDigits: hasPaise ? 2 : 0
@@ -6979,59 +7076,21 @@ function finoraCompactMerchant_(value, maxLen) {
   return text.length > limit ? text.slice(0, limit - 1).trimEnd() + '…' : text;
 }
 
-function finoraCategoryEmoji_(category, type, merchant) {
-  const cat = finoraCleanText(category).toLowerCase();
-  const txType = finoraNormalizeType(type);
-  const merch = finoraCleanText(merchant).toLowerCase();
-  if (txType === 'card_payment' || cat.indexOf('credit card') >= 0) return '💳';
-  if (txType === 'refund') return '↩️';
-  if (txType === 'income' || cat === 'income') return '💰';
-  if (cat.indexOf('reimbursement') >= 0 || cat.indexOf('allowance') >= 0) return '🎁';
-  if (cat.indexOf('investment') >= 0 || txType === 'investment') {
-    if (/\blic\b|insurance/.test(merch)) return '🛡️';
-    if (/\bppf\b|\bfd\b|\brd\b/.test(merch)) return '🏦';
-    return '📈';
-  }
-  if (cat.indexOf('food') >= 0 || cat.indexOf('dining') >= 0) {
-    if (/grocer|superm|market|mart|farm|milk|dairy|bakery|fresh/.test(merch)) return '🛒';
-    if (/cafe|coffee|tiffin|dine|restaurant|pizza|biryani|bistro|food|delivery/.test(merch)) return '🍜';
-    return '🍽️';
-  }
-  if (cat.indexOf('transport') >= 0) {
-    if (/metro|rail|train|subway|transit/.test(merch)) return '🚇';
-    if (/cab|auto|taxi|ride/.test(merch)) return '🚕';
-    if (/petrol|fuel|diesel|gas|station/.test(merch)) return '⛽';
-    return '🚗';
-  }
-  if (cat.indexOf('shopping') >= 0) {
-    if (/online|order|parcel|store|shop|retail/.test(merch)) return '📦';
-    return '🛍️';
-  }
-  if (cat.indexOf('housing') >= 0 || cat.indexOf('utilit') >= 0) {
-    if (/\brent\b/.test(merch)) return '🏠';
-    if (/electric|power|energy|utility/.test(merch)) return '⚡';
-    if (/garbage|waste|trash/.test(merch)) return '🧹';
-    if (/maintenance|society|apartment/.test(merch)) return '🏢';
-    if (/water/.test(merch)) return '💧';
-    return '🏡';
-  }
-  if (cat.indexOf('bill') >= 0 || cat.indexOf('subscription') >= 0) {
-    if (/stream|music|video|movie|media|ott|subscri/.test(merch)) return '🎬';
-    if (/broadband|fiber|internet|telecom|mobile|wifi/.test(merch)) return '📶';
-    return '📱';
-  }
-  if (cat.indexOf('health') >= 0) {
-    if (/pharma|medic|chemist|rx/.test(merch)) return '💊';
-    if (/hospital|clinic|diagnostic|lab|health/.test(merch)) return '🏥';
-    return '🩺';
-  }
-  if (cat.indexOf('debt') >= 0) return '🏛️';
-  if (cat.indexOf('family') >= 0) return '💛';
-  if (cat.indexOf('personal care') >= 0) return '✨';
-  if (cat === 'cash') return '💵';
-  if (cat.indexOf('transfer') >= 0 || txType === 'transfer') return '↔️';
-  if (cat.indexOf('opening') >= 0) return '⚖️';
-  return '🏷️';
+// Presentation follows the recorded category. Do not infer purchases from a payee name.
+function finoraCategoryEmoji_(category, type) {
+  const kind = finoraNormalizeType(type);
+  if (kind === 'refund') return '↩️';
+  if (kind === 'transfer') return '↔️';
+  if (kind === 'card_payment') return '💳';
+  if (kind === 'investment') return '📈';
+  if (kind === 'income') return '💰';
+  const icons = {
+    'food & dining': '🍽️', 'transportation': '🚗', 'shopping': '🛍️',
+    'housing & utilities': '🏡', 'bills & subscription': '📱', 'healthcare': '🩺',
+    'family & household': '💛', 'personal care': '✨', 'debt service': '🏛️', 'cash': '💵'
+  };
+  const key = finoraCleanText(category).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(icons, key) ? icons[key] : '🏷️';
 }
 
 function finoraShortCategory_(category, type) {
@@ -7068,8 +7127,8 @@ function finoraShortInstrument_(instrument) {
 }
 
 function finoraShortAccount_(tx) {
-  const rail = finoraShortInstrument_(tx && tx.instrument);
-  const card = finoraCleanText(tx && tx.cardName);
+  const rail = finoraShortInstrument_(finoraCaptureLabel_(tx && tx.instrument));
+  const card = finoraCaptureLabel_(tx && tx.cardName);
   if (card) {
     const compact = card
       .replace(/\bCredit\s+Card\b/gi, 'CC')
@@ -7082,7 +7141,7 @@ function finoraShortAccount_(tx) {
     const label = hasRail || !rail ? compact : compact + ' ' + rail;
     return label.length > 14 ? label.slice(0, 13).trimEnd() + '…' : label;
   }
-  const acc = finoraCleanText(tx && tx.account);
+  const acc = finoraCaptureLabel_(tx && tx.account);
   if (acc) {
     const pretty = acc
       .replace(/_SAVINGS$/i, '')
@@ -7095,7 +7154,7 @@ function finoraShortAccount_(tx) {
     const title = finoraCompactMerchant_(pretty, 12);
     return /\b(CC|DC)\b/i.test(title) || !rail ? title : [title, rail].filter(Boolean).join(' ');
   }
-  const bank = finoraCleanText(tx && tx.bank);
+  const bank = finoraCaptureLabel_(tx && tx.bank);
   if (bank) return [bank.replace(/\s*Card$/i, '').slice(0, 10), rail].filter(Boolean).join(' ');
   return rail;
 }
@@ -7110,9 +7169,8 @@ function finoraLockScreenHeader_(tx, forceEmoji) {
     txType === 'refund' ? (prefix || '↩️ ') + '+' :
     txType === 'transfer' ? (prefix || '⇄ ') :
     prefix + (amount < 0 ? '−' : '+');
-  const amtText = finoraFormatCompactInr_(amount, false);
-  const merchant = finoraCompactMerchant_(tx && tx.merchant, 18) ||
-    finoraCompactMerchant_(tx && tx.counterparty, 18);
+  const amtText = finoraFormatCompactInr_(amount);
+  const merchant = finoraCompactMerchant_(finoraCapturePayee_(tx), 18);
   return merchant ? sign + amtText + ' · ' + merchant : sign + amtText;
 }
 
@@ -7146,15 +7204,13 @@ function finoraShortcutReceipt_(result, tx) {
   const needsReview = !!(result.needsReview || result.nextAction === 'REVIEW');
   const line1 = finoraLockScreenHeader_(safeTx, clarify ? '❓' : '') || 'FINORA';
 
-  const emoji = clarify ? '❓' : finoraCategoryEmoji_(safeTx.category, safeTx.type, safeTx.merchant);
+  const emoji = clarify ? '❓' : finoraCategoryEmoji_(safeTx.category, safeTx.type);
   const label = clarify ? 'Purpose unclear' :
     (safeTx.type === 'transfer' && !finoraCleanText(safeTx.category)) ? 'Transfer' :
     result.requiresCategoryClassification ? 'Category pending' : finoraShortCategory_(safeTx.category, safeTx.type);
   const acct = finoraShortAccount_(safeTx);
   const line2 = emoji + ' ' + [label, acct].filter(Boolean).join(' · ');
 
-  const balNum = Number(safeTx.balanceAfter);
-  const hasBal = safeTx.balanceAfter !== '' && safeTx.balanceAfter !== null && safeTx.balanceAfter !== undefined && isFinite(balNum) && balNum !== 0;
   const verified = finoraString(result.verificationStatus || safeTx.verificationStatus).toUpperCase() === 'VERIFIED';
   const statusIcon = reviewCode === 'config_mapping_unresolved' ? '⚠️' :
     needsReview ? '🟡' :
@@ -7163,7 +7219,6 @@ function finoraShortcutReceipt_(result, tx) {
   const statusNote = reviewCode === 'config_mapping_unresolved' ? 'Check account mapping' :
     needsReview ? 'Review needed' :
     result.status === 'NO_CHANGE' ? 'No change' :
-    hasBal ? 'Bal ' + finoraFormatCompactInr_(balNum, true) :
     verified ? 'SMS+Email' : '';
   const baseStatus = reviewCode === 'config_mapping_unresolved' || needsReview ? 'Saved' :
     result.status === 'NO_CHANGE' ? 'No change' : 'Saved';
@@ -7367,7 +7422,7 @@ function finoraBuildDisplayText(payload) {
   // Put vital facts on the first 3 lines so collapsed iOS Lock Screen banners
   // show amount, merchant, category, and account instead of a divider bar.
   const lockHead = finoraLockScreenHeader_(tx, '');
-  const lockCat = finoraCategoryEmoji_(tx.category, tx.type, tx.merchant) + ' ' +
+  const lockCat = finoraCategoryEmoji_(tx.category, tx.type) + ' ' +
     [finoraShortCategory_(tx.category, tx.type), finoraShortAccount_(tx)].filter(Boolean).join(' · ');
   const lines = [title];
   if (lockHead) lines.push(lockHead);
@@ -7390,7 +7445,7 @@ function finoraBuildDisplayText(payload) {
     add(lines, '💰 Amount', formatted);
   }
 
-  add(lines, '🏪 Merchant', tx.merchant);
+  add(lines, '🏪 Merchant', finoraCapturePayee_(tx));
   add(lines, '📅 Date', formatDate(
     firstValue(tx.dateTime, tx.date, tx.transactionDate)
   ));

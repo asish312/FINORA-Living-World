@@ -649,12 +649,12 @@ test('a header-mapped internal transfer corrected to expense agrees across repor
 
 test('stale timestamp blocks new notes, type, merchant and fallback confirmation', () => {
   const {w, id} = demoPayment();
-  for (const edit of [{type:'transfer'}, {merchant:'DEMO RECIPIENT'}, {purpose:'Taxi fare'}, {category:'Miscellaneous'}]) {
+  for (const edit of [{type:'expense'}, {merchant:'DEMO RECIPIENT'}, {purpose:'Taxi fare'}, {category:'Miscellaneous'}]) {
     const b = w.update(id, {...edit, expectedLastUpdatedAt:'2020-01-01T00:00:00Z'});
     assert.equal(b.error, 'CONCURRENT_USER_EDIT');
   }
   assert.equal(w.get(id).userNotes, '');
-  assert.equal(w.get(id).type, 'expense');
+  assert.equal(w.get(id).type, 'transfer');
   assert.equal(w.get(id).merchant, 'Unspecified');
   assert.equal(w.get(id).requiresCategoryClassification, true);
 });
@@ -873,7 +873,7 @@ function shortcutFixture(type = 'transfer', merchant = 'DEMO RECIPIENT', book = 
   return {...fixture,answer,post};
 }
 
-test('only an explicit NA on a completed outgoing UPI alert enters provisional transfer handling',()=>{
+test('explicit NA on UPI debits is provisional while unrelated unknown types require review',()=>{
   const {a,answer,input,ctx}=shortcutFixture('NA');
   assert.equal(a.nextAction,'ASK_PURPOSE');
   assert.equal(a.requiresPaymentClarification,true);
@@ -884,7 +884,8 @@ test('only an explicit NA on a completed outgoing UPI alert enters provisional t
   assert.equal(email.nextAction,'ASK_PURPOSE');
   assert.equal(ctx.finoraParseTxnString(pipe,'MANUAL').type,'');
   for(const payload of [pipe.replace('-1120','+1120'),pipe.replace('|UPI|','|IMPS|'),pipe.replace('|NA|','||')]) {
-    const r=workbook().ingest('SMS',payload,body);
+    const original=payload.includes('+1120') ? body.replace('debited','credited') : body;
+    const r=workbook().ingest('SMS',payload,original);
     assert.equal(r.nextAction,'REVIEW');
     assert.equal(r.requiresPaymentClarification,false);
   }
@@ -903,7 +904,7 @@ test('explicit transfer corrects an unmatched UPI expense guess but never overri
   assert.equal(known.transaction.category,'Transportation');
 });
 
-test('compact Lock Screen receipts use dynamic emojis, short labels, balance, and stay under iOS limits', () => {
+test('compact receipts use category icons and omit balances within the display budget', () => {
   const { ctx } = shortcutFixture();
   const sipReceipt = ctx.finoraShortcutReceipt_(
     { success: true, status: 'ACCEPTED', verificationStatus: 'SMS_ONLY' },
@@ -913,7 +914,7 @@ test('compact Lock Screen receipts use dynamic emojis, short labels, balance, an
       balanceAfter: 90407.41, isRecurring: true
     }
   );
-  assert.equal(sipReceipt, '−₹15,250 · Demo - SIP\n📈 Investment · Example Auto\n🔁 Saved · Bal ₹90,407');
+  assert.equal(sipReceipt, '−₹15,250 · Demo - SIP\n📈 Investment · Example Auto\n🔁 Saved');
   assert.ok(sipReceipt.split('\n').length <= 3);
   assert.ok(sipReceipt.length <= 220);
 
@@ -925,7 +926,7 @@ test('compact Lock Screen receipts use dynamic emojis, short labels, balance, an
       refNo: '999988887777'
     }
   );
-  assert.match(foodReceipt, /^−₹425\.19 · Fresh Supermarket…\n🛒 Food · Meal Wallet\n✅ Saved · SMS\+Email$/);
+  assert.match(foodReceipt, /^−₹425\.19 · Fresh Supermarket…\n🍽️ Food · Meal Wallet\n✅ Saved · SMS\+Email$/);
   assert.doesNotMatch(foodReceipt, /999988887777/);
 
   const cardBillReceipt = ctx.finoraShortcutReceipt_(
@@ -959,12 +960,12 @@ test('compact Lock Screen receipts use dynamic emojis, short labels, balance, an
   assert.match(topLines, /📈 Investment · Demo Auto/);
 });
 
-test('Source Log retains rawTxnString for debugging and Change Log captures rejected suggestions', () => {
+test('Source Log limits raw extractions to failures and disputes while recording rejected suggestions', () => {
   const { w, post, a, answer } = shortcutFixture();
   const srcNotes = JSON.parse(w.tables['Source Log'].rows[1][19]);
-  assert.equal(typeof srcNotes.rawTxnString, 'string');
-  assert.equal(srcNotes.rawTxnFieldCount, 12);
-  assert.equal(srcNotes.rawTxnTruncated, false);
+  assert.equal(srcNotes.rawTxnString, undefined);
+  assert.equal(srcNotes.rawTxnFieldCount, undefined);
+  assert.equal(srcNotes.rawTxnTruncated, undefined);
   assert.doesNotMatch(JSON.stringify(srcNotes), /test-only/);
 
   const badRaw = '2026-12-12|-50.00|NA|Savings Account|NA|UPI|NA|bad-output';
@@ -1044,7 +1045,7 @@ test('compact API keeps terminal branches private and bypasses the historical pu
   assert.match(locked.displayText,/Review needed/);
   assert.equal(scans,0);
   const detailed=post({...request,action:'ingest',txnString:request.txnString.replace('222222222222','444444444444')
-    .replace('18:04:26','08:04:26'),originalText:'UPI paid DEMO RECIPIENT 08:04:26 on 12/12/26 ref 444444444444'});
+    .replace('18:04:26','08:04:26'),originalText:'UPI purchase at DEMO RECIPIENT 08:04:26 on 12/12/26 ref 444444444444'});
   assert.equal(detailed.nextAction,'ASK_PURPOSE');
   assert.equal(scans,1);
   assert.ok(detailed.transaction && detailed.allowedCategories);
@@ -1347,4 +1348,180 @@ test('both documented bank samples parse, preserve underscores and keep receipt 
   const missing=w.ingest('SMS','NA|-100.00|Other|Wallet|NA|Wallet|expense|DEMO|DEMO|NA|NA|NA','INR 100 spent at DEMO.',m);
   assert.equal(missing.status,'PARSE_FAILED');
   assert.equal(w.active().length,2);
+});
+
+function alertPayload(type='expense', amount='-1120.00', payee='DEMO PAYEE') {
+  return {
+    action:'capture', sourceType:'SMS',
+    txnString:['2026-12-30 12:45:39',amount,'Axis','Savings Account','AXIS_SAVINGS','UPI',
+      type,payee,payee,'111122223333','NA','TRANSACTION_TIME'].join('|'),
+    originalText:'Axis A/c INR 1,120.00 debited via UPI to '+payee+' on 30/12/26 at 12:45:39. Ref 111122223333'
+  };
+}
+
+test('contradictions stay in Source Log, never reach matching or affect totals, and retry only once',()=>{
+  const {w,post,ctx}=shortcutFixture();
+  const alert=alertPayload();
+  alert.originalText='Axis A/c debited by Rs.120.00 via UPI to DEMO PAYEE. Available balance INR 1,120.00. Ref 111122223333.';
+  const full={...alert,action:'ingest'};
+  const before=w.active().length;
+  const first=post(full);
+  assert.equal(first.status,'PARSE_FAILED');
+  assert.match(first.message,/amount/);
+  assert.equal(post(full).sourceId,first.sourceId);
+  assert.equal(post(alert).purposeQuestion,'');
+  assert.equal(w.active().length,before);
+  assert.equal(ctx.finoraGetFinancialOverview({}).totals.expenses,0);
+  const evidence=w.tables['Source Log'].rows.filter(x=>x[5]===alert.originalText);
+  assert.equal(evidence.length,1);
+  assert.equal(JSON.parse(evidence[0][19]).rawTxnString,alert.txnString);
+  const corrected=post({...full,txnString:full.txnString.replace('-1120.00','-120.00')});
+  assert.equal(corrected.status,'ACCEPTED');
+  assert.equal(corrected.transaction.amount,-120);
+  assert.equal(w.active().length,before+1);
+  assert.equal(evidence[0][8],'SUPERSEDED');
+  assert.equal(JSON.parse(w.tables['Source Log'].rows.at(-1)[19]).rawTxnString,undefined);
+});
+
+test('clear failed, pending, reversed-sign and incorrect amount alerts never insert',()=>{
+  for (const [text,type,amount] of [
+    ['UPI payment of INR 1120 to DEMO PAYEE failed. Ref 111122223333.','expense','-1120.00'],
+    ['Card transaction for Rs.1120 was declined.','expense','-1120.00'],
+    ['Your payment of ₹1120 is pending.','transfer','-1120.00'],
+    ['Your UPI transaction failed. Amount will be refunded within 3 days.','expense','-1120.00'],
+    ['Your account was not debited.','transfer','-1120.00'],
+    ['A/c debited INR1120.','expense','1120.00'],
+    ['A/c debited INR 1120.','transfer','+1120.00'],
+    ['Rs. 1120.00 credited to your A/c','transfer','-1120.00'],
+    ['INR 1120.00 debited to account','expense','+1120.00'],
+    ['₹112.00 was spent at DEMO. Available credit limit ₹1120.00.','expense','-1120.00'],
+    ['A/c credited INR 1,12,000.00. Balance Rs. 1,120.','income','+1120.00'],
+    ['Your login OTP is 123456','expense','-1120.00']
+  ]) {
+    const w=workbook(), msg=alertPayload(type,amount);
+    const result=w.ingest('EMAIL',msg.txnString,text);
+    assert.ok(['PARSE_FAILED','NON_FINANCIAL_IGNORED'].includes(result.status),text);
+    assert.equal(w.active().length,0,text);
+    assert.equal(w.tables['Source Log'].rows.length,2);
+    if(result.status==='NON_FINANCIAL_IGNORED') assert.equal(JSON.parse(w.tables['Source Log'].rows[1][19]).rawTxnString,undefined);
+  }
+});
+
+test('evidence checks respect bill settlements, refunds, unrelated limits and alert footers',()=>{
+  for(const [text,type,amount] of [
+    ['Payment of INR 1120 received towards credit card. Credit limit INR 50000.','card_payment','-1120.00'],
+    ['INR 1120 credited to your card. Refund processed for failed transaction.','refund','+1120.00'],
+    ['UPI INR 1,120.00 debited. Avl bal Rs 420. Not you? SMS BLOCK.','expense','-1120.00'],
+    ['UPI payment of ₹1120. If the transaction failed, contact support.','expense','-1120.00'],
+    ['SOURCE_TYPE: EMAIL\nSubject: Payment failed\nMESSAGE:\nINR 1120 paid at DEMO.','expense','-1120.00'],
+    ['Wallet credited with INR 1120.','transfer','+1120.00'],
+    ['IMPS: credited Rs.1,120.00 on 30 Dec.','income','+1120.00']
+  ]){
+    const w=workbook(), r=w.ingest('EMAIL',alertPayload(type,amount).txnString,text);
+    assert.equal(r.status,'ACCEPTED',text);
+    assert.equal(r.transaction.amount,Number(amount));
+  }
+});
+
+test('all ambiguous UPI guesses stay outside spending until the answer supplies clear evidence',()=>{
+  for(const type of ['NA','transfer','expense']){
+    const {w,ctx,post}=shortcutFixture();
+    const a=post(alertPayload(type));
+    assert.match(a.classificationPrompt,/intent unknown/);
+    assert.equal(ctx.finoraGetFinancialOverview({}).totals.expenses,0);
+    const request={action:'resolvepurpose',transactionId:a.transactionId,expectedLastUpdatedAt:a.expectedLastUpdatedAt};
+    const r=post({...request,purpose:'Paid a friend',suggestion:'Transportation'});
+    assert.match(r.displayText,/Purpose unclear/);
+    const row=w.get(a.transactionId);
+    assert.equal(row.type,'transfer');
+    assert.match(row.ruleApplied,/UPI_INTENT:PENDING/);
+    assert.equal(ctx.finoraGetFinancialOverview({}).totals.expenses,0);
+    assert.equal(ctx.finoraGetFinancialOverview({}).totals.cashFlowNet,-2240);
+    assert.ok(ctx.finoraGetNeedsEnrichment(30,true).some(item=>item.transactionId===a.transactionId));
+    const saved=post({...request,expectedLastUpdatedAt:row.lastUpdatedAt.toISOString(),purpose:'Taxi fare',suggestion:'Transportation'});
+    assert.ok(saved.displayText.includes('Transit'));
+    assert.equal(w.get(a.transactionId).type,'expense');
+    assert.equal(ctx.finoraGetFinancialOverview({}).totals.expenses,1120);
+    assert.equal(w.active().length,2);
+  }
+});
+
+test('explicit purchase evidence and manual expense entries remain spending',()=>{
+  for (const type of ['NA','expense','transfer']) {
+    const w=workbook(), a=alertPayload(type);
+    const r=w.ingest('SMS',a.txnString,'UPI purchase at DEMO PAYEE for INR 1120.');
+    assert.equal(r.transaction.type,'expense');
+    assert.equal(r.requiresPaymentClarification,false);
+  }
+  const w=workbook(), a=alertPayload();
+  const manual=w.ingest('MANUAL',a.txnString,a.originalText,{requestId:'manual-example'});
+  assert.equal(manual.transaction.type,'expense');
+});
+
+test('locked capture leaves resolved transactions alone and preserves existing review reasons',()=>{
+  for(const locked of [false,true]){
+    const {w,post}=shortcutFixture();
+    const rule=w.tables.Rules.rows[2];
+    rule[6]='Taxi fare';rule[19]=true;
+    const req={...alertPayload('expense','-1120.00','RIVER CAB'),isReviewNeeded:locked};
+    const result=post(req);
+    const row=w.active().at(-1);
+    assert.equal(result.purposeQuestion,'');
+    assert.equal(row.reviewStatus,'Approved');
+    assert.equal(row.userNotes,'Taxi fare');
+    assert.doesNotMatch(result.displayText,/Review needed/);
+    assert.equal(w.tables['Change Log'].rows.filter(x=>x[1]===row.transactionId).length,1);
+  }
+  const {w,post}=shortcutFixture();
+  const req=alertPayload();
+  const r=post({...req,isReviewNeeded:true,txnString:req.txnString.replace('|Axis|','|Other|').replace('AXIS_SAVINGS','NA')});
+  assert.equal(r.purposeQuestion,'');
+  assert.match(r.displayText,/Check account mapping/);
+  assert.equal(w.active().at(-1).reviewReason,'config_mapping_unresolved');
+});
+
+test('all compact receipt paths hide identifiers and balances but the ledger retains signed balances',()=>{
+  const {w,post,ctx}=shortcutFixture();
+  const a=alertPayload('expense','-1120.00','9999999999@bank');
+  const r=post({...a,isReviewNeeded:true,txnString:a.txnString.replace('|NA|TRANSACTION_TIME','|-240.50|TRANSACTION_TIME')});
+  assert.doesNotMatch(r.displayText,/9999|@bank|240|241|Bal /);
+  assert.equal(w.active().at(-1).balanceAfter,-240.5);
+  for (const status of ['ACCEPTED','RECONCILED','CONFLICT','DUPLICATE_CANDIDATE','UPDATED']){
+    const s=ctx.finoraShortcutReceipt_({success:true,status},{
+      amount:-1120,type:'expense',merchant:'sample@upi',counterparty:'+91 (99999) 99999',
+      balanceAfter:90407.41,category:'Food & dining',account:'9999999999@bank',cardName:'XXXX9999'
+    });
+    assert.doesNotMatch(s,/sample|upi|9999|90,407|Bal /i);
+    assert.match(s,/1,120/);
+  }
+});
+
+test('legacy positive card acknowledgment links to one debit and cannot stand alone',()=>{
+  const debit='04/10/2026 10:00:00|-9780.26|Amazon Pay|Wallet|UPI|card_payment|ICICI Bank Credit Card Bill|ICICI Bank|ORDERICICI9780|NA';
+  const ack='05/10/2026 09:30:00|+9780.26|ICICI Bank|Credit Card|Credit Card|card_payment|ICICI Credit Card Bill|ICICI Bank|ICICIREF9780|NA';
+  const text='ICICI Bank: Payment of INR 9,780.26 received towards your ICICI Credit Card on 05/10/2026 09:30:00.';
+  const w=workbook();
+  const first=w.ingest('EMAIL',debit,'Amazon Pay: Your ICICI Bank Credit Card Bill payment of INR 9780.26 is successful on 04/10/2026 10:00:00.');
+  const linked=w.ingest('SMS',ack,text);
+  assert.equal(linked.status,'RECONCILED');
+  assert.equal(linked.transactionId,first.transactionId);
+  assert.equal(w.active().length,1);
+  assert.equal(w.active()[0].amount,-9780.26);
+  const alone=workbook();
+  assert.equal(alone.ingest('SMS',ack,text).status,'PARSE_FAILED');
+  assert.equal(alone.active().length,0);
+});
+
+test('matched counterpart and suppressed duplicates omit debug extraction, conflicts retain it',()=>{
+  const a=alertPayload(), w=workbook();
+  w.ingest('SMS',a.txnString,a.originalText);
+  const paired=w.ingest('EMAIL',a.txnString,'Dear customer, '+a.originalText);
+  assert.equal(paired.status,'RECONCILED');
+  const suppressed=w.ingest('SMS',a.txnString,'Duplicate notification. '+a.originalText);
+  assert.equal(suppressed.status,'DUPLICATE_SUPPRESSED');
+  for(const src of w.tables['Source Log'].rows.slice(1))assert.equal(JSON.parse(src[19]).rawTxnString,undefined);
+  const different=alertPayload('expense','-120.00');
+  const dispute=w.ingest('EMAIL',different.txnString,different.originalText.replace('1,120.00','120.00'));
+  assert.equal(dispute.status,'CONFLICT');
+  assert.equal(JSON.parse(w.tables['Source Log'].rows.at(-1)[19]).rawTxnString,different.txnString);
 });

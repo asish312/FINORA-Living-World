@@ -30,7 +30,8 @@ Removing a sensitive file from the latest branch snapshot does not erase it from
 
 ## Evidence and AI boundaries
 
-- Preserve raw source evidence only in the private workbook.
+- Preserve raw source evidence only in the private workbook. New Source Log rows keep a separate extraction snippet (up to 500 characters) only for parse failures, conflicts and duplicate candidates. Confirmed duplicates and ordinary captures skip this extra copy. Existing rows are unchanged.
+- Compact receipts omit balances and filter UPI addresses, phone numbers and masked identifiers. Amount, readable merchant, category and account labels can still appear, so keep notification previews private.
 - Provide AI only the minimum context necessary.
 - Web-app Gemini uses bounded server-owned evidence, calculated fact references, scoped transaction IDs, limited saved preferences and recent user questions. Browser-supplied financial snapshots, prior AI claims and raw bank messages are not authoritative inputs.
 - AI-enabled requests may transmit selected private ledger amounts, merchants, categories, account codes, preferences and questions to the configured Gemini provider. Enable only with informed consent; do not enter secrets into chat or stored preferences.

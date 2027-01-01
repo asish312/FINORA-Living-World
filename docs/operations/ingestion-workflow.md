@@ -27,6 +27,10 @@ The Shortcut sends the original SMS or email body unchanged alongside the extrac
 
 The engine checks exact replays and strong reference or supported cross-channel matches before inserting a new event. Amount and date alone cannot prove identity. An ambiguous same-channel event can create a separate candidate for human review. Retry timeouts with identical evidence, extraction and request ID. If the ID is known, read `gettransaction` before retrying.
 
+### Before a ledger insert
+
+For SMS and email, FINORA checks for explicit failed, declined or pending status and compares a clear transaction amount and direction with the extraction. A contradiction stays in Source Log for correction. A corrected retry can create the transaction once. If no single amount is clearly tied to the transaction, FINORA skips the amount comparison. It never infers the amount from the balance. An older positive issuer acknowledgement can link to a matching card settlement debit but cannot create a standalone payment.
+
 ## What the phone needs
 
 The first POST uses `capture`. It runs the same authenticated ingestion pipeline as `ingest`. The phone receives only the fields used in the current step.
@@ -37,13 +41,15 @@ The first POST uses `capture`. It runs the same authenticated ingestion pipeline
 | No question | Empty `purposeQuestion`, `displayText` | Notify and stop. |
 | Answer to `resolvepurpose` | `displayText` | Notify and stop, including on failure. |
 
+For `capture`, a locked phone sets `isReviewNeeded` to true. Only an unanswered question needs to be deferred. Resolved transactions stay resolved and independent review reasons remain open. The detailed `ingest` and `reprocesssource` actions still treat true as an explicit human review request.
+
 No new columns or settings are required. Existing **Categories** and **Active** values determine available labels. Reserved and non-spending labels are excluded. **Rules** controls merchant matches, type overrides and trusted purposes. **Config** controls account mapping. The answer POST checks the current active list again.
 
 Detailed clients can still call `ingest` or `gettransaction`. The full record retains evidence, duplicate detection, accounting and review information. Neither the category array nor the original alert is repeated in the Shortcut response. Approved history suggestions are skipped on the compact route.
 
 ## Purpose, category and verification
 
-- In the 12-field SMS or email format, a UPI debit with explicit type `NA` follows the same provisional path as an unresolved outgoing UPI transfer. A blank or invalid type, an untyped credit or a different untyped rail still requires review. A clear transfer answer can also correct an unmatched UPI expense guess. It cannot override a specific merchant rule.
+- An unmatched outgoing UPI debit with no clear purchase evidence uses the same provisional transfer state for `NA`, `transfer` and `expense` guesses. Its cash outflow is recorded immediately and consumption waits for supporting evidence. A blank or invalid type, an untyped credit or a different untyped rail still requires review. A clear transfer answer can also correct an unmatched UPI expense guess. It cannot override a specific merchant rule.
 - Only the internal `ASK_PURPOSE` decision produces a nonempty `purposeQuestion`. A trusted configured purpose can complete an expense. A category-only rule cannot establish the economic intent of an outgoing UPI payment. Confirmed transfers, incoming payments, hard conflicts and secondary alerts never start a second conversation.
 - `classificationPrompt` is empty when a category is already firm and there is no payment ambiguity, or no spending label is available. Otherwise the phone uses the returned prompt and answer to propose one exact active category. The engine rejects invalid, inactive, miscellaneous, transfer and non-spending suggestions. No model runs inside Apps Script.
 - `resolvepurpose` is an authenticated POST under the same write lock as ingestion. It accepts `transactionId`, `expectedLastUpdatedAt`, `purpose` and an optional `suggestion`. The engine derives permitted changes from the current row. Explicit transfer language beats a contrary label. A clear purchase can be an expense even when its category remains open. A missing label alone cannot establish a transfer.

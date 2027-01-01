@@ -602,11 +602,11 @@ function FINORA_RUN_ALL_PREFLIGHT_TESTS() {
       finoraPreflightAssert_(tx.userNotes === '', 'A purpose was unexpectedly fabricated.');
       finoraPreflightAssert_(tx.needsReview === false && tx.validationFlag === 'VALID',
         'Blank purpose or Miscellaneous fallback incorrectly blocked transaction acceptance.');
-      var state = finoraGetEnrichmentState(tx.category, tx.userNotes, ['Miscellaneous'], tx.merchant,
-        tx.ruleApplied, tx.type);
-      finoraPreflightAssert_(state.requiresCategoryClassification === true && state.requiresPurpose === true,
-        'Unmatched expense should require category classification first and purpose next.');
-      return 'Unmatched expense => Miscellaneous classification first, then a Purpose question; no integrity-review blocker';
+      var state = finoraTransactionEnrichment_(tx, ['Miscellaneous']);
+      finoraPreflightAssert_(state.requiresCategoryClassification && state.requiresPurpose &&
+        state.requiresPaymentClarification && finoraUpiIntent_(tx.ruleApplied) === 'PENDING',
+        'An ambiguous UPI debit must request purpose before classification.');
+      return 'Ambiguous UPI debit stays pending for purpose without blocking the ledger insert';
     }, startedAt);
 
     finoraPreflightRunCase_(report, 'Different amount reuses merchant category only', function () {
@@ -1461,7 +1461,7 @@ function FINORA_RUN_ALL_PREFLIGHT_TESTS() {
           account: 'AXIS_SAVINGS', cardName: '', instrument: 'UPI', isInternal: false,
           ambiguous: false, unresolved: false
         };
-        var built = finoraBuildTransaction(parsed, { originalText: 'Synthetic unmapped category test' },
+        var built = finoraBuildTransaction(parsed, { originalText: 'Synthetic purchase at FINORA Unmapped Category Merchant' },
           'SMS', 'FINORA-TEST-MISC-FALLBACK', 'SRC-FINORA-TEST-MISC-FALLBACK', 'synthetic-hash',
           finoraEmptyRuleResult(), config, '', false);
         finoraPreflightAssert_(built.category === 'Miscellaneous', 'Active Miscellaneous fallback was not assigned.');

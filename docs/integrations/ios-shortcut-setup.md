@@ -1,6 +1,8 @@
 # FINORA · iPhone Shortcut setup
 
-Use one Shortcut named **FINORA – Process Transaction** for SMS and email. A valid new event is saved first. An eligible unknown payment gets one text question. No Purchase/Transfer menu or category picker is needed.
+Use one Shortcut named **FINORA** for SMS and email. A valid new event is saved first. An eligible unknown payment gets one text question. No Purchase/Transfer menu or category picker is needed.
+
+If both projects already use FINORA and your Shortcut calls `capture` and `resolvepurpose`, this update needs only the transaction engine deployment. Keep the existing request fields and Shortcut actions. The full setup follows for earlier installations.
 
 ## 1. Update the two deployments
 
@@ -23,7 +25,7 @@ Use one Shortcut named **FINORA – Process Transaction** for SMS and email. A v
 | `sourceType` | Text | `SMS` or `EMAIL` |
 | `txnString` | Text | Prompt 1 result |
 | `originalText` | Text | Original body without the prompt wrapper |
-| `isReviewNeeded` | Boolean | **Get Device Is Locked** result |
+| `isReviewNeeded` | Boolean | **Get Device Is Locked** result. For `capture`, this defers a question only if one is needed. |
 
 Keep existing `sender`, `subject`, `receivedAt`, `capturedAt` or stable retry `requestId` values if available. These are optional. Do not fabricate missing dates. Name the result `Capture`. Use **Get Dictionary from Input** first if the response is text. Keep the secret out of both model prompts.
 
@@ -60,12 +62,16 @@ Use a synthetic staging workbook and distinct references for each new event. Tes
 
 | Test | Expected result |
 |---|---|
-| Unknown UPI debit (type `NA` or `transfer`), answer “Taxi to airport” | One question, one existing row becomes an expense. An active Transportation suggestion supplies the category. |
+| Unmatched UPI debit (type `NA`, `transfer` or an unsupported `expense` guess), answer “Taxi to airport” | One question, one existing row becomes an expense. An active Transportation suggestion supplies the category. |
 | Answer “Transfer to brother” | Transfer, no consumption, no internal ownership inferred. |
 | Answer “Paid a friend” or cancel | No fabricated category or expense. The item stays available for follow-up. |
 | Configured purpose and category | Receipt without a question. |
 | Same SMS replayed or paired email received | No second question or extra row on a confirmed match. |
-| Phone locked or conflicting source | No question. Review stays open. |
+| Phone locked, trusted category and purpose | No question or new review. |
+| Phone locked, unresolved payment | No question. Defer the answer and preserve independent reviews. |
+| Failed payment, contradictory amount or reversed debit sign | Check Source Log. No new transaction. |
+| Phone number or UPI address as payee | The compact receipt hides it and omits any balance. |
+| Conflicting source | Preserve the conflict for review. |
 | Date without a clock, even with receipt metadata | `DATE_ONLY`. Missing date instead produces a source-only failure. |
 
 A hard failure in **Use Model** may stop iOS before the second POST. The transaction remains saved, but an answer that never reached FINORA cannot be recovered from Sheets. Use `getneedsenrichment` with `includeMissingPurpose: true` for unfinished rows. Separate account and payee reviews survive purpose updates.

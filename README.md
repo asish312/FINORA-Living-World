@@ -54,12 +54,16 @@ Say “Taxi to airport” for a purchase or “Transfer to brother” for a tran
 | Trusted purpose and category, confirmed internal transfer or confirmed replay | No question |
 | Expense with a missing purpose or ambiguous outgoing UPI | One text or dictation prompt |
 | Category still needed | On-device model suggests one active spending label. FINORA checks it before updating the original row. |
-| Locked phone, conflict or possible duplicate | Review without interruption |
+| Locked phone | Save resolved payments automatically. Defer only a missing answer. |
+| Conflicting alerts or possible duplicate | Keep the existing review open. |
+| Clear failure or contradictory amount or direction | Retain the alert in Source Log for correction. No spending is recorded. |
+
+A UPI debit to an unmatched payee stays outside spending until the alert, your answer or a trusted rule establishes a purchase. A vague answer leaves it open. The notification omits balances and filters phone numbers and UPI addresses.
 
 ### Set up the iPhone Shortcut
 
 1. [Update both Apps Script deployments](docs/deployment.md). The ingestion project serves the Shortcut. The separate mobile project displays the ledger.
-2. In **FINORA – Process Transaction**, use [Prompt 1](prompts/capture/ios-transaction-capture.md) on the complete alert. Stop on `IGNORE`. Change the first POST action from `ingest` to `capture`.
+2. In **FINORA**, use [Prompt 1](prompts/capture/ios-transaction-capture.md) on the complete alert. Stop on `IGNORE`. Change the first POST action from `ingest` to `capture`.
 3. If `purposeQuestion` is empty, show `displayText` and stop. Otherwise ask once, run the on-device classifier only when `classificationPrompt` has a value and send the answer to `resolvepurpose`.
 
 The question response has four fields. The final receipt has one. Active categories still come from **Categories**. No additional spreadsheet column, feature flag or category list on the phone is needed. Existing integrations can still call `ingest` for the full response.
