@@ -1384,6 +1384,8 @@ function runFullScriptScenario(opts) {
     };
     applyBootstrapData(state.bootstrap, state.bootstrap.metadata);
     const freshnessText = document.getElementById('freshnessLabel').textContent;
+    const horizonHtml = document.getElementById('mainView').innerHTML;
+    setTemporaryHomeView('classic');
     const homeHtml = document.getElementById('mainView').innerHTML;
     renderIntegrityTab();
     const trustHtml = document.getElementById('mainView').innerHTML;
@@ -1393,8 +1395,9 @@ function runFullScriptScenario(opts) {
     const overlayOpenHasCls = document.body.classList.contains('has-open-overlay');
     closeCommandPalette();
     const overlayClosedHasCls = document.body.classList.contains('has-open-overlay');
-    ({ rMorning, rAfternoon, rEvening, rNight, badgeEmail, badgeSms, badgePend, freshnessText, homeHtml, trustHtml, cleanAfterSheetClose, overlayOpenHasCls, overlayClosedHasCls });
+    ({ rMorning, rAfternoon, rEvening, rNight, badgeEmail, badgeSms, badgePend, freshnessText, horizonHtml, homeHtml, trustHtml, cleanAfterSheetClose, overlayOpenHasCls, overlayClosedHasCls });
   `, sandbox);
+  assert.ok(uiChecks.horizonHtml.includes('horizon-stage') && uiChecks.horizonHtml.includes('Classic Overview'), 'Default start view must render Horizon with one-click return to Classic');
   assert.strictEqual(uiChecks.cleanAfterSheetClose, false, 'Closing sheet must clear body.has-open-overlay when no other overlays are open');
   assert.strictEqual(uiChecks.rMorning, 'morning');
   assert.strictEqual(uiChecks.rAfternoon, 'afternoon');
