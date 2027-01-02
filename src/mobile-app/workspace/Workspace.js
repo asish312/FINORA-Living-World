@@ -58,6 +58,11 @@
         switchTab('ledger', true);
         return;
       }
+      if (state.homeViewMode === 'horizon' && state.tab === 'home' &&
+          ['home_flow_journey','home_daily_preview','home_health_card'].includes(key)) {
+        state.homeViewMode = 'classic';
+        renderActiveTab();
+      }
       // Keys are authored destinations, not untrusted ledger or AI values.
       if (!/^(home|flow|ledger|acc|plan|dq)_[a-z0-9_]+$/.test(key)) return;
       if ((key === 'acc_banks_v7' || key === 'acc_cards_v7') && state.tab === 'accounts' && state.accountGroupFilter && state.accountGroupFilter !== 'all') {

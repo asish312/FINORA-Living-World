@@ -4231,88 +4231,63 @@
 
     /* Horizon Starting View & Living Thread (My Story) */
     .horizon-stage {
-      position: relative; overflow: hidden; width: 100%; max-width: 100%; min-width: 0;
-      border-radius: 20px; border: 1px solid var(--border-hi);
-      padding: 26px 24px 20px;
-      background:
-        radial-gradient(120% 72% at var(--finora-horizon-x, 50%) 115%, color-mix(in srgb, var(--finora-horizon-glow-color, #34F5C5) 18%, transparent), transparent 62%),
-        linear-gradient(180deg, rgba(8, 12, 24, 0.88) 0%, rgba(12, 19, 36, 0.94) 100%);
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.34);
+      --rim: var(--finora-horizon-rim, #73ebda);
+      position:relative; isolation:isolate; overflow:hidden; border-radius:20px;
+      display:flex; flex-direction:column; min-height:clamp(400px,65svh,760px);
+      background:linear-gradient(to bottom,transparent,color-mix(in srgb,var(--surface) 60%,transparent));
+      padding:clamp(18px,3vw,42px);
     }
-    [data-theme="light"] .horizon-stage {
-      background:
-        radial-gradient(120% 72% at 50% 115%, rgba(5, 150, 105, 0.12), transparent 62%),
-        linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 100%);
-      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+    .horizon-kicker,.horizon-actions,.horizon-footer-bar {
+      display:flex; flex-wrap:wrap; align-items:center; gap:10px 18px;
     }
-    .horizon-kicker {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-      font-family: var(--font-mono); font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
-      text-transform: uppercase; color: var(--muted);
+    .horizon-kicker {justify-content:space-between; font:600 11px var(--font-mono); color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+    .horizon-copy {margin:auto 0;padding:clamp(26px,5vh,65px) 0 12px}
+    .horizon-headline {font:650 clamp(30px,3.6vw,58px)/1.1 var(--font-display);letter-spacing:-.04em;
+      color:var(--text);max-width:25ch; margin:0; text-wrap:balance;overflow-wrap:anywhere}
+    .horizon-qual {color:var(--muted);max-width:60ch;font-size:15px;line-height:1.55;margin:14px 0 20px}
+    .horizon-link-btn {border:0;background:none;color:var(--muted);cursor:pointer;font:600 13px var(--font-display);padding:8px 3px;min-height:40px}
+    .horizon-link-btn:hover,.horizon-footer-bar button:first-child {color:var(--accent)}
+    .horizon-footer-bar {padding:10px clamp(16px,3vw,42px);gap:4px 18px}
+    .horizon-notice {margin-left:auto}
+    html:has(.horizon-home) #finoraHorizonRoot {visibility:hidden}
+    .horizon-arc-wrap {position:relative;padding-top:clamp(48px,9vh,126px)}
+    .horizon-arc-svg {position:absolute;inset:0 -6% auto;width:112%;height:clamp(60px,11vh,155px);color:var(--rim);pointer-events:none}
+    .horizon-arc-wrap::before {content:"";position:absolute;inset:-40% -7% 10%;pointer-events:none;z-index:-1;
+      background:radial-gradient(ellipse 66% 39% at 62% 46%,color-mix(in srgb,var(--rim) 17%,transparent),transparent)}
+    .horizon-thread {stroke-dasharray:4 996;stroke-linecap:round;filter:drop-shadow(0 0 5px currentColor)}
+    @media (prefers-reduced-motion:no-preference) {
+      [data-live-motion="true"] .horizon-thread {animation:finoraThread 14s linear infinite}
     }
-    .horizon-headline {
-      margin: 14px 0 8px; max-width: 680px;
-      font-family: var(--font-display); font-size: clamp(22px, 3vw, 31px);
-      font-weight: 750; line-height: 1.2; letter-spacing: -0.025em;
-      color: var(--text); overflow-wrap: anywhere;
+    @keyframes finoraThread { to {stroke-dashoffset:-1000} }
+    .horizon-timeline {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:10px}
+    .horizon-node {display:grid;gap:5px;align-content:start;padding:9px;text-align:left;
+      background:none;border:0;border-radius:10px;cursor:pointer;color:var(--text);font:inherit;min-width:0;overflow-wrap:anywhere}
+    .horizon-node time {display:flex;align-items:center;gap:8px;color:var(--muted);font:600 12px var(--font-mono)}
+    .horizon-node time::before {content:"";width:7px;height:7px;border:1px solid currentColor;border-radius:50%;flex:none}
+    .horizon-node.is-today time {color:var(--accent)}
+    .horizon-node.is-today time::before {background:currentColor;box-shadow:0 0 10px currentColor}
+    .horizon-node strong {font-size:15px}
+    .horizon-node small {font-size:12px;color:var(--muted)}
+    .horizon-node:hover,.horizon-node:focus-visible {background:var(--accent-soft)}
+    .horizon-link-btn:focus-visible,.horizon-node:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+    @media(max-width:760px) {
+      .horizon-stage {min-height:auto;padding:16px 12px}
+      .horizon-kicker {font-size:10px;gap:6px}
+      .horizon-copy {padding:26px 0 4px}
+      .horizon-headline {font-size:clamp(24px,6.8vw,32px)}
+      .horizon-qual {font-size:13px;margin:10px 0 15px}
+      .horizon-actions,.horizon-footer-bar {gap:4px 10px}
+      .horizon-link-btn {font-size:12px;min-height:44px}
+      .horizon-arc-wrap {padding-top:42px}
+      .horizon-arc-svg {height:52px}
+      .horizon-timeline {grid-template-columns:1fr;gap:0}
+      .horizon-node {grid-template-columns:30% minmax(0,1fr);gap:1px 6px;min-height:52px;padding:8px 3px}
+      .horizon-node time {grid-row:span 2;font-size:11px}
+      .horizon-node strong {font-size:14px}
+      .horizon-footer-bar {padding:4px 10px 32px}
+      .horizon-notice {margin-left:0}
     }
-    .horizon-qual {
-      margin: 0; max-width: 640px; font-size: 13.5px; line-height: 1.5;
-      color: var(--muted); overflow-wrap: anywhere;
-    }
-    .horizon-actions {
-      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 18px;
-    }
-    .horizon-switch-links {
-      display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap;
-      font-size: 12px; color: var(--muted); margin-left: 4px;
-    }
-    .horizon-link-btn {
-      background: none; border: 0; padding: 4px 6px; border-radius: 7px;
-      font: inherit; font-size: 12px; font-weight: 600; color: var(--muted);
-      cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
-    }
-    .horizon-link-btn:hover, .horizon-link-btn:focus-visible { color: var(--text); background: var(--surface-elev); outline: none; }
-    .horizon-arc-wrap {
-      position: relative; margin-top: 26px; padding-top: 10px; min-width: 0;
-    }
-    .horizon-arc-svg {
-      display: block; width: 100%; height: 42px; pointer-events: none;
-    }
-    .horizon-timeline {
-      display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: -10px;
-      position: relative; z-index: 1;
-    }
-    @media (min-width: 720px) {
-      .horizon-timeline {
-        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin-top: -18px;
-      }
-    }
-    .horizon-node {
-      display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
-      width: 100%; min-width: 0; padding: 10px 12px; border-radius: 12px;
-      background: var(--surface); border: 1px solid var(--border);
-      color: var(--text); text-align: left; font: inherit; cursor: pointer;
-      transition: border-color 180ms var(--ease-out), transform 180ms var(--ease-out);
-      overflow-wrap: anywhere;
-    }
-    .horizon-node:hover, .horizon-node:focus-visible {
-      border-color: var(--accent-border); transform: translateY(-1px); outline: 2px solid transparent;
-    }
-    .horizon-node.is-today { border-color: var(--accent-border); background: var(--accent-soft); }
-    .horizon-node.is-warn { border-color: rgba(245, 181, 68, 0.45); }
-    .horizon-node-top {
-      display: inline-flex; align-items: center; gap: 6px;
-      font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; color: var(--muted);
-    }
-    .horizon-node.is-today .horizon-node-top { color: var(--accent); }
-    .horizon-node-label { font-size: 12px; font-weight: 600; color: var(--text); line-height: 1.3; }
-    .horizon-node-sub { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
-    .horizon-footer-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-      padding: 12px 15px; border-radius: 14px; border: 1px solid var(--border);
-      background: var(--surface); font-size: 12px; min-width: 0;
-    }
+
     .my-story-thread {
       position: relative; padding-left: 18px; border-left: 2px solid var(--accent-border);
       display: flex; flex-direction: column; gap: 10px; margin-top: 10px;
@@ -4321,13 +4296,6 @@
       padding: 12px 14px; border-radius: 13px; border: 1px solid var(--border);
       background: var(--surface-elev); display: flex; flex-direction: column; gap: 7px;
       min-width: 0; overflow-wrap: anywhere;
-    }
-    [data-live-motion="false"] .horizon-node { transition: none; transform: none; }
-    @media (prefers-reduced-motion: reduce) { .horizon-node { transition: none; transform: none; } }
-    @media (max-width: 520px) {
-      .horizon-stage { padding: 18px 15px 15px; }
-      .horizon-headline { font-size: 21px; }
-      .horizon-switch-links { margin-left: 0; width: 100%; }
     }
 
     /* Interactive "How FINORA Counts Your Money" Myth-Buster */
@@ -5564,9 +5532,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (mode !== 'horizon' && mode !== 'classic') return;
       state.homeViewMode = mode;
       state.startViewApplied = true;
-      state.tab = 'home';
-      syncTopAndNavToggles();
-      renderActiveTab();
+      switchTab('home', true);
     }
 
     const state = {
@@ -5733,7 +5699,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       state.aiEnabledUser = Boolean(nextVal);
       try { localStorage.setItem('finora_ai_enabled', state.aiEnabledUser ? 'true' : 'false'); } catch (e) {}
       applyAiVisibility();
-      if (!state.aiEnabledUser && state.activeSheetKind === 'ask') closeSheet();
+      if (!state.aiEnabledUser && ['ask','horizonStory'].includes(state.activeSheetKind)) closeSheet();
       showToast('info', state.aiEnabledUser ? 'FINORA Assistant Enabled' : 'FINORA Assistant Disabled',
         state.aiEnabledUser ? 'FINORA Assistant chat, chart insights & briefs are active.' : 'AI chat hidden — showing verified ledger data & charts directly.',
         { duration: 3400 });
@@ -6734,7 +6700,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         document.getElementById('btnMask').classList.toggle('active', state.masked);
         renderActiveTab();
         if (document.getElementById('sheetBackdrop').classList.contains('open')) {
-          if (state.activeSheetKind === 'report') openExecutiveReportSheet();
+          if (['horizonEvents','horizonStory'].includes(state.activeSheetKind)) closeSheet();
+          else if (state.activeSheetKind === 'report') openExecutiveReportSheet();
           else if (state.activeSheetKind === 'ask') openAskFinoraSheet(true);
           else if (state.activeSheetKind === 'explain' && state.lastChartExplain) renderChartExplainModal(state.lastChartExplain, true);
           else if (state.activeSheetKind === 'txnWhy' && state.lastWhyTxnId) openTxnWhySheet(state.lastWhyTxnId);
@@ -6934,6 +6901,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       return {
         id: 'nav_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         tab: state.tab || 'home',
+        homeViewMode: state.homeViewMode,
+        ledgerQuery: state.ledgerQuery || '',
         period: state.period || '',
         viewMode: state.viewMode || 'budget_month',
         filterAccount: state.filterAccount || '',
@@ -6969,6 +6938,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const compactState = {
         navIndex: state.navIndex,
         tab: frame.tab,
+        homeViewMode: frame.homeViewMode,
         period: frame.period,
         viewMode: frame.viewMode,
         filterAccount: frame.filterAccount,
@@ -7028,6 +6998,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           state.navIndex = targetIdx;
         }
         state.tab = frame.tab || 'home';
+        if (frame.homeViewMode === 'classic' || frame.homeViewMode === 'horizon') state.homeViewMode = frame.homeViewMode;
         if (frame.period && state.bootstrap && (state.bootstrap.availablePeriods || []).indexOf(frame.period) !== -1) {
           state.period = frame.period;
           const pSel = document.getElementById('periodSelect');
@@ -7046,6 +7017,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         state.filterDate = frame.filterDate || '';
         state.ledgerType = frame.ledgerType || '';
         state.ledgerQuickChip = frame.ledgerQuickChip || 'all';
+        state.ledgerQuery = frame.ledgerQuery || '';
         state.ledgerScope = frame.ledgerScope || 'month';
         state.ledgerSubView = frame.ledgerSubView || 'transactions';
         state.activeCardFocus = frame.activeCardFocus || '';
@@ -7997,11 +7969,21 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       return reviewItemsNow;
     }
 
+    function refreshHorizonAfterSync() {
+      if (!state.bootstrap || state.homeViewMode !== 'horizon' || !['home','flow'].includes(state.tab)) return;
+      if (['horizonEvents','horizonStory'].includes(state.activeSheetKind) &&
+          (state.workspaceSyncFailed || state.bootstrap.privacy?.hideIncome)) closeSheet(true);
+      state.discoveryHydrationPending = true;
+      flushFinoraHydration();
+    }
+
     function markHistorySyncIncomplete() {
       const freshEl=document.getElementById('freshnessLabel');
       if(freshEl&&state.bootstrap&&state.bootstrap.isPartialHistory) {
         freshEl.textContent='History incomplete · Refresh';
         freshEl.title='Full history could not be synchronized';
+        state.workspaceSyncFailed=true;
+        refreshHorizonAfterSync();
         syncCompactDataStatus();
       }
     }
@@ -8021,6 +8003,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           full.isPartialHistory = false;
           finoraSetReconcilePending(false);
           state.bootstrap = full;
+          state.workspaceSyncFailed = false;
+          if (full.philosophyState) state.philosophyOverride = full.philosophyState;
           syncPandaPresence(full);
           state.historyHydrated = true;
           state.merchantIntelCache = null;
@@ -8031,7 +8015,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           if (prevViewMode) state.viewMode = prevViewMode;
           syncBootstrapChromeMetadata(full, res.meta);
           renderWorkspaceAccountShortcuts();refreshWorkspaceOverviewExtras();syncFinoraCompassAllocation();
-          // Re-render other views only when not interacting; Overview extras update in place.
+          refreshHorizonAfterSync();
+          // Avoid replacing a focused ledger or a view behind an open drawer.
           const interacting=state.tab==='ledger'&&document.activeElement&&document.activeElement.id==='ledgerSearchInput';
           const overlayOpen=['sheetBackdrop','cmdPaletteBackdrop','fsChartModal'].some(id=>document.getElementById(id)?.classList.contains('open'));
           if (overlayOpen || interacting) state.discoveryHydrationPending=true;
@@ -8262,17 +8247,18 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         state.startViewApplied = true;
         // Direct links, search results, or Back navigation take precedence over startup preference.
         if (!state.directNavVisited && state.tab === 'home') {
-          const hasDeepHash = typeof window !== 'undefined' && window.location && /#(ledger|analytics|accounts|planning|integrity|guide|classic|horizon|transactions)\b/i.test(window.location.hash || '');
+          const hasDeepHash = typeof window !== 'undefined' && window.location && /#(ledger|analytics|insights|accounts|planning|integrity|guide|classic|horizon|transactions|home)\b/i.test(window.location.hash || '');
           if (hasDeepHash) {
             const h = String(window.location.hash || '').toLowerCase();
             if (h.includes('transactions') || h.includes('ledger')) state.tab = 'ledger';
-            else if (h.includes('analytics')) state.tab = 'analytics';
+            else if (h.includes('analytics') || h.includes('insights')) state.tab = 'analytics';
             else if (h.includes('accounts')) state.tab = 'accounts';
             else if (h.includes('planning')) state.tab = 'planning';
             else if (h.includes('integrity')) state.tab = 'integrity';
             else if (h.includes('guide')) state.tab = 'guide';
             else if (h.includes('classic')) state.homeViewMode = 'classic';
             else if (h.includes('horizon')) state.homeViewMode = 'horizon';
+            syncTopAndNavToggles();
           } else if (state.startViewPref === 'transactions') {
             state.tab = 'ledger';
             syncTopAndNavToggles();
@@ -8486,6 +8472,11 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         if (state.ledgerQuickChip === 'review') state.ledgerScope = 'all';
         switchTab('ledger', true);
         return;
+      }
+      if (state.homeViewMode === 'horizon' && state.tab === 'home' &&
+          ['home_flow_journey','home_daily_preview','home_health_card'].includes(key)) {
+        state.homeViewMode = 'classic';
+        renderActiveTab();
       }
       // Keys are authored destinations, not untrusted ledger or AI values.
       if (!/^(home|flow|ledger|acc|plan|dq)_[a-z0-9_]+$/.test(key)) return;
@@ -9817,6 +9808,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
 
     function patchHomeAiBriefSlot(isFreshArrival) {
+      if (state.activeSheetKind==='horizonStory') renderHorizonInterpretation();
       const slot = document.getElementById('homeAiBriefSlot');
       if (!slot || !state.bootstrap) return;
       const a = getActiveAnalytics() || {};
@@ -12141,233 +12133,206 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       return parts[2] + ' ' + (months[(parts[1] || 1) - 1] || '');
     }
 
+    // Only confirmed commitments and scheduled card settlements count as payments.
+    function horizonEventType(ev) {
+      if (ev.kind === 'income') return 'income';
+      if (ev.kind === 'commitment' || ev.kind === 'card_settlement') return 'payment';
+      return 'tentative';
+    }
+
     function buildHorizonModel(b, a, ctx) {
       const c = ctx || {};
-      const today = /^\d{4}-\d{2}-\d{2}$/.test(c.today || '') ? c.today : new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-      const period = c.period || (b && b.period) || today.slice(0, 7);
+      const today = c.today || new Date(Date.now() + 330 * 60000).toISOString().slice(0,10);
+      const period = c.period || b?.period || today.slice(0,7);
       const masked = Boolean(c.masked);
-      const hideIncome = Boolean(c.hideIncome || (b && b.privacy && b.privacy.hideIncome));
-      const filterAccount = String(c.filterAccount || '');
-      const isPartialHistory = Boolean(c.isPartialHistory || (b && b.isPartialHistory));
-      const isCurrentPeriod = period === today.slice(0, 7);
-      const fc = (b && b.forecast) || {};
-      const dq = (b && b.dataIntegrity) || {};
-      const k = (a && a.kpis) || {};
-      const syncErr = /sync error|sync failed/i.test(String(c.freshnessText || ''));
-      const forecastAllowed = Boolean(isCurrentPeriod && !filterAccount && !isPartialHistory && !hideIncome && Array.isArray(fc.upcomingEvents));
-
+      const hideIncome = Boolean(c.hideIncome || b?.privacy?.hideIncome);
+      const filterAccount = String(c.filterAccount || '').trim();
+      const isPartialHistory = Boolean(c.isPartialHistory || b?.isPartialHistory);
+      const isCurrentPeriod = period === today.slice(0,7);
+      const fc = b?.forecast || {}, dq = b?.dataIntegrity || {}, k = a?.kpis || {};
+      const syncErr = /history incomplete|sync error|sync failed/i.test(c.freshnessText || '');
+      const forecastAllowed = isCurrentPeriod && !filterAccount && !isPartialHistory &&
+        !syncErr && !hideIncome && Array.isArray(fc.upcomingEvents);
       const urgent = Number(dq.urgentActionableCount || 0);
-      const totalLoose = Number(dq.actionableLooseEndsCount || 0);
-      const routineMapping = Math.max(0, totalLoose - urgent);
-      const pendingVerifier = b && typeof workspacePendingVerifierCount === 'function' ? workspacePendingVerifierCount(b) : 0;
+      const routineMapping = Math.max(0, Number(dq.actionableLooseEndsCount || 0) - urgent);
+      const pendingVerifier = b ? workspacePendingVerifierCount(b) : 0;
       const balanceNeedsCheck = dq.isReconciled !== true;
-
-      let headline = 'Nothing urgent needs your attention today.';
-      let qualification = '';
-      let ctaLabel = 'View Plan →';
-      let ctaAction = 'plan';
-      let tone = 'calm';
-
-      const upcomingDatesMap = {};
+      const groups = new Map();
       if (forecastAllowed) {
-        fc.upcomingEvents.forEach(ev => {
-          if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(ev.date || '') || ev.date < today) return;
-          if (!upcomingDatesMap[ev.date]) upcomingDatesMap[ev.date] = [];
-          upcomingDatesMap[ev.date].push(ev);
-        });
+        for (const ev of fc.upcomingEvents) {
+          if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(ev.date) || ev.date < today) continue;
+          if (!groups.has(ev.date)) groups.set(ev.date, []);
+          groups.get(ev.date).push(ev);
+        }
       }
-      const nextDates = Object.keys(upcomingDatesMap).sort();
-      const nearDates = nextDates.filter(d => {
-        const diff = Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
-        return diff >= 0 && diff <= 7;
-      });
-      const nearPayments = nearDates.filter(d => upcomingDatesMap[d].some(e => e.kind !== 'income'));
-
+      const upcoming = Array.from(groups.keys()).sort();
+      const week = upcoming.filter(date => Date.parse(date) - Date.parse(today) <= 7*86400000);
+      const payDates = week.filter(date => groups.get(date).some(e=>horizonEventType(e)==='payment'));
+      const count = payDates.reduce((n,date)=>n+groups.get(date).filter(e=>horizonEventType(e)==='payment').length,0);
+      const first = formatShortDayLabel_(payDates[0] || '');
+      const last = formatShortDayLabel_(payDates[payDates.length-1] || '');
+      const when = payDates.length > 2 ? 'from '+first+' to '+last : 'on '+first+(payDates.length===2?' and '+last:'');
+      const paymentSummary = !count ? '' : count===1 ? 'One payment is scheduled '+when+'.' :
+        (count===2?'Two':String(count))+' payments are scheduled '+when+'.';
+      const balanceNote = dq.isReconciled===false ? 'The recorded and reported balances differ.' : 'Your current cash balance needs verification.';
+      let headline, qualification='', ctaLabel, ctaAction, evidence, tone='calm';
       if (syncErr) {
-        headline = 'Connection needs attention before updating your view.';
-        qualification = 'Showing the last loaded snapshot. Retry sync to confirm current records.';
-        ctaLabel = 'Retry sync';
-        ctaAction = 'refresh';
-        tone = 'warn';
-      } else if (urgent > 0) {
-        headline = urgent === 1 ? 'One transaction needs your urgent review.' : (urgent + ' transactions need your urgent review.');
-        qualification = masked ? 'Display masking is on. Review details safely in Data Health.' : 'Kept separate from routine account-mapping cleanup.';
-        ctaLabel = 'Review ledger →';
-        ctaAction = 'health';
-        tone = 'warn';
-      } else if (pendingVerifier > 0) {
-        headline = pendingVerifier === 1 ? 'One verifier proposal is waiting for your decision.' : (pendingVerifier + ' verifier proposals are waiting for your decision.');
-        qualification = 'FINORA never applies proposed corrections without your confirmation.';
-        ctaLabel = 'Review corrections →';
-        ctaAction = 'verifier';
-        tone = 'warn';
+        headline='The latest update didn’t finish.';
+        qualification='Refresh to check for missing records before relying on the forecast.';
+        ctaLabel='Retry sync'; ctaAction='refresh'; evidence='sync'; tone='warn';
+      } else if (urgent>0 || pendingVerifier>0) {
+        headline=urgent ? (urgent===1?'One transaction needs your urgent review.':urgent+' transactions need your urgent review.') :
+          (pendingVerifier===1?'One proposed correction needs your decision.':pendingVerifier+' proposed corrections need your decision.');
+        qualification='Across all accounts · Routine account mapping is listed separately.';
+        ctaLabel=urgent?'Review ledger →':'Review corrections →';
+        ctaAction=urgent?'health':'verifier'; evidence='review'; tone='warn';
+      } else if (isPartialHistory) {
+        headline='Checking the latest records…';
+        qualification='Syncing full history before comparing periods or showing forecasts.';
+        ctaLabel='See transactions →'; ctaAction='ledger'; evidence='sync';
+      } else if (!isCurrentPeriod || filterAccount || hideIncome) {
+        headline=(!isCurrentPeriod?'Recorded activity for '+period:'Recorded activity this month')+'.';
+        qualification=hideIncome?'Income privacy is active.':filterAccount?'Showing the selected account only.':'Showing transactions for the selected period.';
+        ctaLabel='See transactions →'; ctaAction='ledger'; evidence='ledger';
       } else if (forecastAllowed && fc.shortfallRisk) {
-        headline = masked ? 'A projected cash-buffer dip is flagged ahead.' : 'Projected cash may dip below your configured buffer.';
-        qualification = 'Estimate from configured balances and scheduled commitments — not a bank query.';
-        ctaLabel = 'Check forecast →';
-        ctaAction = 'plan';
-        tone = 'warn';
-      } else if (!isCurrentPeriod) {
-        headline = masked ? ('Viewing recorded activity for ' + period + '.') : ('Historical view: ' + period + ' recorded activity.');
-        qualification = 'Household forecasts apply only to the current open month with all accounts selected.';
-        ctaLabel = 'Open Transactions →';
-        ctaAction = 'ledger';
-        tone = 'calm';
-      } else if (nearPayments.length >= 2) {
-        const d1 = formatShortDayLabel_(nearPayments[0]);
-        const d2 = formatShortDayLabel_(nearPayments[1]);
-        headline = masked
-          ? ('Two scheduled dates ahead: ' + d1 + ' and ' + d2 + '.')
-          : (nearPayments.length === 2
-            ? ('Two payments are scheduled for ' + d1 + ' and ' + d2 + '.')
-            : (nearPayments.length + ' payment dates are scheduled starting ' + d1 + '.'));
-        ctaLabel = balanceNeedsCheck ? 'Check balances →' : 'View Plan →';
-        ctaAction = balanceNeedsCheck ? 'health' : 'plan';
-        tone = 'info';
-      } else if (nearPayments.length === 1) {
-        const d1 = formatShortDayLabel_(nearPayments[0]);
-        const items = upcomingDatesMap[nearPayments[0]].filter(e => e.kind !== 'income');
-        headline = masked
-          ? ('A scheduled event is coming up on ' + d1 + '.')
-          : ((items.length === 1 ? 'One payment' : items.length + ' payments') + ' scheduled for ' + d1 + '.');
-        ctaLabel = balanceNeedsCheck ? 'Check balances →' : 'View Plan →';
-        ctaAction = balanceNeedsCheck ? 'health' : 'plan';
-        tone = 'info';
-      } else if (!isPartialHistory && !masked && !hideIncome && k.operatingSurplus < 0 && k.eligibleIncome > 0) {
-        headline = 'This period is running above current recorded income.';
-        qualification = 'Check whether early fixed bills (like rent) or one-offs explain the timing.';
-        ctaLabel = 'Explore drivers →';
-        ctaAction = 'story_changed';
-        tone = 'info';
-      } else if (nextDates.length > 0 && forecastAllowed) {
-        const d1 = formatShortDayLabel_(nextDates[0]);
-        const ev = upcomingDatesMap[nextDates[0]][0];
-        headline = 'Nothing urgent needs your attention today.';
-        qualification = masked
-          ? ('Next scheduled event is on ' + d1 + '.')
-          : ('Next scheduled: ' + (ev.kind === 'income' ? 'Expected income' : ev.label) + ' on ' + d1 + ' (estimate).');
-        ctaLabel = 'View Plan →';
-        ctaAction = 'plan';
+        headline='Your projected balance may fall below the buffer.';
+        qualification=balanceNeedsCheck?balanceNote:'An estimate based on balances and scheduled commitments.';
+        ctaLabel='Check forecast →'; ctaAction='plan'; evidence='forecast'; tone='warn';
+      } else if (count) {
+        headline=paymentSummary;
+        qualification=balanceNeedsCheck?balanceNote:'Select a date to see what’s due.';
+        ctaLabel=balanceNeedsCheck?'Check balances →':'See payments →';
+        ctaAction=balanceNeedsCheck?'health':'payments'; evidence='payments'; tone='info';
+      } else if (balanceNeedsCheck) {
+        headline=balanceNote;
+        qualification='Compare your recorded cash with the latest balance evidence.';
+        ctaLabel='Check balances →'; ctaAction='health'; evidence='balance';
+      } else if (!masked && k.operatingSurplus<0 && k.eligibleIncome>0) {
+        headline='Spending, debt and investments are above current recorded income.';
+        qualification='Check which payments explain the difference so far.';
+        ctaLabel='Explore drivers →'; ctaAction='story_changed'; evidence='surplus';
+      } else if (!forecastAllowed) {
+        headline='The forecast is unavailable.';
+        qualification='You can still review your recorded transactions.';
+        ctaLabel='See transactions →'; ctaAction='ledger'; evidence='ledger';
       } else {
-        headline = 'Nothing urgent needs your attention today.';
-        qualification = 'All open checks are calm for this view.';
-        ctaLabel = 'Open My Story →';
-        ctaAction = 'story';
+        headline='Nothing urgent needs your attention today.';
+        const date=upcoming[0], events=date && groups.get(date);
+        const type=events && events.length===1?horizonEventType(events[0]):'mixed';
+        const next=type==='tentative'?'Unconfirmed event':type==='income'?'Expected income':type==='payment'?'Next payment':'Next events';
+        qualification=date?next+' · '+formatShortDayLabel_(date):'No upcoming events in the loaded forecast.';
+        ctaLabel='View Plan →'; ctaAction='plan'; evidence='forecast';
       }
-
-      if (isPartialHistory) {
-        qualification = 'Syncing full history — forecasts and multi-month comparisons are withheld until ready.';
-      } else if (masked) {
-        qualification = (qualification ? qualification + ' ' : '') + 'Display masking is on; external AI briefs are paused.';
-      } else if (hideIncome) {
-        qualification = (qualification ? qualification + ' ' : '') + 'Income privacy is active; household forecasts are withheld.';
-      } else if (filterAccount) {
-        qualification = (qualification ? qualification + ' ' : '') + 'Filtered account view — household forecasts suppressed.';
-      } else if (!qualification && balanceNeedsCheck) {
-        qualification = dq.isReconciled === false
-          ? 'A balance variance is noted between ledger and balance evidence.'
-          : 'Your current cash balance still needs verification.';
-      }
-
-      // Build up to 5 timeline markers grouped by exact date (symbol + label, never color alone)
-      const markers = [];
-      if (isCurrentPeriod) {
-        markers.push({
-          date: today,
-          shortDate: formatShortDayLabel_(today),
-          kind: 'today',
-          symbol: '●',
-          label: 'Today',
-          sub: isPartialHistory ? 'Syncing…' : (urgent > 0 ? urgent + ' review' : 'Open'),
-          isWarn: urgent > 0
-        });
-      }
+      if (masked) qualification+=' Display masking is on and external AI briefs are paused.';
+      // Build one marker per calendar day, including any activity on Today.
+      const markers=[];
       if (forecastAllowed) {
-        nextDates.slice(0, 4).forEach(dt => {
-          const evs = upcomingDatesMap[dt];
-          const hasIncome = evs.some(e => e.kind === 'income');
-          const hasPay = evs.some(e => e.kind !== 'income');
-          const label = masked
-            ? (evs.length > 1 ? evs.length + ' scheduled' : 'Scheduled event')
-            : (evs.length > 1
-              ? (evs.length + ' events')
-              : (hasIncome ? 'Expected income' : (evs[0].label || 'Scheduled bill')));
-          const sub = masked
-            ? (hasPay && hasIncome ? 'Mixed' : (hasIncome ? 'Expected inflow' : 'Scheduled payment'))
-            : (hasPay && hasIncome ? 'Inflow & payment' : (hasIncome ? 'Expected inflow' : 'Scheduled payment'));
-          markers.push({
-            date: dt,
-            shortDate: formatShortDayLabel_(dt),
-            kind: hasPay ? 'commitment' : 'income',
-            symbol: hasPay ? '◆' : '▲',
-            label: label,
-            sub: sub,
-            isWarn: false
-          });
-        });
-      } else {
-        const recordedDates = {};
-        const txns = (b && Array.isArray(b.transactions)) ? b.transactions : [];
-        txns.forEach(t => {
-          if (!t || t.isExcluded) return;
-          const tp = typeof getTxnPeriodForView === 'function' ? getTxnPeriodForView(t) : t.period;
-          if (tp !== period || !/^\d{4}-\d{2}-\d{2}$/.test(t.dateStr || '')) return;
-          if (filterAccount && String(t.accountCode || '') !== filterAccount) return;
-          recordedDates[t.dateStr] = (recordedDates[t.dateStr] || 0) + 1;
-        });
-        Object.keys(recordedDates).sort().slice(-4).forEach(dt => {
-          const cnt = recordedDates[dt];
-          markers.push({
-            date: dt,
-            shortDate: formatShortDayLabel_(dt),
-            kind: 'recorded',
-            symbol: '○',
-            label: masked ? 'Recorded activity' : (cnt + (cnt === 1 ? ' transaction' : ' transactions')),
-            sub: 'Recorded',
-            isWarn: false
-          });
-        });
+        for (const date of upcoming.slice(0,4)) {
+          const list=groups.get(date), types=new Set(list.map(horizonEventType));
+          const kind=types.has('payment')?'commitment':types.has('income')?'income':'tentative';
+          const sub=types.has('tentative')?(types.size>1?'Includes unconfirmed':'Unconfirmed'):
+            types.size>1?'Income & payment':kind==='income'?'Expected inflow':list.length>1?'Scheduled payments':'Scheduled payment';
+          const label=list.length>1?list.length+' events':masked?'Event':kind==='income'?'Expected income':list[0].label||'Event';
+          markers.push({date,kind,sub,label});
+        }
+      } else if (!syncErr && !isPartialHistory) {
+        const dates=new Map();
+        for (const t of b?.transactions || []) {
+          if (!t || t.isExcluded || /^(rejected|archived)/i.test(t.reviewStatus||'')) continue;
+          if (filterAccount && String(t.accountCode||'').trim().toLowerCase()!==filterAccount.toLowerCase()) continue;
+          if (getTxnPeriodForView(t)!==period || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) continue;
+          dates.set(t.date,(dates.get(t.date)||0)+1);
+        }
+        for (const date of Array.from(dates.keys()).sort().slice(-4)) {
+          const n=dates.get(date);
+          markers.push({date,kind:'recorded',label:masked?'Recorded activity':n+(n===1?' transaction':' transactions'),sub:'Recorded'});
+        }
       }
-
-      return {
-        headline, qualification, ctaLabel, ctaAction, tone,
-        markers: markers.slice(0, 5),
-        urgent, routineMapping, pendingVerifier, balanceNeedsCheck,
-        forecastAllowed, isCurrentPeriod, masked, hideIncome, isPartialHistory,
-        period, filterAccount, today
-      };
+      if (isCurrentPeriod && !markers.some(m=>m.date===today)) {
+        markers.push({date:today,kind:'today',label:'Today',sub:syncErr?'Update failed':isPartialHistory?'Syncing…':'Transactions'});
+      }
+      markers.sort((x,y)=>x.date.localeCompare(y.date));
+      markers.forEach(m=>{m.shortDate=formatShortDayLabel_(m.date);m.isToday=m.date===today;});
+      return {headline,qualification,ctaLabel,ctaAction,evidence,tone,markers,urgent,routineMapping,pendingVerifier,
+        balanceNeedsCheck,forecastAllowed,isCurrentPeriod,masked,hideIncome,isPartialHistory,period,filterAccount,today,
+        syncErr,payDates,groups,paymentSummary};
     }
 
     function runHorizonAction(action) {
       if (action === 'plan') switchTab('planning', true);
       else if (action === 'health') switchTab('integrity', true);
       else if (action === 'verifier') openWorkspaceNoticeAction('verifier');
-      else if (action === 'ledger') switchTab('ledger', true);
+      else if (action === 'ledger') openHorizonLedger();
+      else if (action === 'payments') openHorizonEvidence();
       else if (action === 'refresh') document.getElementById('btnRefresh').click();
-      else if (action === 'story') openMyStorySheet('where');
       else if (action === 'story_changed') openMyStorySheet('changed');
     }
 
-    function openHorizonTimelineDate(dateStr, kind) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) return;
-      if (kind === 'recorded') {
-        state.filterDate = dateStr;
-        state.filterCategory = '';
-        state.filterMerchant = '';
-        state.ledgerScope = 'month';
-        switchTab('ledger', true);
-        return;
+    function currentHorizon(a) {
+      const b=state.bootstrap || {};
+      return buildHorizonModel(b,a || getActiveAnalytics(),{
+        period:state.period, filterAccount:state.filterAccount, masked:state.masked,
+        freshnessText:state.workspaceSyncFailed?'Sync error':document.getElementById('freshnessLabel')?.textContent
+      });
+    }
+
+    function openHorizonLedger(date) {
+      resetDiscoveryLedger();
+      state.filterDate=date || '';
+      switchTab('ledger',true);
+    }
+
+    function openHorizonTimelineDate(date,kind) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      const model=currentHorizon();
+      if (!model.markers.some(m=>m.date===date && m.kind===kind)) return;
+      if (model.syncErr) return runHorizonAction('refresh');
+      if (kind==='recorded' || kind==='today') return openHorizonLedger(date);
+      showHorizonEvents(model,[date]);
+    }
+
+    // An event is a forecast entry. Never infer payment or coverage from its date.
+    function showHorizonEvents(model, dates) {
+      if (!model.forecastAllowed) return;
+      const lines=dates.map(date=>{
+        const rows=(model.groups.get(date)||[]).map(ev=>{
+          const type=horizonEventType(ev);
+          const status=type==='income'?'Expected income':type==='tentative'?'Unconfirmed':
+            ev.kind==='card_settlement'?'Scheduled card settlement':'Scheduled payment';
+          const name=model.masked?'':String(ev.label||'');
+          const amount=!model.masked && Number.isFinite(ev.amount)?fmtAmt(Math.abs(ev.amount)):'';
+          return `<div class="kv"><span>${name?'<strong>'+esc(name)+'</strong><br>':''}${esc(status)}</span><strong class="num">${esc(amount)}</strong></div>`;
+        }).join('');
+        return `<h3>${esc(formatShortDayLabel_(date))} ${esc(date.slice(0,4))}</h3>${rows}`;
+      }).join('');
+      state.activeSheetKind = 'horizonEvents';
+      openSheet('Scheduled events',lines+'<p class="c-muted">From Plan · These dates do not confirm payment. Expected income and unconfirmed items are excluded from the payment count.</p>',
+        '<button type="button" class="btn-primary" onclick="closeSheet();switchTab(\'planning\',true)">View Plan →</button>');
+    }
+
+    function openHorizonEvidence() {
+      const m=currentHorizon();
+      switch (m.evidence) {
+        case 'payments': return showHorizonEvents(m,m.payDates);
+        case 'surplus': return openWhyNumberSheet('operatingSurplus');
+        default: return switchTab('integrity',true);
       }
-      if (kind === 'today') {
-        switchTab('planning', true);
-        return;
-      }
-      switchTab('planning', true);
-      const fc = (state.bootstrap && state.bootstrap.forecast) || {};
-      const dayEv = (fc.upcomingEvents || []).find(e => e && e.date === dateStr && e.commitmentId && e.kind !== 'income');
-      if (dayEv && typeof openCommitmentTraceSheet === 'function') {
-        setTimeout(() => openCommitmentTraceSheet(dayEv.commitmentId, dateStr), 80);
-      }
+    }
+
+    function horizonCanExplain(m) {
+      return !m.syncErr && !m.isPartialHistory && !m.masked && !m.hideIncome &&
+        finoraDiscoverAiAllowed() && !state.mutationReconcilePending;
+    }
+
+    function renderHorizonInterpretation() {
+      const slot=document.getElementById('horizonInterpretation');
+      if (!slot || state.activeSheetKind!=='horizonStory') return;
+      if (!horizonCanExplain(currentHorizon())) { slot.replaceChildren(); return; }
+      const key=getAiBriefCacheKey(), brief=state.aiBriefCache[key];
+      const ready=brief?.source==='gemini' && brief.headline;
+      slot.innerHTML=ready ? '<p><small>AI interpretation · Selected period</small><br>'+esc(brief.headline)+'</p>' :
+        state.aiBriefLoading[key] ? 'Reading your selected period…' :
+        '<button type="button" class="pill" onclick="requestAiBriefIfNeeded(true)">✦ Explain this period with AI</button>';
     }
 
     function openMyStorySheet(startKey) {
@@ -12376,37 +12341,42 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const b = state.bootstrap || {};
       const dq = b.dataIntegrity || {};
       const hideInc = Boolean(b.privacy && b.privacy.hideIncome);
-      const ph = typeof getPhilosophyState === 'function' ? getPhilosophyState() : { activePriorities: [] };
+      const m = currentHorizon(a);
+      const prev = a.previousEquivalentKpis?.netConsumption;
+      const comparable = !m.syncErr && !m.isPartialHistory && !m.masked && !hideInc &&
+        a.comparisonMeta?.hasBaseline && prev > 0 && Number.isFinite(k.netConsumption);
+      const change = comparable ? k.netConsumption - prev : null;
+      const changeLine = change === null ? 'A matching previous period is needed to compare spending.' :
+        'Spending is ' + (change===0 ? 'unchanged' : fmtAmt(Math.abs(change)) + (change>0?' higher':' lower')) +
+        ' than in the equivalent period last month.';
+      const upcoming = Array.from(m.groups.keys()).sort()[0];
       const topics = [
         {
           key: 'where', q: 'Where did it go?',
-          summary: state.masked
-            ? 'Open Cash Flow River, Money Map, or Monthly Cash Bridge to inspect categories.'
-            : ('Net operating consumption: ' + fmtAmt(k.netConsumption || 0) + (k.eligibleInvestments > 0 ? ' · Investments: ' + fmtAmt(k.eligibleInvestments) : '') + '. Card bills and internal transfers stay excluded.'),
+          summary: m.syncErr || m.isPartialHistory ? m.qualification :
+            m.masked || hideInc || !Number.isFinite(k.netConsumption) ? 'Follow spending from category to transaction in Cash Flow.' :
+            'Net spending was ' + fmtAmt(k.netConsumption) + (k.eligibleInvestments > 0 ? ' and investments were ' + fmtAmt(k.eligibleInvestments) : '') + '. Card settlements and internal transfers are excluded from spending.',
           cta: 'Open Cash Flow →',
           onClick: "closeSheet(); switchTab('analytics', true); setTimeout(() => openWorkspaceAnalytics('cash'), 60);"
         },
         {
           key: 'changed', q: 'What changed?',
-          summary: b.isPartialHistory
-            ? 'Waiting for complete history before comparing periods.'
-            : 'Compare equivalent windows via Spending calendar, trends, and category comparison.',
+          summary: m.isPartialHistory || m.syncErr ? m.qualification :
+            m.masked || hideInc ? 'Explore your spending trends privately.' : changeLine,
           cta: 'Open Trends →',
           onClick: "closeSheet(); switchTab('analytics', true); setTimeout(() => openWorkspaceAnalytics('trends'), 60);"
         },
         {
           key: 'coming', q: "What's coming up?",
-          summary: (state.filterAccount || hideInc || b.isPartialHistory || state.period !== new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7))
-            ? 'Household forecast applies to the current open month with all accounts selected.'
-            : 'Inspect scheduled bills, expected income, assumptions, and optional scenarios in Plan.',
+          summary: !m.forecastAllowed ? 'Forecasts need a current, fully loaded household view with income enabled.' :
+            (b.forecast.shortfallRisk ? 'A projected buffer dip needs review. ' : '') +
+            (m.paymentSummary || (upcoming ? 'Next forecast event on '+formatShortDayLabel_(upcoming)+'.' : 'No upcoming events in the loaded forecast.')),
           cta: 'Open Plan →',
           onClick: "closeSheet(); switchTab('planning', true);"
         },
         {
           key: 'supporting', q: 'What is this supporting?',
-          summary: (ph.activePriorities || []).length
-            ? ('Saved priorities across Security, Growth, Living & Giving (' + ph.activePriorities.length + ' active). Merchant names never infer intent.')
-            : 'Set quarterly priorities and planned experiences in Philosophy & Priorities. Fallbacks are examples only.',
+          summary: 'Compare your plans for Security, Growth, Living and Giving with the priorities you’ve chosen. A planned amount does not confirm funding.',
           cta: 'Open Priorities →',
           onClick: "closeSheet(); openPhilosophyPrioritiesSheet();"
         },
@@ -12422,6 +12392,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         '<button type="button" class="pill ' + (i === activeIdx ? 'active' : '') + '" onclick="openMyStorySheet(\'' + t.key + '\')">' + esc(t.q) + '</button>'
       ).join('');
       const active = topics[activeIdx];
+      state.activeSheetKind = 'horizonStory';
       const prevKey = topics[(activeIdx - 1 + topics.length) % topics.length].key;
       const nextKey = topics[(activeIdx + 1) % topics.length].key;
 
@@ -12439,71 +12410,67 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             </div>
           </div>
         </div>
-        <p class="c-muted" style="font-size:10.5px;margin-top:10px;">Static-safe, evidence-linked views. Opening a destination preserves your saved Start with preference.</p>
+        <div id="horizonInterpretation" aria-live="polite" style="margin-top:12px"></div>
+        <p class="c-muted" style="font-size:10.5px;margin-top:10px;">${esc(formatPeriodLongLabel(state.period))} · ${esc(state.viewMode.replace(/_/g,' '))}</p>
       `);
+      renderHorizonInterpretation();
     }
 
     function renderHorizonHome(a) {
-      const b = state.bootstrap || {};
-      const freshEl = document.getElementById('freshnessLabel');
-      const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-      const m = buildHorizonModel(b, a, {
-        period: state.period,
-        viewMode: state.viewMode,
-        filterAccount: state.filterAccount,
-        masked: state.masked,
-        hideIncome: Boolean(b.privacy && b.privacy.hideIncome),
-        isPartialHistory: Boolean(b.isPartialHistory),
-        today: today,
-        freshnessText: state.workspaceSyncFailed ? 'Sync error' : (freshEl ? freshEl.textContent : '')
-      });
-      const showReturnClassic = typeof hasLegacyOverviewCustomization === 'function' && hasLegacyOverviewCustomization() && !hasExplicitStartViewPref();
-      const canAskAiBrief = isAiEnabled() && !m.masked && !m.hideIncome && !m.isPartialHistory;
-      const markersHtml = m.markers.map(mk => `
-        <button type="button" class="horizon-node ${mk.kind === 'today' ? 'is-today' : ''} ${mk.isWarn ? 'is-warn' : ''}" onclick="openHorizonTimelineDate('${escAttr(mk.date)}','${escAttr(mk.kind)}')">
-          <span class="horizon-node-top"><span aria-hidden="true">${mk.symbol}</span><span>${esc(mk.shortDate)}</span></span>
-          <span class="horizon-node-label">${esc(mk.label)}</span>
-          <span class="horizon-node-sub">${esc(mk.sub)}</span>
-        </button>
-      `).join('');
-
-      document.getElementById('mainView').innerHTML = `
-        <div class="view-animate" style="display:flex;flex-direction:column;gap:12px;">
+      const m=currentHorizon(a);
+      const rim=document.getElementById('finoraHorizonRoot')?.style?.getPropertyValue?.('--finora-horizon-rim');
+      const keepClassic=hasLegacyOverviewCustomization() && !hasExplicitStartViewPref();
+      const markers=m.markers.map(mk=>`
+        <button class="horizon-node ${mk.isToday?'is-today':''}" type="button"
+          id="hz-${mk.date}" data-kind="${mk.kind}" onclick="openHorizonTimelineDate('${mk.date}','${mk.kind}')">
+          <time datetime="${mk.date}">${mk.isToday && mk.kind!=='today'?'Today · ':''}${esc(mk.shortDate)}</time>
+          <strong>${esc(mk.label)}</strong><small>${esc(mk.sub)}</small>
+        </button>`).join('');
+      const explainLabel={payments:'See scheduled items',surplus:'See calculation',sync:'Data Health'}[m.evidence];
+      const status=m.syncErr?'Update failed':m.isPartialHistory?'Updating':m.masked?'Masked':
+        m.filterAccount?'Selected account':!m.isCurrentPeriod?'Recorded activity':m.balanceNeedsCheck?'Balance unverified':'Cash reconciled';
+      const scope=m.filterAccount?(m.masked?'Selected account':getAccountLabelForCode(m.filterAccount)):'All accounts';
+      const notice=[m.urgent && m.urgent+' urgent',m.pendingVerifier && m.pendingVerifier+' awaiting confirmation',
+        m.routineMapping && m.routineMapping+' to map'].filter(Boolean).join(' · ');
+      const showEvidence=explainLabel && m.ctaAction!=='payments';
+      document.getElementById('mainView').innerHTML=`
+        <div class="view-animate horizon-home">
           <section class="horizon-stage" aria-label="Horizon overview">
-            <div class="horizon-kicker">
-              <span>${esc(m.period)} · ${esc(state.viewMode.replace('_', ' '))}${m.filterAccount ? ' · ' + esc(m.filterAccount) : ' · All Accounts'}</span>
-              <span>${m.masked ? 'Masked' : (m.balanceNeedsCheck ? 'Balance unverified' : 'Reconciled')}</span>
-            </div>
-            <h2 class="horizon-headline">${esc(m.headline)}</h2>
-            ${m.qualification ? `<p class="horizon-qual">${esc(m.qualification)}</p>` : ''}
-            <div class="horizon-actions">
-              <button type="button" class="btn-primary" onclick="runHorizonAction('${escAttr(m.ctaAction)}')">${esc(m.ctaLabel)}</button>
-              <button type="button" class="pill" onclick="openMyStorySheet('where')">My Story</button>
-              ${canAskAiBrief ? '<button type="button" class="pill" onclick="openAskFinoraSheet(true)">Ask FINORA</button>' : ''}
-              <span class="horizon-switch-links">
-                <button type="button" class="horizon-link-btn" onclick="setTemporaryHomeView('classic')">Classic Overview</button>
-                <span aria-hidden="true">·</span>
-                <button type="button" class="horizon-link-btn" onclick="switchTab('ledger', true)">Transactions</button>
-                ${showReturnClassic ? '<span aria-hidden="true">·</span><button type="button" class="horizon-link-btn" onclick="setStartViewPref(\'classic\')">Keep Classic as start</button>' : ''}
-              </span>
+            <div class="horizon-kicker"><span>${esc(formatPeriodLongLabel(m.period))} · ${esc(state.viewMode.replace(/_/g,' '))} · ${esc(scope)}</span>
+              <span>${esc(status)}</span></div>
+            <div class="horizon-copy">
+              <h2 class="horizon-headline" aria-live="polite">${esc(m.headline)}</h2>
+              <p class="horizon-qual">${esc(m.qualification)}</p>
+              <div class="horizon-actions">
+                <button id="horizonPrimary" type="button" class="btn-primary" onclick="runHorizonAction('${m.ctaAction}')">${esc(m.ctaLabel)}</button>
+                ${showEvidence?`<button id="horizonProof" type="button" class="horizon-link-btn" onclick="openHorizonEvidence()">${explainLabel} ↗</button>`:''}
+              </div>
             </div>
             <div class="horizon-arc-wrap">
-              <svg class="horizon-arc-svg" viewBox="0 0 1000 44" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M0,40 Q500,2 1000,40" fill="none" stroke="var(--finora-horizon-rim, rgba(52,245,197,0.45))" stroke-width="1.6"/>
+              <svg class="horizon-arc-svg" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <radialGradient id="hzSun"><stop stop-color="#fff4ca" stop-opacity=".85"/><stop offset=".08" stop-color="#ffdd9a" stop-opacity=".55"/><stop offset=".35" stop-color="#ffc978" stop-opacity=".15"/><stop offset="1" stop-color="#ffa471" stop-opacity="0"/></radialGradient>
+                  <linearGradient id="hzEdge"><stop stop-color="currentColor" stop-opacity="0"/><stop offset=".4" stop-color="currentColor"/>
+                  <stop offset=".68" stop-color="#fff5ce"/><stop offset=".8" stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>
+                  <linearGradient id="hzLimb" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".18"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient>
+                </defs>
+                <path d="M0 88 Q500 -48 1000 88 V100 H0Z" fill="url(#hzLimb)"/>
+                <path d="M0 88 Q500 -48 1000 88" stroke="url(#hzEdge)" fill="none" stroke-width="1.4"/>
+                <ellipse cx="680" cy="28.8" rx="194" ry="23" fill="url(#hzSun)" transform="rotate(5.6 680 28.8)"/>
+                <path class="horizon-thread" d="M0 88 Q500 -48 1000 88" stroke="currentColor" fill="none" stroke-width="2" pathLength="1000"/>
               </svg>
-              <div class="horizon-timeline" role="list" aria-label="Upcoming and recorded dates">${markersHtml}</div>
+              <div class="horizon-timeline" role="group" aria-label="${m.forecastAllowed?'Upcoming events':'Recorded dates'}">${markers}</div>
             </div>
           </section>
-          <div class="horizon-footer-bar">
-            <span class="c-muted">Attention: <strong>${m.urgent}</strong> urgent${m.routineMapping > 0 ? ' · <strong>' + m.routineMapping + '</strong> routine mapping' : ''}${m.pendingVerifier > 0 ? ' · <strong>' + m.pendingVerifier + '</strong> verifier' : ''}</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="pill" onclick="openWhyNumberSheet('operatingSurplus')">Why / Evidence</button>
-              <button type="button" class="pill" onclick="switchTab('integrity', true)">Data Health</button>
-              <button type="button" class="pill" onclick="switchTab('guide', true)">Guide</button>
-            </div>
-          </div>
-        </div>
-      `;
+          <nav class="horizon-footer-bar" aria-label="Explore your finances">
+            <button id="horizonStory" type="button" class="horizon-link-btn" onclick="openMyStorySheet('${m.evidence==='payments'?'coming':m.evidence==='review'?'trust':'where'}')">✦ My Story</button>
+            <button type="button" class="horizon-link-btn" onclick="setTemporaryHomeView('classic')">Classic Overview</button>
+            <button type="button" class="horizon-link-btn" onclick="switchTab('ledger',true)">Transactions</button>
+            ${keepClassic?`<button type="button" class="horizon-link-btn" onclick="setStartViewPref('classic')">Keep Classic as start</button>`:''}
+            ${notice?`<button type="button" class="horizon-link-btn horizon-notice" onclick="switchTab('integrity',true)">${esc(notice)} →</button>`:''}
+          </nav>
+        </div>`;
+      if (rim) document.querySelector('.horizon-stage')?.style?.setProperty?.('--rim',rim);
     }
 
     function renderHomeTab() {
@@ -12905,6 +12872,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const showArrival = shouldShowArrival();
       const html = `
         <div class="view-animate" style="display:flex;flex-direction:column;gap:11px;">
+          <button type="button" class="horizon-link-btn" style="align-self:flex-start" onclick="setTemporaryHomeView('horizon')">← Horizon</button>
           <div class="story-header-strip">
             <div class="story-header-meta-row">
               <div class="story-header-date" id="storyLiveDateLine">${esc(istParts.storyDateLine)}</div>
@@ -15354,6 +15322,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         if (state.filterCategory && t.category.toLowerCase() !== state.filterCategory.toLowerCase()) return false;
         if (state.filterMerchant && t.merchant.toLowerCase() !== state.filterMerchant.toLowerCase()) return false;
         if (state.filterDate && t.date !== state.filterDate) return false;
+        if (state.filterDate && state.ledgerScope==='month' && getTxnPeriodForView(t)!==state.period) return false;
         if (state.filterAccount && String(t.accountCode || '').toLowerCase() !== state.filterAccount.toLowerCase()) return false;
         if (q) {
           const hay = t._searchHay || [t.merchant, t.category, t.transactionId, t.accountLabel, t.userNotes, t.referenceNo].join(' ').toLowerCase();
@@ -18069,7 +18038,9 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     function rememberWorkspaceSettings(el,key){const groups=new Set(state.workspaceSettingsOpen||['appearance']);if(el.open)groups.add(key);else groups.delete(key);state.workspaceSettingsOpen=Array.from(groups);}
 
     function renderErrorBanner(msg, refId) {
-      state.workspaceSyncFailed=true;syncWorkspaceNotificationBadge();
+      state.workspaceSyncFailed=true;
+      syncWorkspaceNotificationBadge();
+      refreshHorizonAfterSync();
       showToast('err', 'Sync Issue', msg || 'Could not refresh FINORA data.', {
         refId: refId || '',
         retryFn: () => loadBootstrap(state.period, state.viewMode)
@@ -18581,6 +18552,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
 
     function requestAiBriefIfNeeded(forceRefresh) {
+      if (state.activeSheetKind==='horizonStory' && !horizonCanExplain(currentHorizon())) return;
       if (!isAiEnabled() || !window.google || !google.script || !google.script.run) return;
       const key = getAiBriefCacheKey();
       if (state.aiBriefLoading[key]) return;
@@ -19403,7 +19375,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const add=(kind,title,sub,keywords,fn,suggest=false,amount=null,currency='INR')=>out.push({id:'find-'+out.length,kind,title:String(title||''),sub:String(sub||''),keywords,fn,suggest,amount,currency});
       const page=(title,key,sub,kw)=>add('Pages',title,sub,kw,()=>switchTab(key,true),true);
       page('Overview','home','Your financial position','home today readiness');page('Insights','analytics','Spending and money flow','charts patterns');page('Transactions','ledger','Ledger and review','records search');page('Accounts','accounts','Balances and wealth','bank credit card');page('Plan','planning','Upcoming commitments and scenarios','future forecast');page('Data Health','integrity','Reconciliation and exceptions','trust pending duplicates conflicts');page('FINORA Guide','guide','Principles and priorities','security growth living giving');
-      const chart=(title,tab,card,kw)=>add('Charts',title,'Open visualization','charts graph visualization '+kw,()=>{if(!state.bootstrap){showToast('info','Charts unavailable','Wait for data to load.');return;}switchTab(tab,true);scrollToAnalyticsCard(card,true);},true);
+      const chart=(title,tab,card,kw)=>add('Charts',title,'Open visualization','charts graph visualization '+kw,()=>{if(!state.bootstrap){showToast('info','Charts unavailable','Wait for data to load.');return;}if(tab==='home' && card.startsWith('home_'))state.homeViewMode='classic';switchTab(tab,true);scrollToAnalyticsCard(card,true);},true);
       chart('Money Flow Journey','home','home_flow_journey','sankey river cash flow');chart('Daily Spending Calendar','analytics','flow_heatmap','calendar heatmap rhythm');chart('Financial Weather','planning','plan_weather','forecast cash flow bills');chart('Net Worth Storyline','accounts','acc_networth','wealth history');chart('Scenario Simulator','planning','plan_simulator','what if stress');
       chart('Full Sankey','analytics','flow_canvas_v8','money river map allocation');
       chart('Monthly Cash Bridge','analytics','flow_waterfall','cash flow waterfall ratios');

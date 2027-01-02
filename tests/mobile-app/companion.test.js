@@ -1114,6 +1114,7 @@ function runFullScriptScenario(opts) {
   const docAttrs = {};
   const storage = Object.assign({}, o.initialStorage || {});
   const sandbox = {
+    performance,
     console, Math, Date, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Promise, Intl, Set, Map,
     encodeURIComponent, decodeURIComponent,
     setTimeout: () => 1,
@@ -3195,6 +3196,12 @@ function testHorizonCheckpoint4Acceptance() {
   assert.ok(startIdx > 0 && endIdx > startIdx, 'Must locate pure buildHorizonModel helpers in Index.html');
   vm.runInContext(html.slice(startIdx, endIdx), sandbox);
 
+  // Feed Horizon the same transaction shape that the live bootstrap delivers.
+  const server = vm.createContext({console});
+  vm.runInContext(gs, server);
+  const txn = (date, accountCode='AXIS_SAVINGS', isExcluded=false) =>
+    server.sanitizeTransactionFull_({transactionId:'demo-'+date, dateStr:date, period:date.slice(0,7),
+      accountCode, signedAmount:-100, txnType:'expense', categoryKey:'shopping', isExcluded});
   const sampleBootstrap = {
     period: '2027-01',
     isPartialHistory: false,
@@ -3211,14 +3218,13 @@ function testHorizonCheckpoint4Acceptance() {
       ]
     },
     transactions: [
-      { dateStr: '2027-01-02', period: '2027-01', accountCode: 'AXIS_SAVINGS', isExcluded: false },
-      { dateStr: '2026-12-20', period: '2026-12', accountCode: 'AXIS_SAVINGS', isExcluded: false }
+      txn('2027-01-02'), txn('2026-12-20'), txn('2026-12-19','SECOND'), txn('2026-12-18','SECOND',true)
     ]
   };
 
   // A. Two upcoming payment dates + unverified cash -> Check balances CTA, same-date combined
   const mBills = sandbox.buildHorizonModel(sampleBootstrap, { kpis: { eligibleIncome: 100000, operatingSurplus: 20000 } }, { period: '2027-01', today: '2027-01-02', masked: false });
-  assert.strictEqual(mBills.headline, 'Two payments are scheduled for 4 Jan and 5 Jan.');
+  assert.strictEqual(mBills.headline, '3 payments are scheduled on 4 Jan and 5 Jan.');
   assert.strictEqual(mBills.ctaAction, 'health');
   assert.strictEqual(mBills.ctaLabel, 'Check balances →');
   assert.strictEqual(mBills.routineMapping, 1);
@@ -3256,6 +3262,9 @@ function testHorizonCheckpoint4Acceptance() {
   assert.strictEqual(mHist.forecastAllowed, false);
   assert.strictEqual(mHist.ctaAction, 'ledger');
   assert.ok(mHist.markers.every(mk => mk.kind === 'recorded'));
+  assert.deepStrictEqual(Array.from(mHist.markers,m=>m.date), ['2026-12-19','2026-12-20']);
+  const historicalAccount = sandbox.buildHorizonModel(sampleBootstrap, {}, {period:'2026-12', today:'2027-01-02',filterAccount:'axis_savings'});
+  assert.deepStrictEqual(Array.from(historicalAccount.markers,m=>m.date),['2026-12-20']);
 
   // G. Quiet day with no near payments & reconciled cash
   const quietBoot = Object.assign({}, sampleBootstrap, {
@@ -3278,6 +3287,24 @@ function testHorizonCheckpoint4Acceptance() {
   // I. Sync error outranks everything
   const mSync = sandbox.buildHorizonModel(urgentBoot, { kpis: {} }, { period: '2027-01', today: '2027-01-02', freshnessText: 'Sync error' });
   assert.strictEqual(mSync.ctaAction, 'refresh');
+  assert.ok(!mSync.forecastAllowed && !mSync.markers.some(m=>m.kind==='commitment'));
+  assert.doesNotMatch(mPartial.headline,/nothing urgent|all clear/i);
+  const incomplete = sandbox.buildHorizonModel({...sampleBootstrap,isPartialHistory:true},{},
+    {today:'2027-01-02',freshnessText:'History incomplete · Refresh'});
+  assert.equal(incomplete.ctaAction,'refresh');
+  assert.doesNotMatch(incomplete.qualification,/syncing full history/i);
+  const events = [
+    {date:'2027-01-02',kind:'unconfirmed',label:'Possible renewal'},
+    {date:'2027-01-03',kind:'income',label:'Salary'}
+  ];
+  const forecastModel = list => sandbox.buildHorizonModel({...quietBoot,forecast:{upcomingEvents:list}},{},{today:'2027-01-02'});
+  const tentative = forecastModel(events);
+  assert.equal(tentative.paymentSummary,'');
+  assert.match(tentative.markers[0].sub,/unconfirmed/i);
+  assert.equal(tentative.markers.filter(m=>m.date==='2027-01-02').length,1);
+  const mixed = forecastModel([...events,{date:'2027-01-03',kind:'card_settlement'}]);
+  assert.match(mixed.headline,/One payment/);
+  assert.equal(mixed.groups.get('2027-01-03').length,2);
 
   console.log('[PASS] Checkpoint 4 Horizon acceptance tests (priority order, privacy, partial load, history, negative surplus, labels)');
 }
