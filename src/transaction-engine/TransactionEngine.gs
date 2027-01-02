@@ -3354,10 +3354,91 @@ function onOpen() {
     SpreadsheetApp.getUi()
       .createMenu('FINORA')
       .addItem('Reset Transaction for Reprocess...', 'FINORA_MENU_RESET_FOR_REPROCESS')
+      .addItem('Audit & Fix Misclassified Transfers', 'FINORA_MENU_FIX_MISCLASSIFIED_TRANSFERS')
       .addToUi();
   } catch (e) {
     // Headless / test runtimes have no Spreadsheet UI.
   }
+}
+
+/**
+ * Audited, idempotent cleanup for negative non-internal transfer rows whose
+ * category is an explicit spending category AND whose purpose text clearly
+ * expresses spending (finoraPurposeIntent_ === 'expense'). Never touches
+ * Transfers, Family & Household, Debt Service, Investment, or internal rows.
+ */
+function finoraFixMisclassifiedTransfers_(requestId, actor) {
+  const reqId = finoraString(requestId) || Utilities.getUuid();
+  const actorName = finoraString(actor) || 'system_audit_autofix';
+  const sheet = finoraGetRequiredSheet(FINORA_SHEETS.transactions);
+  const rows = finoraReadFixedRows(sheet, FINORA_TX_FIELDS.length);
+  const categories = finoraGetCategoryList();
+  const spendingSet = Object.create(null);
+  finoraExpenseCategories_(categories).forEach(function (label) {
+    if (!/^(?:family\s*&\s*household)$/i.test(label)) spendingSet[label] = true;
+  });
+  const changes = [];
+  const fixedIds = [];
+  const now = new Date();
+  for (let i = 0; i < rows.length; i++) {
+    const row = finoraObjectFromRow(rows[i], FINORA_TX_FIELDS);
+    if (!finoraString(row.transactionId)) continue;
+    if (finoraIsRejectedTransaction_(row)) continue;
+    if (finoraTruthy(row.isInternalTransfer)) continue;
+    if (Number(row.amount) >= 0) continue;
+    if (finoraNormalizeType(row.type) !== 'transfer') continue;
+    if (!spendingSet[finoraCleanText(row.category)]) continue;
+    if (finoraPurposeIntent_(finoraString(row.userNotes)) !== 'expense') continue;
+    const rowNumber = i + 2;
+    sheet.getRange(rowNumber, 9).setValue('expense');
+    const nextRule = finoraSetUpiIntent_(row.ruleApplied, '');
+    if (nextRule !== finoraString(row.ruleApplied)) {
+      sheet.getRange(rowNumber, 24).setValue(nextRule);
+    }
+    sheet.getRange(rowNumber, 29).setValue(now);
+    fixedIds.push(row.transactionId);
+    changes.push({
+      eventKey: 'autofix-transfer-expense:' + row.transactionId + ':' + reqId,
+      change: {
+        transactionId: row.transactionId, targetTable: FINORA_SHEETS.transactions, actor: actorName,
+        field: 'type', oldValue: 'transfer', newValue: 'expense',
+        reason: 'Auto-fix: explicit spending category (' + row.category + ') and expense purpose.',
+        requestId: reqId
+      }
+    });
+  }
+  if (changes.length) {
+    finoraAppendChangeOnceBatch(changes);
+    finoraInvalidateTransactionCache();
+  }
+  return { success: true, fixedCount: fixedIds.length, fixedIds: fixedIds, requestId: reqId };
+}
+
+function FINORA_FIX_MISCLASSIFIED_TRANSFERS() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    return { success: false, error: 'BUSY', message: 'Could not acquire write lock within 30 seconds.' };
+  }
+  try {
+    finoraAssertSchema();
+    const res = finoraFixMisclassifiedTransfers_(Utilities.getUuid(), 'sheet_audit_autofix');
+    SpreadsheetApp.flush();
+    return res;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function FINORA_MENU_FIX_MISCLASSIFIED_TRANSFERS() {
+  const ui = SpreadsheetApp.getUi();
+  const res = FINORA_FIX_MISCLASSIFIED_TRANSFERS();
+  if (!res || !res.success) {
+    ui.alert('Audit failed: ' + ((res && res.message) || 'Unknown error'));
+    return;
+  }
+  ui.alert(res.fixedCount
+    ? ('Fixed ' + res.fixedCount + ' misclassified transaction(s): ' + res.fixedIds.join(', '))
+    : 'All clean — no misclassified external transfers found.');
 }
 
 function FINORA_MENU_RESET_FOR_REPROCESS() {
@@ -4440,6 +4521,16 @@ function finoraEnrichBlankTransactionFields(transactionId, parsed, ruleResult, c
       return;
     }
     if (field === 'instrument' && upgradeInstrument) { write(field, explicitInstrument); return; }
+    // If Alert 1 was a provisional UPI_INTENT:PENDING transfer and Alert 2 supplies
+    // authoritative expense evidence (matched rule or explicit UPI/P2M expense), promote it.
+    if (field === 'type' && value === 'expense' && finoraNormalizeType(old) === 'transfer' &&
+        finoraUpiIntent_(existing.ruleApplied) === 'PENDING' &&
+        (finoraNormalizeType(ruleResult.typeOverride) === 'expense' ||
+          (finoraNormalizeType(parsed.type) === 'expense' && !finoraTruthy(existing.isInternalTransfer)))) {
+      write('type', 'expense');
+      write('ruleApplied', finoraSetUpiIntent_(existing.ruleApplied, ''));
+      return;
+    }
     // Zero balance is evidence, not blank. Never overwrite non-empty purpose.
     if (old !== '' && old !== null && old !== undefined) return;
     write(field, value);
@@ -5454,7 +5545,9 @@ function finoraParseTxnString(raw, sourceType) {
   const counterparty = finoraCleanText(parts[isLegacyTenField ? 7 : 8]);
   const refNo = finoraCleanText(parts[isLegacyTenField ? 8 : 9]);
   const balanceAfter = finoraParseAmount(parts[isLegacyTenField ? 9 : 10], true);
-  const basisRaw = isLegacyTenField ? '' : finoraCleanText(parts[11]).toUpperCase();
+  const basisRawRaw = isLegacyTenField ? '' : finoraCleanText(parts[11]).toUpperCase();
+  const basisRaw = basisRawRaw === 'TRANSACTIONTIME' ? 'TRANSACTION_TIME'
+    : (basisRawRaw === 'DATEONLY' ? 'DATE_ONLY' : basisRawRaw);
   const allowedDateBases = ['TRANSACTION_TIME', 'RECEIVED_TIME_FALLBACK', 'CAPTURED_TIME_FALLBACK', 'DATE_ONLY'];
   let datetimeBasis = isLegacyTenField
     ? (dateInfo && dateInfo.precision === 'DATETIME' ? 'TRANSACTION_TIME' : 'DATE_ONLY')
@@ -6152,7 +6245,7 @@ function finoraDataIntegritySummary() {
 
       const linked = finoraString(source.linkedTxnId);
       const parseStatus = finoraString(source.parseStatus).toUpperCase();
-      if (linked && parseStatus !== 'SUPERSEDED' && !txIds[linked]) {
+      if (linked && parseStatus !== 'SUPERSEDED' && parseStatus !== 'RESET_FOR_REPROCESS' && !txIds[linked]) {
         if (archivedTxIds[linked] || parseStatus === 'REJECTED') {
           archivedSourceLinks++;
         } else if (!finoraTruthy(source.archivedFlag)) {
@@ -6174,6 +6267,38 @@ function finoraDataIntegritySummary() {
     if (missingSourceIds) warnings.push('Non-empty Source Log rows with missing Source ID: ' + missingSourceIds);
     if (brokenLinks) warnings.push('Source rows link to missing transactions: ' + brokenLinks);
     if (unknownDatePrecision) warnings.push('Source rows with extracted dates but unresolved Extracted Date Precision: ' + unknownDatePrecision);
+
+    // Flag transfer+spending-category mismatches in Rules and active transactions (non-blocking warnings).
+    const categoriesSheet = finoraGetSpreadsheet().getSheetByName(FINORA_SHEETS.categories);
+    if (categoriesSheet) {
+      const activeCats = finoraGetCategoryList();
+      const strictSpendCats = Object.create(null);
+      finoraExpenseCategories_(activeCats).forEach(function (label) {
+        if (!/^(?:family\s*&\s*household)$/i.test(label)) strictSpendCats[label] = true;
+      });
+      let misconfiguredTransferRules = 0;
+      const rulesSheet = finoraGetSpreadsheet().getSheetByName(FINORA_SHEETS.rules);
+      if (rulesSheet) {
+        const ruleRows = finoraReadFixedRows(rulesSheet, FINORA_RULE_FIELDS.length);
+        ruleRows.forEach(function (row) {
+          const rule = finoraObjectFromRow(row, FINORA_RULE_FIELDS);
+          if (!finoraIsActive(rule.enabled)) return;
+          if (finoraNormalizeType(rule.typeOverride) === 'transfer' && strictSpendCats[finoraCleanText(rule.category)]) {
+            misconfiguredTransferRules++;
+          }
+        });
+      }
+      let misclassifiedTransfers = 0;
+      txRows.forEach(function (row) {
+        const tx = finoraObjectFromRow(row, FINORA_TX_FIELDS);
+        if (!finoraString(tx.transactionId) || finoraIsRejectedTransaction_(tx) || finoraTruthy(tx.isInternalTransfer)) return;
+        if (Number(tx.amount) < 0 && finoraNormalizeType(tx.type) === 'transfer' && strictSpendCats[finoraCleanText(tx.category)]) {
+          misclassifiedTransfers++;
+        }
+      });
+      if (misconfiguredTransferRules) warnings.push('Active Rules combine Type Override=transfer with a spending category: ' + misconfiguredTransferRules);
+      if (misclassifiedTransfers) warnings.push('Negative external transfer rows have a spending category: ' + misclassifiedTransfers);
+    }
   } catch (error) {
     warnings.push('Data integrity scan incomplete: ' + error.message);
   }
@@ -7244,7 +7369,7 @@ function finoraPurposeIntent_(purpose) {
       /\b(?:self|own account|my (?:other |own )?(?:bank |savings )?account|my other bank|credit card (?:bill|payment)|sip|investment|refund|reimbursement|not|maybe|either|or)\b/.test(s) ||
       /[<>]|\b(?:ignore|instructions?|prompt|return|output|classify)\b/i.test(purpose)) return 'unknown';
   const transfer = /^(?:(?:money |bank |upi )?transfer(?:red)?|sent money|family support|sending money|repaid|repaying|returned money|sent back)(?: |$)/.test(s);
-  const expense = /\b(?:purchase(?:d)?|bought|expenses?|grocer(?:y|ies)|vegetables?|snacks?|breakfast|tiffin|lunch|dinner|idili|idli|puri|dosa|chocolates?|ice cream|taxi|auto fare|cab fare|metro|ticket|travel(?:ling)?|rent|garbage|maintenance|cleaning|plumber|electrician|repair(?:s|ed)?|mamulu|tip|electric(?:ity)? bill|internet|broadband|recharge|bill|medicines?|hospital|doctor|consultation|scan|photoshoot|certificate|shopping|lpg|cylinder|refill|petrol|diesel|fuel)\b/.test(s);
+  const expense = /\b(?:purchase(?:d)?|bought|expenses?|grocer(?:y|ies)|vegetables?|snacks?|breakfast|tiffin|lunch|dinner|food|idili|idli|puri|dosa|chocolates?|ice cream|chicken|fish|mutton|eggs?|milk|curd|bread|rice|dal|paneer|tea|coffee|chai|juice|biscuits?|sweets?|cakes?|pizza|burger|biryani|parotta|chapati|roti|apple|fruits?|taxi|auto|cab|uber|ola|rapido|bus|train|flight|toll|parking|metro|ticket|travel(?:ling)?|rent|garbage|maint(?:ai|e)n(?:a|e)nce|cleaning|plumber|electrician|repair(?:s|ed)?|services?|mamulu|tip|electric(?:ity)? bill|internet|broadband|recharge|bill|insur(?:a|e)nce|policy|premium|medicines?|syrup|vitamin|tablet|pill|health|check ?up|medical|lab|clinic|hospital|doctor|consultation|scan|barber|salon|haircut|grooming|print(?: ?out)?|prontout|xerox|stationery|diaper|toys?|clothes|cloths|cover|frame|idols?|book|vacuum|robot|utensil|bottle|holder|battery|charger|cable|adapter|items?|studio|photo|photoshoot|certificate|shopping|lpg|cylinder|refill|petrol|diesel|fuel)\b/.test(s);
   const reasonMatches = s.match(/\b(?:for|towards)\b/g) || [];
   const nonSpendingTransferReason = reasonMatches.length === 1 &&
     /\b(?:for|towards)\s+(?:(?:an?|his|her|their|the|my)\s+)?(?:emergency(?:\s+(?:fund|money))?|savings?|family(?:\s+support)?|support|pocket\s+money|allowance|backup(?:\s+funds)?|gift|birthday|wedding|festival|help|loan\s+repayment|repaying)\s*$/.test(s);

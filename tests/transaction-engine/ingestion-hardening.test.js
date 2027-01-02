@@ -1940,3 +1940,37 @@ test('resetforreprocess archives transaction, unlocks source rows, and allows im
   // Headless onOpen() does not throw.
   assert.doesNotThrow(()=>w.ctx.onOpen());
 });
+
+test('edge cases: basis underscores normalized, reconciled P2M promotes pending UPI, and autofix repairs misclassified transfers',()=>{
+  const w=workbook();
+  w.tables.Categories.getRange(6,1,1,2).setValues([['Housing & utilities',true]]);
+  // Stripped-underscore basis tokens still parse cleanly.
+  const p=w.ctx.finoraParseTxnString('2027-01-02 13:28:02|-994.00|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|HP|HP|134951600176|NA|TRANSACTIONTIME','SMS');
+  assert.ok(p && p.datetimeBasis==='TRANSACTION_TIME');
+  const d=w.ctx.finoraParseTxnString('2027-01-02|-500.00|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|HP|HP|NA|NA|DATEONLY','SMS');
+  assert.ok(d && d.datetimeBasis==='DATE_ONLY');
+
+  // Reconciled UPI/P2M expense promotes an earlier UPI_INTENT:PENDING transfer and clears the marker.
+  const p2a='2027-01-02 11:00:00|-750.00|Axis|Savings Account|AXIS_SAVINGS|UPI|NA|RIVER CAB|RIVER CAB|112233445566|NA|TRANSACTION_TIME';
+  const a=w.ingest('SMS',p2a,'AXISBK-S\nINR 750.00 debited\nA/c no. AXIS_SAVINGS\n02-01-27, 11:00:00\nUPI/P2A/112233445566/RIVER CAB');
+  assert.equal(a.transaction.type,'transfer');
+  assert.match(a.transaction.ruleApplied,/UPI_INTENT:PENDING/);
+  const p2m='2027-01-02 11:00:00|-750.00|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|RIVER CAB|RIVER CAB|112233445566|NA|TRANSACTION_TIME';
+  const b=w.ingest('EMAIL',p2m,'02-01-27, 11:00:00 INR 750.00 debited AXIS_SAVINGS UPI/P2M/112233445566/RIVER CAB');
+  assert.equal(b.status,'RECONCILED');
+  assert.equal(b.transaction.type,'expense');
+  assert.doesNotMatch(b.transaction.ruleApplied,/UPI_INTENT:PENDING/);
+
+  // Automated cleanup promotes only clear external transfer+spending-category+expense-purpose rows.
+  const w2=workbook();
+  w2.tables.Categories.getRange(6,1,1,2).setValues([['Housing & utilities',true]]);
+  const t1=w2.ingest('SMS','2027-01-02 12:00:00|-150.00|Axis|Savings Account|AXIS_SAVINGS|UPI|NA|PLUMBER|PLUMBER|223344556677|NA|TRANSACTION_TIME','INR 150.00 debited AXIS_SAVINGS 02-01-27 12:00:00 UPI/P2A/223344556677/PLUMBER');
+  w2.cell(t1.transactionId,7,'Housing & utilities');
+  w2.cell(t1.transactionId,8,'Bhavyas Plumber fixed leaking tap');
+  const fix=w2.ctx.finoraFixMisclassifiedTransfers_('req-af-1','tester');
+  assert.equal(fix.fixedCount,1);
+  assert.equal(w2.get(t1.transactionId).type,'expense');
+  assert.doesNotMatch(w2.get(t1.transactionId).ruleApplied,/UPI_INTENT:PENDING/);
+  // Re-running is idempotent.
+  assert.equal(w2.ctx.finoraFixMisclassifiedTransfers_('req-af-2','tester').fixedCount,0);
+});
