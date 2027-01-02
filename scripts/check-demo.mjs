@@ -37,6 +37,19 @@ try {
       await horizon.waitFor({ state: 'visible' });
       assert.ok((await horizon.locator('.horizon-headline').innerText()).trim());
       await capture('overview');
+      // Inspect the form without saving anything to the read-only demo.
+      const add = page.locator(width===1440 ? '.workspace-desktop-add' : '#btnFab');
+      await add.click();
+      await page.locator('#cAmount').waitFor({state:'visible'});
+      assert.equal(await page.locator('#cNotes').isVisible(),false);
+      await page.locator('#entryDetails summary').click();
+      await page.locator('#cNotes').waitFor({state:'visible'});
+      await page.locator('#btnCloseSheet').click();
+      for(const [toggle,target] of [['.finora-scope-toggle','#periodSelect'],['.finora-more-toggle','#btnReport']]){
+        await page.locator(toggle).click();
+        await page.locator(target).waitFor({state:'visible'});
+        await page.locator(toggle).click();
+      }
       assert.ok(await page.locator('.app-frame').evaluate(el=>el.classList.contains('sidebar-collapsed')));
       await horizon.locator('.hz-money.hz-spend').waitFor({state:'visible'});
       await horizon.locator('#hzCommand').click();

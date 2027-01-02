@@ -5287,6 +5287,52 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
   }
 }
+/* Compact entry and a single row of controls on Horizon. */
+.topbar-actions .workspace-desktop-add {
+  min-height:32px;padding:0 11px;gap:4px;border-radius:10px;
+  background:var(--accent-soft);border:1px solid var(--accent-border);
+  font-size:12px;font-weight:600;color:var(--accent);
+}
+.workspace-desktop-add:hover {border-color:var(--accent)}
+.workspace-desktop-add span {font-size:17px;font-weight:400}
+#btnFab.fab {width:44px;height:44px;font-size:22px;box-shadow:0 3px 12px #0003}
+.app-frame:has(.horizon-home) .topbar {
+  .topbar-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+  .workspace-toolbar-title,.brand {display:none}
+  .finora-scope-toggle {display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    text-align:left;color:var(--text);border:0;background:transparent;padding:0 4px;min-height:36px;font-size:13px;margin:0}
+  .finora-scope-toggle:hover {color:var(--accent)}
+  .finora-more-toggle {display:inline-flex;order:10}
+  .topbar-actions {flex-wrap:wrap;width:auto}
+  &:not(.finora-scope-open) .filter-strip {display:none}
+  &:not(.finora-more-open) :is(#btnReport,#btnWorkspaceFeedback,#btnRefresh,[data-worlds],#btnAlertsPill.clean) {display:none!important}
+  @media(max-width:767px) {
+    .finora-scope-toggle {min-height:44px;font-size:12px}
+    &:not(.finora-more-open) #btnSettingsMobile {display:none}
+    &.finora-more-open .topbar-actions {width:100%}
+  }
+}
+.horizon-kicker {justify-content:flex-end}
+.horizon-kicker>span:first-child {display:none}
+.sheet:has(#createForm) {max-width:460px}
+#createForm {gap:14px}
+#createForm .form-row-2 {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#createForm .form-row-2>div {min-width:0}
+#createForm :is(input:not([type=checkbox]),select,textarea) {min-width:0;width:100%;font-size:16px;min-height:44px}
+#createForm #cAmount {font-weight:600;font-variant-numeric:tabular-nums}
+#createForm .field-label {text-transform:none;letter-spacing:0;font-size:12px}
+#createForm details {border-top:1px solid var(--border)}
+#createForm summary {cursor:pointer;line-height:1.5;font-size:13px;color:var(--muted);padding:13px 0}
+#createForm #cNotes {min-height:68px;margin:0 0 10px}
+#createForm #createErr:empty {display:none}
+#createForm #btnCreateSubmit {min-height:44px}
+@media(max-width:365px){#createForm details .form-row-2 {grid-template-columns:1fr}}
+.app-frame:has(.horizon-home) .topbar.finora-more-open #btnReport {display:inline-flex!important}
+@media(max-width:767px){
+  .app-frame:has(.horizon-home) .topbar .finora-scope-toggle {white-space:normal;overflow-wrap:anywhere;font-size:11px;line-height:1.45}
+  .app-frame:has(.horizon-home) .topbar.finora-more-open #btnWorkspaceFeedback {display:inline-flex}
+}
+@media(max-width:480px){#createForm .form-row-2:has(#cCategory){grid-template-columns:1fr;gap:10px}}
 </style>
 </head>
 <body>
@@ -5394,7 +5440,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         </button>
       <button class="pill finora-scope-toggle" type="button" aria-expanded="false" onclick="toggleFinoraScope(this)">Scope &amp; filters</button>
         <div class="topbar-actions">
-          <button type="button" class="pill active workspace-desktop-add" onclick="document.getElementById('btnFab').click()">＋ Add transaction</button>
+          <button type="button" class="pill workspace-desktop-add" title="Add transaction" aria-label="Add transaction" onclick="document.getElementById('btnFab').click()"><span aria-hidden="true">+</span>Add</button>
           <button class="icon-btn finora-more-toggle" type="button" aria-label="More actions" aria-expanded="false" onclick="toggleFinoraMore(this)">⋯</button>
           <button class="alert-pill-btn clean mobile-guide-btn" id="btnGuideTop" aria-label="Open FINORA Guide" onclick="toggleGuideView()" style="border-color:var(--ai-border);background:var(--ai-soft);color:#C4B5FD;">
             <span>Guide</span>
@@ -17801,30 +17847,46 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const meta = (state.bootstrap && state.bootstrap.metadata) || {};
       const cats = meta.categories || ['Uncategorized'];
       const accs = meta.accounts || [];
-      const today = new Date().toISOString().slice(0, 10);
+      const today = new Date(Date.now()+330*60000).toISOString().slice(0, 10);
 
-      openSheet('New Manual Transaction', `
+      openSheet('Add transaction', `
         <form id="createForm" class="form-grid">
           ${state.workspaceLastEntrySetup&&!state.masked&&!state.bootstrap?.privacy?.hideIncome?'<button type="button" class="pill" onclick="reuseWorkspaceEntrySetup()">Reuse last entry setup</button>':''}
           <div class="form-row-2">
-            <div><label class="field-label">Type</label><select id="cType" required><option value="expense">Expense</option><option value="income">Income</option><option value="refund">Refund</option><option value="investment">Investment / Sweep</option><option value="card_payment">Card Settlement</option><option value="transfer">Internal Transfer</option></select></div>
-            <div><label class="field-label">Amount (₹)</label><input type="number" id="cAmount" step="0.01" min="0.01" placeholder="0.00" required></div>
+            <div><label class="field-label" for="cType">Type</label><select id="cType" required><option value="expense">Expense</option><option value="income">Income</option><option value="refund">Refund</option><option value="investment">Investment / Sweep</option><option value="card_payment">Card Settlement</option><option value="transfer">Internal Transfer</option></select></div>
+            <div><label class="field-label" for="cAmount">Amount (₹)</label><input type="number" id="cAmount" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required></div>
           </div>
-          <div><label class="field-label">Merchant / Payee</label><input type="text" id="cMerchant" placeholder="e.g., Swiggy, Salary, Zerodha" required></div>
+          <div><label class="field-label" for="cMerchant">Merchant or payee</label><input type="text" id="cMerchant" placeholder="Who was it with?" required></div>
           <div class="form-row-2">
-            <div><label class="field-label">Category</label><select id="cCategory">${cats.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('')}</select></div>
-            <div><label class="field-label">Account</label><select id="cAccount"><option value="">Default / Unspecified</option>${accs.map(a => '<option value="' + esc(a.code) + '">' + esc(a.label) + '</option>').join('')}</select></div>
+            <div><label class="field-label" for="cCategory">Category</label><select id="cCategory">${cats.map(c => '<option value="' + esc(c) + '">' + esc(c) + '</option>').join('')}</select></div>
+            <div><label class="field-label" for="cAccount">Account</label><select id="cAccount"><option value="">Default</option>${accs.map(a => '<option value="' + esc(a.code) + '">' + esc(a.label) + '</option>').join('')}</select></div>
           </div>
+          <details id="entryDetails">
+            <summary><span id="entryDay">Today</span> · Date, notes &amp; more</summary>
           <div class="form-row-2">
-            <div><label class="field-label">Date</label><input type="date" id="cDate" value="${today}" required></div>
-            <div><label class="field-label">Budget Month (YYYY-MM)</label><input type="text" id="cBudgetMonth" value="${today.slice(0, 7)}" pattern="\\d{4}-\\d{2}"></div>
+            <div><label class="field-label" for="cDate">Date</label><input type="date" id="cDate" value="${today}" required></div>
+            <div><label class="field-label" for="cBudgetMonth">Budget month</label><input type="text" id="cBudgetMonth" value="${today.slice(0, 7)}" pattern="\\d{4}-\\d{2}"></div>
           </div>
-          <div><label class="field-label" for="cNotes">Notes / Purpose</label><textarea id="cNotes" class="finora-note-editor" rows="4" placeholder="Optional context"></textarea></div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input type="checkbox" id="cRecurring"> Mark as Recurring Commitment</label>
-          <div id="createErr" class="c-expense"></div>
-          <button type="submit" class="btn-primary" id="btnCreateSubmit">Save Transaction</button>
+          <div><label class="field-label" for="cNotes">Notes</label><textarea id="cNotes" class="finora-note-editor" rows="2" placeholder="Optional context"></textarea></div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><input type="checkbox" id="cRecurring"> Recurring commitment</label>
+          </details>
+          <div role="alert" id="createErr" class="c-expense"></div>
+          <button type="submit" class="btn-primary" id="btnCreateSubmit">Save transaction</button>
         </form>
       `);
+
+
+      const dateField=document.getElementById('cDate');
+      const budgetField=document.getElementById('cBudgetMonth');
+      const details=document.getElementById('entryDetails');
+      let budgetEdited=false;
+      budgetField.addEventListener('input',()=>{budgetEdited=true;});
+      dateField.addEventListener('change',()=>{
+        document.getElementById('entryDay').textContent=dateField.value===today?'Today':dateField.value||'Choose date';
+        if(!budgetEdited && dateField.value) budgetField.value=dateField.value.slice(0,7);
+      });
+      details.addEventListener('invalid',()=>{details.open=true;},true);
+      if(window.innerWidth>=768) document.getElementById('cAmount').focus();
 
       document.getElementById('createForm').addEventListener('submit', e => {
         e.preventDefault();
