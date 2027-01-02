@@ -37,6 +37,23 @@ try {
       await horizon.waitFor({ state: 'visible' });
       assert.ok((await horizon.locator('.horizon-headline').innerText()).trim());
       await capture('overview');
+      assert.ok(await page.locator('.app-frame').evaluate(el=>el.classList.contains('sidebar-collapsed')));
+      await horizon.locator('.hz-money.hz-spend').waitFor({state:'visible'});
+      await horizon.locator('#hzCommand').click();
+      const answer=page.locator('.hz-answer');
+      await answer.waitFor({ state:'visible' });
+      const prompt=await answer.locator('strong').innerText();
+      if(width===390) assert.equal(await page.evaluate(()=>document.activeElement.id),'cmd-result-hz-next');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Control+k');
+      await answer.waitFor({ state:'visible' });
+      assert.equal(await answer.locator('strong').innerText(),prompt);
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'cmdPaletteInput');
+      await page.keyboard.press('Escape');
+      await horizon.locator('.hz-money.hz-spend').click();
+      await page.locator('#sheetBackdrop').getByText(/Why This Number.*Net Consumption/i).first().waitFor();
+      await page.locator('#btnCloseSheet').click();
+
       await page.locator('.horizon-footer-bar').getByRole('button', { name: 'Classic Overview', exact: true }).click();
       await page.locator('#workspaceOverviewExtras').waitFor({ state: 'attached' });
       await page.locator('[data-card-key="home_flow_journey"]').waitFor({ state: 'visible' });

@@ -4256,7 +4256,7 @@
       background:radial-gradient(ellipse 66% 39% at 62% 46%,color-mix(in srgb,var(--rim) 17%,transparent),transparent)}
     .horizon-thread {stroke-dasharray:4 996;stroke-linecap:round;filter:drop-shadow(0 0 5px currentColor)}
     @media (prefers-reduced-motion:no-preference) {
-      [data-live-motion="true"] .horizon-thread {animation:finoraThread 14s linear infinite}
+      [data-live-motion="true"]:not([data-hz-density="off"]) .horizon-thread {animation:finoraThread 14s linear infinite}
     }
     @keyframes finoraThread { to {stroke-dashoffset:-1000} }
     .horizon-timeline {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:10px}
@@ -4286,6 +4286,92 @@
       .horizon-node strong {font-size:14px}
       .horizon-footer-bar {padding:4px 10px 32px}
       .horizon-notice {margin-left:0}
+    }
+
+    /* One Horizon prompt opens the same search and assistant as Ctrl / Command K. */
+    .app-frame:has(.horizon-home) .topbar #btnSearch {display:none}
+    .hz-scene {position:relative;display:grid;align-items:center;gap:clamp(20px,5vw,88px);margin:auto 0;padding:clamp(24px,5vh,70px) 0 18px}
+    .hz-scene.has-river {grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+    .hz-scene .horizon-copy {padding:0;margin:0;min-width:0}
+    .hz-scene .horizon-headline {font-size:clamp(30px,3.25vw,52px);font-weight:620;max-width:24ch;line-height:1.12}
+    .hz-scene .horizon-qual {margin:12px 0 19px;max-width:50ch;text-wrap:pretty}
+    .hz-command {width:min(100%,410px);display:flex;align-items:center;text-align:left;gap:12px;
+      padding:11px 15px;border-radius:17px;min-height:58px;cursor:pointer;
+      background:linear-gradient(108deg,color-mix(in srgb,var(--accent) 7%,transparent),var(--surface));
+      border:1px solid color-mix(in srgb,var(--accent) 32%,transparent);color:var(--text);
+      font:600 14px/1.35 var(--font-display);box-shadow:inset 0 1px 0 #ffffff09}
+    .hz-command small {display:block;color:var(--muted);font:400 11px/1.4 var(--font-display);margin-top:2px}
+    .hz-command kbd {color:var(--muted);margin-left:auto;white-space:nowrap;font:500 11px var(--font-display)}
+    .hz-spark {color:var(--accent);font-size:23px;text-shadow:0 0 18px var(--accent)}
+    .hz-command:hover {border-color:var(--accent)}
+    .hz-command:focus-visible,.hz-money:focus-visible,.hz-local-actions button:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+    .hz-scene .horizon-actions {margin-top:15px;gap:4px 12px}
+    .hz-scene .btn-primary {min-height:40px}
+    .hz-answer {margin:3px 5px 9px;padding:14px;font-size:14px;line-height:1.5;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 14px 14px 0}
+    .hz-answer p {color:var(--text);margin:5px 0 12px;font-size:13px}
+    .hz-local-actions {display:flex;flex-wrap:wrap;gap:7px}
+    .hz-local-actions .cmd-item {padding:7px 10px;border-radius:11px;border:1px solid var(--border-hi);background:var(--surface);font-size:12px;min-height:36px;width:auto;color:var(--text)}
+    .hz-local-actions .cmd-item[aria-selected="true"] {border-color:var(--accent);color:var(--accent)}
+    .hz-river {min-width:0;max-width:610px;display:flex;flex-direction:column;gap:7px}
+    .hz-recorded {align-self:center;color:var(--muted);font-size:11px;letter-spacing:.04em}
+    .hz-answer p {overflow-wrap:anywhere}
+    .hz-stream {display:grid;grid-template-columns:minmax(84px,1fr) minmax(46px,1.3fr) minmax(108px,1fr);align-items:center;font-variant-numeric:tabular-nums}
+    .hz-stream svg {contain:size;width:100%;height:100%;min-height:0;overflow:visible;fill:none;stroke:currentColor;pointer-events:none}
+    .hz-source {color:var(--text)}
+    .hz-spend {color:#74ccff}
+    .hz-invest {color:#c2a4ff}
+    .hz-debt {color:#ffc276}
+    .hz-surplus {color:var(--accent)}
+    [data-theme="light"] .hz-spend {color:#096baf}
+    [data-theme="light"] .hz-invest {color:#753abe}
+    [data-theme="light"] .hz-debt {color:#9c4a00}
+    .hz-money {position:relative;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;
+      font:500 12px/1.25 var(--font-display);height:60px;width:100%;border:0;background:none;border-radius:11px;text-align:left;
+      padding:0 0 0 clamp(11px,1.3vw,20px);cursor:pointer}
+    .hz-money strong {font-size:clamp(15px,1.45vw,22px);letter-spacing:-.026em;color:var(--text);max-width:100%;overflow-wrap:anywhere;font-weight:600}
+    .hz-money::before {content:"";position:absolute;top:50%;left:0;transform:translate(-50%,-50%);background:currentColor;
+      width:6px;height:6px;border-radius:50%;box-shadow:0 0 4px currentColor,0 0 13px currentColor}
+    .hz-source.hz-money {padding:0 12px 0 0;align-items:flex-end;text-align:right}
+    .hz-source.hz-money::before {left:100%;width:9px;height:9px}
+    .hz-depth {align-self:center;font-size:12px}
+    .hz-money:is(:hover,:focus-visible) {background:var(--accent-soft)}
+    .hz-pulse {stroke-dasharray:2 98;stroke-width:2.3;stroke-linecap:round;filter:drop-shadow(0 0 4px currentColor);opacity:0}
+    .horizon-stage {--dawn:#75bbc9;--dusk:#7868d3}
+    [data-rhythm="morning"] .horizon-stage {--dawn:#ffc478;--dusk:#30abb3}
+    [data-rhythm="afternoon"] .horizon-stage {--dawn:#45d6ef;--dusk:#517fef}
+    [data-rhythm="evening"] .horizon-stage {--dawn:#ffab6e;--dusk:#a56bf1}
+    .horizon-stage::before {content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+      background:radial-gradient(ellipse 48% 26% at 68% 69%,color-mix(in srgb,var(--dawn) 12%,transparent),transparent),
+        radial-gradient(ellipse 45% 50% at 85% 27%,color-mix(in srgb,var(--dusk) 11%,transparent),transparent)}
+    .horizon-arc-svg {filter:drop-shadow(0 -3px 10px color-mix(in srgb,var(--dawn) 45%,transparent))}
+    .hz-speech {user-select:none;position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;white-space:nowrap}
+    .hz-word {display:inline-block;max-width:100%;overflow-wrap:anywhere}
+    [data-revealing] {cursor:pointer}
+    @media(prefers-reduced-motion:no-preference){
+      [data-live-motion="true"] .hz-word>span {animation:hzInk .16s ease both}
+      [data-live-motion="true"]:not([data-hz-density="off"]) .hz-pulse {animation:hzStream 4.7s linear infinite}
+      [data-live-motion="true"]:not([data-hz-density="off"]) .horizon-stage::before {animation:hzBreathe 15s ease-in-out alternate infinite}
+      [data-live-motion="true"] .hz-command {transition:border-color .25s,box-shadow .25s}
+      [data-live-motion="true"] .hz-command:hover {box-shadow:0 0 24px var(--accent-soft)}
+      [data-live-motion="true"] .my-story-step-card,[data-live-motion="true"] .hz-answer {animation:hzInk .24s ease both}
+    }
+    @keyframes hzStream {0% {opacity:0;stroke-dashoffset:0} 12%,80% {opacity:1} 100% {opacity:0;stroke-dashoffset:-98}}
+    @keyframes hzInk {from {opacity:0}to {opacity:1}}
+    @keyframes hzBreathe {from {opacity:.56;transform:translate3d(-2%,0,0)}to {opacity:1;transform:translate3d(1.5%,1%,0)}}
+    @media(max-width:900px){
+      .hz-scene.has-river {grid-template-columns:1fr;gap:10px}
+      .hz-scene {padding:22px 0 0}
+      .hz-scene .horizon-headline {font-size:clamp(24px,6.5vw,33px);max-width:32ch}
+      .hz-scene .horizon-qual {margin:8px 0 12px}
+      .hz-scene .horizon-actions {margin-top:8px}
+      .hz-command {min-height:48px;padding:8px 12px}
+      .hz-command kbd {display:none}
+      .hz-river {width:100%;margin:auto;gap:0}
+      .hz-money {height:48px;font-size:11px}
+      .hz-money strong {font-size:15px}
+      .hz-depth {padding:3px 0;min-height:34px}
+      .hz-scene+.horizon-arc-wrap {padding-top:35px}
+      .hz-scene+.horizon-arc-wrap .horizon-arc-svg {height:44px}
     }
 
     .my-story-thread {
@@ -5208,7 +5294,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
   <canvas id="cosmicAmbientBg" aria-hidden="true"></canvas>
   <div id="finoraAtmosphereLayer" class="finora-atmosphere-layer" data-atmosphere="unknown" data-motion="static" aria-hidden="true"></div>
   <div id="finoraHorizonRoot" class="finora-horizon-root" data-atmosphere="unknown" data-motion="static" data-visible="false" aria-hidden="true" hidden><div class="finora-horizon-arc"></div></div>
-  <div class="app-frame">
+  <div class="app-frame sidebar-collapsed">
     <aside class="desktop-sidebar" aria-label="Desktop navigation">
       <div class="workspace-sidebar-main">
         <div class="sidebar-brand">
@@ -5217,7 +5303,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <div class="brand-title">FINORA</div>
               <div class="brand-tagline">See Beyond Your Money</div>
             </div>
-            <button type="button" class="sidebar-collapse-btn" id="btnCollapseSidebar" onclick="toggleDesktopSidebar()" title="Collapse or expand sidebar" aria-label="Toggle sidebar width">«</button>
+            <button type="button" class="sidebar-collapse-btn" id="btnCollapseSidebar" onclick="toggleDesktopSidebar()" title="Collapse or expand sidebar" aria-label="Toggle sidebar width" aria-expanded="false">»</button>
           </div>
         </div>
         <nav class="sidebar-nav" id="desktopSidebarNav">
@@ -5643,7 +5729,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       activeDrawerContext: null,
       isRestoringHistory: false,
       historyInitialized: false,
-      sidebarCollapsed: safeStorageGet('finora_sidebar_collapsed') === 'true',
+      sidebarCollapsed: safeStorageGet('finora_sidebar_collapsed') !== 'false',
       navDir: 'tab',
       guideActiveStage: 'understand',
       guideIntentFilter: 'all',
@@ -5799,7 +5885,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     function applyFinancialRhythmTheme(nowInput) {
       const phase = getFinancialRhythmPhase(nowInput);
       if (document && document.documentElement && typeof document.documentElement.setAttribute === 'function') {
-        document.documentElement.setAttribute('data-rhythm', phase);
+        if(document.documentElement.getAttribute?.('data-rhythm')!==phase) document.documentElement.setAttribute('data-rhythm', phase);
       }
       return phase;
     }
@@ -5846,11 +5932,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
     function finoraFocus(el){if(!finoraVisible(el))return false;try{el.focus({preventScroll:true});return document.activeElement===el;}catch(e){return false;}}
     function finoraModalInitial(modal){
+      if(modal.id==='cmdPaletteBackdrop' && modal.dataset?.readFirst==='true') return finoraFocus(modal);
       const target=modal.id==='cmdPaletteBackdrop'?document.getElementById('cmdPaletteInput'):modal.id==='sheetBackdrop'?document.getElementById('btnCloseSheet'):modal.querySelector('.fs-head button');
       return finoraFocus(target)||finoraFocus(finoraFocusable(modal)[0])||finoraFocus(modal);
     }
     function syncFinoraModalFocus(){
       const next=finoraTopModal(),prev=finoraActiveModal;
+      document.getElementById('hzCommand')?.setAttribute('aria-expanded',String(next?.id==='cmdPaletteBackdrop'));
       const trigger=document.getElementById('btnSearch');if(trigger)trigger.setAttribute('aria-expanded',String(next?.id==='cmdPaletteBackdrop'));
       if(next===prev){if(next&&!next.contains(document.activeElement))finoraModalInitial(next);return;}
       const active=document.activeElement;
@@ -5873,7 +5961,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       for(const modal of finoraModalReturns.keys())if(!modal.classList.contains('open'))finoraModalReturns.delete(modal);
       if(next){
         if(!(restore&&next.contains(restore)&&finoraFocus(restore)))finoraModalInitial(next);
-      }else if(!finoraFocus(restore))finoraFocus(document.getElementById('btnSearch'))||finoraFocus(document.getElementById('mainView'));
+      }else if(!finoraFocus(restore))finoraFocus(document.getElementById('hzCommand')||document.getElementById('btnSearch'))||finoraFocus(document.getElementById('mainView'));
     }
     function finoraTrapTab(e,modal){
       const items=finoraFocusable(modal);if(!items.length){e.preventDefault();finoraFocus(modal);return;}
@@ -5983,6 +6071,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       function seedStars() {
         const isMobile = window.innerWidth < 768;
         const density = getAmbientDensity();
+        document.documentElement.setAttribute('data-hz-density',density);
         const count = ({off:[0,0],subtle:[20,44],balanced:[40,90],immersive:[65,150]})[density][isMobile ? 0 : 1];
         const pal = getPalette();
         stars = [];
@@ -6025,7 +6114,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         }
         lastDraw = ts;
 
-        const pal = getPalette();
+        const phase=document.documentElement.getAttribute?.('data-rhythm');
+        const pal=RHYTHM_PALETTES[phase] || getPalette();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, w, h);
 
@@ -6051,6 +6141,24 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           ctx.fillStyle = col;
           ctx.globalAlpha = alpha;
           ctx.fill();
+        }
+        // Reuse the ambient canvas and frame budget. No second animation loop.
+        if(state.homeViewMode==='horizon' && (state.tab==='home'||state.tab==='flow')) {
+          const count=Math.ceil(stars.length/8);
+          for(let i=0;i<count;i++) {
+            const s=stars[i], p=tSec*.31+s.phase;
+            const x=s.x+Math.cos(p*.73)*35, y=s.y+Math.sin(p)*18;
+            const glow=.5+.5*Math.sin(p*1.7);
+            const color=i%3===0?'#ffd392':'#79e5e6';
+            ctx.fillStyle=color;
+            ctx.globalAlpha=.16+.55*glow;
+            ctx.shadowBlur=8+glow*7;
+            ctx.shadowColor=color;
+            ctx.beginPath();
+            ctx.arc(x,y,.8+glow,0,Math.PI*2);
+            ctx.fill();
+          }
+          ctx.shadowBlur=0;
         }
         ctx.globalAlpha = 1;
         rafId = requestAnimationFrame(draw);
@@ -8394,6 +8502,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         else if (state.tab === 'guide') renderGuideTab();
         const mv = document.getElementById('mainView');
         if (mv) {
+          revealFinoraScene(mv);
           const animWrap = mv.querySelector('.view-animate');
           if (animWrap) {
             const dir = state.navDir || 'tab';
@@ -8766,7 +8875,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     }
 
     function updateFilterChip() {
-      const scopeBtn=document.querySelector('.finora-scope-toggle');if(scopeBtn)scopeBtn.textContent=[state.period||'Period',state.viewMode==='budget_month'?'Budget month':state.viewMode==='income_month'?'Income month':'Date (IST)',state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].join(' · ')+' ▾';
+      const scopeBtn=document.querySelector('.finora-scope-toggle');if(scopeBtn)scopeBtn.textContent=[state.period||'Period',state.viewMode==='budget_month'?'Budget month':state.viewMode==='income_month'?'Income month':'Date (IST)',state.filterAccount?(state.masked?'Selected account':getAccountLabelForCode(state.filterAccount)):'All accounts'].join(' · ')+' ▾';
       const chip = document.getElementById('activeFilterChip');
       if (!chip) return;
       const parts = [];
@@ -8845,12 +8954,12 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if(selected!=='all'){const b=buckets.find(x=>x[0]===selected);return '<div class="workspace-account-summary">'+(b?b[3]:[]).map(x=>'<button type="button" onclick="openAccountDetailSheet(\''+escJsAttr(x.accountCode)+'\')"><small>'+esc(x.group||'Account')+'</small><span>'+esc(maskText(x.label||x.accountCode))+'</span><strong>'+esc(fmtAmt(x.currentBalance))+'</strong></button>').join('')+'</div>';}
       return '<div class="workspace-account-summary finora-group-summary">'+buckets.map(([id,label,icon,rows])=>{const currencies=new Set(rows.map(x=>String(x.currency||'INR').toUpperCase()));const values=rows.map(x=>x.currentBalance);const amount=state.masked?'••••':currencies.size>1||values.some(v=>v===null||v===''||!Number.isFinite(Number(v)))?'See accounts':fmtAmt(values.reduce((sum,v)=>sum+Number(v),0),Array.from(currencies)[0]||'INR');return '<button type="button" onclick="setAccountGroupFilter(\''+id+'\')" aria-label="View '+escAttr(label)+'">'+finoraSemanticIcon(icon)+'<span>'+esc(label)+'</span><strong>'+esc(amount)+'</strong><small>'+rows.length+' account'+(rows.length===1?'':'s')+' · View ↗</small></button>';}).join('')+'</div>';
     }
-    function finoraDiscoverAiAllowed(){return Boolean(state.bootstrap&&isAiEnabled()&&!state.masked&&!state.bootstrap.privacy?.hideIncome&&!state.mutationReconcilePending);}
+    function finoraDiscoverAiAllowed(){return Boolean(state.bootstrap&&isAiEnabled()&&!state.masked&&!state.bootstrap.privacy?.hideIncome&&!state.mutationReconcilePending&&!state.bootstrap.isPartialHistory&&!state.workspaceSyncFailed);}
     let finoraDiscoverMode='find';
-    function setFinoraDiscoverMode(mode){
+    function setFinoraDiscoverMode(mode,focusInput=true){
       finoraDiscoverMode=mode==='ask'&&finoraDiscoverAiAllowed()?'ask':'find';
       if(finoraDiscoverMode==='ask'){finoraDiscoveryScope='month';document.getElementById('finoraDiscoverScope').value='month';}
-      const inp=document.getElementById('cmdPaletteInput');if(inp){inp.placeholder=finoraDiscoverMode==='ask'?'Ask about your selected financial period…':'Find transactions, tools or pages…';inp.maxLength=finoraDiscoverMode==='ask'?1000:120;renderCommandPaletteItems(inp.value);inp.focus();}
+      const inp=document.getElementById('cmdPaletteInput');if(inp){inp.placeholder=finoraDiscoverMode==='ask'?'Ask about your selected financial period…':'Find transactions, tools or pages…';inp.maxLength=finoraDiscoverMode==='ask'?1000:120;renderCommandPaletteItems(inp.value);if(focusInput)inp.focus();}
     }
     function syncFinoraDiscoverModes(){
       const allowed=finoraDiscoverAiAllowed();if(!allowed&&finoraDiscoverMode==='ask'){finoraDiscoverMode='find';const inp=document.getElementById('cmdPaletteInput');if(inp){inp.placeholder='Find transactions, tools or pages…';inp.maxLength=120;}}
@@ -12195,8 +12304,11 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         qualification=hideIncome?'Income privacy is active.':filterAccount?'Showing the selected account only.':'Showing transactions for the selected period.';
         ctaLabel='See transactions →'; ctaAction='ledger'; evidence='ledger';
       } else if (forecastAllowed && fc.shortfallRisk) {
-        headline='Your projected balance may fall below the buffer.';
-        qualification=balanceNeedsCheck?balanceNote:'An estimate based on balances and scheduled commitments.';
+        const lowDate=!masked && /^\d{4}-\d{2}-\d{2}$/.test(fc.lowestProjectedDate) &&
+          fc.lowestProjectedDate>=today ? formatShortDayLabel_(fc.lowestProjectedDate) : '';
+        headline='Cash may dip below your buffer'+(lowDate?' on '+lowDate:'')+'.';
+        qualification=balanceNeedsCheck?'Verify your starting balance to check this forecast.':
+          'The forecast includes scheduled payments, expected income and estimated daily spending.';
         ctaLabel='Check forecast →'; ctaAction='plan'; evidence='forecast'; tone='warn';
       } else if (count) {
         headline=paymentSummary;
@@ -12330,9 +12442,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (!horizonCanExplain(currentHorizon())) { slot.replaceChildren(); return; }
       const key=getAiBriefCacheKey(), brief=state.aiBriefCache[key];
       const ready=brief?.source==='gemini' && brief.headline;
-      slot.innerHTML=ready ? '<p><small>AI interpretation · Selected period</small><br>'+esc(brief.headline)+'</p>' :
+      slot.innerHTML=ready ? '<p><small>AI interpretation · Selected period</small><br><span>'+esc(brief.headline)+'</span></p>' :
         state.aiBriefLoading[key] ? 'Reading your selected period…' :
         '<button type="button" class="pill" onclick="requestAiBriefIfNeeded(true)">✦ Explain this period with AI</button>';
+      if(ready)revealFinoraText(slot.querySelector('span'));
     }
 
     function openMyStorySheet(startKey) {
@@ -12414,11 +12527,186 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         <p class="c-muted" style="font-size:10.5px;margin-top:10px;">${esc(formatPeriodLongLabel(state.period))} · ${esc(state.viewMode.replace(/_/g,' '))}</p>
       `);
       renderHorizonInterpretation();
+      revealFinoraText(document.querySelector('.my-story-step-card p'));
+    }
+
+    // A single source for the home prompt, keyboard shortcut and suggested follow-up.
+    function horizonConversation(m, forecast) {
+      const fc=forecast || {};
+      if (m.syncErr) return {title:'What needs refreshing?', detail:m.qualification};
+      if (m.evidence==='review') return {title:'What needs my review?',detail:m.qualification,
+        prompt:'Explain which open checks could change this financial picture. Distinguish missing evidence from confirmed errors.'};
+      if (m.isPartialHistory) return {title:'What’s still loading?',detail:'History and forecasts are still loading. Recorded transactions are available.'};
+      if (m.forecastAllowed && fc.shortfallRisk) {
+        const lowest=fc.lowestProjectedDate;
+        const date=/^\d{4}-\d{2}-\d{2}$/.test(lowest) && lowest>=m.today ? formatShortDayLabel_(lowest) : '';
+        const known=Number.isFinite(fc.lowestProjectedBalance) && Number.isFinite(fc.minOperatingBuffer);
+        const gap=known ? fc.minOperatingBuffer-fc.lowestProjectedBalance : 0;
+        const dates=Array.from(m.groups.keys()).sort();
+        const income=dates.find(d=>m.groups.get(d).some(e=>horizonEventType(e)==='income'));
+        const payments=dates.filter(d=>income && d<income)
+          .reduce((n,d)=>n+m.groups.get(d).filter(e=>horizonEventType(e)==='payment').length,0);
+        const timing=payments && !m.masked ? (payments===1?'One payment is':payments+' payments are')+
+          ' scheduled before the next expected income on '+formatShortDayLabel_(income)+'.':'';
+        let detail=timing || 'The forecast starts with bank cash and includes upcoming payments and estimated spending.';
+        if (date && gap>0 && !m.masked) detail+=' The projected low on '+date+' is '+fmtAmt(gap)+' below the buffer.';
+        if (m.balanceNeedsCheck) detail+=' Verify the starting balance before relying on this estimate.';
+        return {title:'Why might my balance dip?',detail,timing,
+          prompt:'Explain the projected cash buffer dip. Which upcoming commitments and assumptions matter most? Separate verified facts, estimates and missing balance evidence.'};
+      }
+      if (m.evidence==='balance') return {title:'How do I verify my cash?',detail:'Compare the latest balance evidence against the ledger. A recorded transaction alone cannot verify the available balance.',
+        prompt:'What independent balance evidence is missing? Walk me through verifying cash without assuming that an unverified amount is available.'};
+      if (m.evidence==='payments') return {title:'What’s due next?',detail:m.masked?
+        'Open the payment dates to see scheduled items. Amounts and names stay hidden.':
+        m.payDates.map(d=>formatShortDayLabel_(d)+' · '+m.groups.get(d).filter(e=>horizonEventType(e)==='payment')
+          .map(e=>e.label || 'Scheduled payment').join(', ')).join(' / '),
+        prompt:'Summarize the next seven days of scheduled payments. Separate confirmed bills, tentative events and expected income. Explain any uncertainty about available cash.'};
+      if (m.evidence==='surplus') return {title:'What explains the gap?',detail:'The period total takes spending, debt payments and investments out of eligible income. A negative result does not by itself mean a bank overdraft.',
+        prompt:'Explain this period’s operating deficit. Compare spending, debt service, investment timing and income without treating every allocation as consumption.'};
+      if(m.masked || m.hideIncome) return {title:'What can I review privately?',detail:'Check the dates and activity in this period. Amounts protected by your privacy settings stay hidden.'};
+      return {title:'Where did my money go?',detail:'Trace the selected period from income to spending, debt and investments. Card settlements and transfers are separate from purchases.',
+        prompt:'Explain what changed in the selected period and which categories contributed most. Separate purchases from settlements and transfers.'};
+    }
+
+    function activeHorizonContext() {
+      if(!state.bootstrap || !['home','flow'].includes(state.tab) || state.homeViewMode!=='horizon') return null;
+      const m=currentHorizon();
+      return {m,topic:horizonConversation(m,state.bootstrap.forecast)};
+    }
+
+    function horizonDiscoveryRows(context) {
+      const {m,topic}=context;
+      const surplusNote=topic.timing && document.querySelector('.hz-river .hz-surplus') ?
+        'The period surplus only covers activity recorded so far. ':'';
+      const rows=[];
+      function action(id,title,fn) {
+        window._cmdPaletteRegistry[id]=fn;
+        rows.push(`<button type="button" class="cmd-item" role="option" aria-selected="false" id="cmd-result-${id}" data-discovery-id="${id}" onclick="executeCommandPaletteItem('${id}')">${esc(title)}</button>`);
+      }
+      // The first action is always local, including when Enter is pressed on an empty search.
+      action('hz-next',m.ctaLabel,()=>runHorizonAction(currentHorizon().ctaAction));
+      if(m.evidence==='payments' && m.ctaAction!=='payments') action('hz-dates','See scheduled items',openHorizonEvidence);
+      if(m.evidence==='forecast' && m.balanceNeedsCheck) action('hz-verify','Check balances',()=>switchTab('integrity',true));
+      if(m.evidence==='surplus') action('hz-math','See calculation',openHorizonEvidence);
+      if(topic.prompt && horizonCanExplain(m)) {
+        const scope=getAiBriefCacheKey();
+        action('hz-ask','✦ Ask AI to explain',()=>{
+          const live=activeHorizonContext();
+          if(!live || !horizonCanExplain(live.m) || scope!==getAiBriefCacheKey() ||
+              topic.prompt!==live.topic.prompt || state.askBusy) {
+            showToast('info','Context changed','Reopen Find or ask FINORA for the current view.');return;
+          }
+          cancelAskAutoType();
+          state.activeChartContext=null;
+          state.askPromptsHidden=true;
+          openAskFinoraSheet(true);
+          submitAskFinora(topic.prompt);
+        });
+      }
+      return `<section class="hz-answer" role="presentation"><strong>${esc(topic.title)}</strong><p>${esc(surplusNote+topic.detail)}</p>
+        <div class="hz-local-actions">${rows.join('')}</div></section>`;
+    }
+
+    // Use only complete, same-currency, balanced KPI data. Thin luminous paths
+    // connect the labels. The numbers, rather than decorative line widths, carry value.
+    function horizonFlowModel(b,a,m) {
+      if(!b || m.syncErr || m.isPartialHistory || m.masked || m.hideIncome || state.mutationReconcilePending) return null;
+      const scoped=finoraScopedChartRows(b,m.period,state.viewMode,m.filterAccount,m.masked);
+      if(scoped.reason) return null;
+      const v=finoraAllocationModel(a?.kpis);
+      if(!v) return null;
+      const ends=[
+        ['Spent',v.consumption,'netConsumption','spend'],
+        ...(v.debt>0?[['Debt payments',v.debt,'debtService','debt']]:[]),
+        ['Invested',v.investment,'eligibleInvestments','invest'],
+        [v.surplus<0?'Period deficit':'Period surplus',Math.abs(v.surplus),'operatingSurplus',v.surplus<0?'debt':'surplus']
+      ];
+      return {income:v.income,ends};
+    }
+
+    function renderHorizonFlow(model) {
+      if (!model) return '';
+      const rows=model.ends.length, height=rows*60;
+      const paths=model.ends.map(([,value,key,tone],i)=>{
+        if (!value || (key==='operatingSurplus' && tone==='debt')) return '';
+        const path='M0 '+height/2+' C74 '+height/2+' 76 '+(30+i*60)+' 156 '+(30+i*60);
+        return `<g class="hz-${tone}"><path d="${path}" stroke-width="7" opacity=".09"/>
+          <path d="${path}" opacity=".54"/><path class="hz-pulse" pathLength="100" d="${path}" style="animation-delay:-${i*1.13}s"/></g>`;
+      }).join('');
+      const item=([label,value,key,tone])=>`<button type="button" class="hz-money hz-${tone}" onclick="openWhyNumberSheet('${key}')"><span>${esc(label)}</span><strong>${esc(fmtAmt(value))}</strong></button>`;
+      return `<section class="hz-river" aria-label="Money flow for this period">
+        <span class="hz-recorded">Recorded this period</span>
+        <div class="hz-stream">
+          ${item(['Income',model.income,'eligibleIncome','source'])}
+          <svg viewBox="0 0 156 ${height}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>
+          <div>${model.ends.map(item).join('')}</div>
+        </div>
+        <button type="button" class="horizon-link-btn hz-depth" onclick="switchTab('analytics',true);scrollToAnalyticsCard('flow_canvas_v8',true)">Explore cash flow →</button>
+      </section>`;
+    }
+
+    // Animate text in place. Full text stays available to assistive technology and
+    // reserves its final footprint so a tap never lands on a moving control.
+    function revealFinoraText(el,delay=0) {
+      if(!el || !el.isConnected || el.childElementCount || !isLiveMotionEnabled() ||
+         document.visibilityState==='hidden' || el.dataset.revealing) return;
+      const copy=el.textContent;
+      if(!copy || copy.length>320 || !el.animate) return;
+      const chars=typeof Intl.Segmenter==='function'
+        ? Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(copy),s=>s.segment)
+        : Array.from(copy);
+      const step=Math.min(21,930/chars.length);
+      const fragment=document.createDocumentFragment();
+      const spoken=document.createElement('span');
+      spoken.className='hz-speech'; spoken.textContent=copy; fragment.append(spoken);
+      const visual=document.createElement('span');visual.setAttribute('aria-hidden','true');
+      let word;
+      chars.forEach((char,i)=>{
+        if(/\s/.test(char)){visual.append(char);word=null;return;}
+        if(!word){word=document.createElement('span');word.className='hz-word';visual.append(word);}
+        const unit=document.createElement('span');
+        unit.textContent=char;
+        unit.style.animationDelay=(delay+i*step)+'ms';
+        word.append(unit);
+      });
+      fragment.append(visual);
+      el.dataset.revealing='true';
+      el.replaceChildren(fragment);
+      function finish(){
+        clearTimeout(timer);
+        el.removeEventListener('click',finish);
+        if(visual.parentNode===el) el.textContent=copy;
+        delete el.dataset.revealing;
+      }
+      const timer=setTimeout(finish,delay+chars.length*step+200);
+      el.addEventListener('click',finish,{once:true});
+    }
+
+    let lastFinoraScene='';
+    function revealFinoraScene(main) {
+      if(!main?.querySelector || !isLiveMotionEnabled()) return;
+      const scene=[state.tab,state.homeViewMode,state.period,state.viewMode,state.filterAccount,state.bootstrap?.isPartialHistory].join('|');
+      const isNew=lastFinoraScene!==scene;
+      lastFinoraScene=scene;
+      if(!isNew)return;
+      const root=main.querySelector('.view-animate') || main;
+      if(root.animate)root.animate([{opacity:.48},{opacity:1}],{duration:280,easing:'ease-out'});
+      const headline=main.querySelector('.horizon-headline');
+      if(headline){
+        // Urgent messages are fully readable immediately.
+        if(headline.dataset.tone!=='warn')revealFinoraText(headline);
+        revealFinoraText(main.querySelector('.horizon-qual'),headline.dataset.tone==='warn'?30:340);
+      }else{
+        revealFinoraText(main.querySelector('.story-header-title span, .workspace-heading h2, .trust-hero-card h3, .guide-hero h2') ||
+          document.getElementById('workspaceToolbarTitle'));
+      }
     }
 
     function renderHorizonHome(a) {
       const m=currentHorizon(a);
       const rim=document.getElementById('finoraHorizonRoot')?.style?.getPropertyValue?.('--finora-horizon-rim');
+      const topic=horizonConversation(m,state.bootstrap.forecast);
+      const flow=horizonFlowModel(state.bootstrap,a,m);
       const keepClassic=hasLegacyOverviewCustomization() && !hasExplicitStartViewPref();
       const markers=m.markers.map(mk=>`
         <button class="horizon-node ${mk.isToday?'is-today':''}" type="button"
@@ -12438,13 +12726,20 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
           <section class="horizon-stage" aria-label="Horizon overview">
             <div class="horizon-kicker"><span>${esc(formatPeriodLongLabel(m.period))} · ${esc(state.viewMode.replace(/_/g,' '))} · ${esc(scope)}</span>
               <span>${esc(status)}</span></div>
+            <div class="hz-scene${flow?' has-river':''}">
             <div class="horizon-copy">
-              <h2 class="horizon-headline" aria-live="polite">${esc(m.headline)}</h2>
-              <p class="horizon-qual">${esc(m.qualification)}</p>
+              <h2 class="horizon-headline" data-tone="${m.tone}" aria-live="polite">${esc(m.headline)}</h2>
+              <p class="horizon-qual">${esc(topic.timing ? topic.timing+(m.balanceNeedsCheck?' Verify your starting balance.':'') : m.qualification)}</p>
+              <button type="button" class="hz-command" id="hzCommand" aria-haspopup="dialog" aria-expanded="false"
+                aria-controls="cmdPaletteBackdrop" aria-keyshortcuts="Control+K Meta+K" onclick="openCommandPalette(true)">
+                <span aria-hidden="true" class="hz-spark">✦</span><span>${esc(topic.title)} <small>Find or ask FINORA</small></span><kbd>Ctrl / ⌘ K</kbd>
+              </button>
               <div class="horizon-actions">
                 <button id="horizonPrimary" type="button" class="btn-primary" onclick="runHorizonAction('${m.ctaAction}')">${esc(m.ctaLabel)}</button>
                 ${showEvidence?`<button id="horizonProof" type="button" class="horizon-link-btn" onclick="openHorizonEvidence()">${explainLabel} ↗</button>`:''}
               </div>
+            </div>
+            ${renderHorizonFlow(flow)}
             </div>
             <div class="horizon-arc-wrap">
               <svg class="horizon-arc-svg" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
@@ -19316,16 +19611,24 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if(!backdrop?.classList.contains('open'))return;
       if(window.innerWidth<=600&&vv){backdrop.style.height=vv.height+'px';backdrop.style.top=vv.offsetTop+'px';}else{backdrop.style.height='';backdrop.style.top='';}
     }
-    function openCommandPalette() {
+    function openCommandPalette(fromHorizon=false) {
       const backdrop=document.getElementById('cmdPaletteBackdrop'),inp=document.getElementById('cmdPaletteInput');
       if(!backdrop||!inp||backdrop.classList.contains('open'))return;
+      // Tapping the prompt should leave the explanation visible above the phone keyboard.
+      const readFirst=fromHorizon && window.innerWidth<=900;
+      backdrop.setAttribute('data-read-first',String(readFirst));
       discoveryFocus=document.activeElement;finoraDiscoveryScope='month';finoraDiscoveryKind='All';
+      const context=activeHorizonContext();
+      const intro=backdrop.querySelector?.('.finora-discover-intro');
+      if(intro) intro.textContent=context?context.m.headline:'Find information, explore your finances or take the next step.';
       document.getElementById('finoraDiscoverScope').value='month';syncFinoraIdentity();
       backdrop.classList.add('open');inp.setAttribute('aria-expanded','true');syncOverlayBodyClass();
-      inp.value='';finoraDiscoverMode='find';setFinoraDiscoverMode('find');finoraDiscoveryViewport();
+      inp.value='';finoraDiscoverMode='find';setFinoraDiscoverMode('find',!readFirst);finoraDiscoveryViewport();
+      if(context)revealFinoraText(backdrop.querySelector?.('.hz-answer p'));
       window.visualViewport?.addEventListener('resize',finoraDiscoveryViewport);
       window.visualViewport?.addEventListener('scroll',finoraDiscoveryViewport);
-      inp.focus();
+      if(readFirst)finoraFocus(document.getElementById('cmd-result-hz-next')||backdrop);
+      else inp.focus();
     }
     function closeCommandPalette() {
       const backdrop=document.getElementById('cmdPaletteBackdrop');if(!backdrop?.classList.contains('open'))return;
@@ -19499,6 +19802,8 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         prompts.push('Which patterns in this account deserve a closer look, and what alternative explanations should I consider?');
         prompts.push('What change would be worth investigating first in this account, given the available records?');
       }
+      const context=activeHorizonContext();
+      if (context && context.topic.prompt && horizonCanExplain(context.m)) attention.unshift(context.topic.prompt);
       return Array.from(new Set([...attention.slice(0,1),...prompts])).slice(0,4);
     }
     function renderCommandPaletteItems(rawQuery){
@@ -19506,7 +19811,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       syncFinoraDiscoverModes();
       if(finoraDiscoverMode==='ask'){
         const q=String(rawQuery||'').trim().slice(0,1000),questions=q?[q]:finoraDiscoverPrompts();
-        const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');if(scopeLabel)scopeLabel.textContent=[state.period,state.viewMode==='income_month'?'Income month':state.viewMode==='budget_month'?'Budget month':'Calendar month',state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].join(' · ');
+        const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');if(scopeLabel)scopeLabel.textContent=[state.period,state.viewMode==='income_month'?'Income month':state.viewMode==='budget_month'?'Budget month':'Calendar month',state.filterAccount?(state.masked?'Selected account':getAccountLabelForCode(state.filterAccount)):'All accounts'].join(' · ');
         window._cmdPaletteRegistry=Object.create(null);
         list.innerHTML='<div class="finora-ask-mode-note">Explore a decision, challenge an assumption or investigate a risk. Review before sending.</div>'+questions.map((question,i)=>{const id='ask-mode-'+i;window._cmdPaletteRegistry[id]=()=>finoraDiscoverAsk(question);return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+id+'" data-discovery-id="'+id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+id+'\')">'+finoraSemanticIcon('ask')+'<strong>'+esc(question)+'</strong><span aria-hidden="true">↗</span></button>';}).join('');
         const items=Array.from(list.querySelectorAll('[data-discovery-id]'));finoraDiscoveryActive=items.length?0:-1;syncFinoraDiscoveryActive(items);return;
@@ -19517,18 +19822,20 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const hits=(finoraDiscoveryKind==='All'?ranked:discoveryRank(index.filter(x=>x.kind===finoraDiscoveryKind),q,state.masked,40)).slice(0,40);
       const icons={Pages:'↗',Charts:'▥',Tools:'◇',Merchants:'◉',Transactions:'↔',Categories:'▤',Accounts:'▣',Commitments:'◷'};
       const scopeLabel=document.getElementById('finoraDiscoverScopeLabel');
-      if(scopeLabel)scopeLabel.textContent=[finoraDiscoveryScope==='history'?'All loaded history':state.period,state.viewMode==='income_month'?'Income month':state.viewMode==='budget_month'?'Budget month':'Calendar month',state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts'].filter(Boolean).join(' · ');
+      if(scopeLabel)scopeLabel.textContent=[finoraDiscoveryScope==='history'?'All loaded history':state.period,state.viewMode==='income_month'?'Income month':state.viewMode==='budget_month'?'Budget month':'Calendar month',state.filterAccount?(state.masked?'Selected account':getAccountLabelForCode(state.filterAccount)):'All accounts'].filter(Boolean).join(' · ');
       window._cmdPaletteRegistry=Object.create(null);
       const row=(x,label)=>{window._cmdPaletteRegistry[x.id]=x.fn;return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+x.id+'" data-discovery-id="'+x.id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+x.id+'\')"><span class="cmd-result-icon" aria-hidden="true">'+icons[x.kind]+'</span><div style="min-width:0;flex:1"><strong>'+esc(label||x.title)+'</strong><div class="c-muted" style="font-size:11px">'+esc(x.kind+' · '+x.sub)+'</div></div>'+(x.amount!==null?'<span class="num">'+esc(fmtAmt(x.amount,x.currency))+'</span>':'')+'<span class="c-muted" aria-hidden="true">↗</span></button>';};
       let output=state.bootstrap?.isPartialHistory?'<p class="c-muted" style="padding:6px 10px">History is still loading; results may be incomplete. Reopen search after sync.</p>':'';
       if(!q){
+        const context=finoraDiscoveryScope==='month'?activeHorizonContext():null;
+        if(context) output+=horizonDiscoveryRows(context);
         const quick=finoraDiscoverShortcuts(state.tab);
-        const askRows=finoraDiscoverAiAllowed()?finoraDiscoverPrompts().slice(0,2).map((question,i)=>{
+        const askRows=!context&&finoraDiscoverAiAllowed()?finoraDiscoverPrompts().slice(0,2).map((question,i)=>{
           const id='discover-prompt-'+i;
           window._cmdPaletteRegistry[id]=()=>finoraDiscoverAsk(question);
           return '<button type="button" role="option" aria-selected="false" id="cmd-result-'+id+'" data-discovery-id="'+id+'" class="cmd-item" onclick="executeCommandPaletteItem(\''+id+'\')">'+finoraSemanticIcon('ask')+'<div class="finora-discover-row-copy"><strong>'+esc(question)+'</strong><div class="c-muted">Prepare question · review before sending</div></div><span aria-hidden="true">↗</span></button>';
         }).join(''):'';
-        const askSection=askRows?'<div class="cmd-section-lbl">Ask FINORA · Suggested for this page</div>'+askRows:'<div class="finora-discover-context">Local discovery is available. Ask FINORA requires AI to be enabled and an eligible privacy and sync state.</div>';
+        const askSection=context?'':askRows?'<div class="cmd-section-lbl">Ask FINORA · Suggested for this page</div>'+askRows:'<div class="finora-discover-context">Local discovery is available. Ask FINORA requires AI to be enabled and an eligible privacy and sync state.</div>';
         output+='<div class="cmd-section-lbl">Explore this workspace</div><div class="cmd-quick-grid">'+quick.map(([title,label])=>{const x=index.find(y=>y.title===title);return x?row(x,label):'';}).join('')+'</div>'+askSection+'<div class="cmd-section-lbl">Go to</div>'+index.filter(x=>x.kind==='Pages'&&!quick.some(y=>y[0]===x.title)).map(x=>row(x)).join('')+'<div class="cmd-section-lbl">More tools</div>'+index.filter(x=>(x.kind==='Tools'||x.kind==='Charts')&&!quick.some(y=>y[0]===x.title)).map(x=>row(x)).join('');
       }else{
         output+='<div class="quick-chip-bar" role="presentation">'+kinds.map(k=>'<button type="button" class="pill '+(finoraDiscoveryKind===k?'active':'')+'" onclick="setDiscoveryKind(\''+k+'\')">'+k+'</button>').join('')+'</div>';
@@ -19568,7 +19875,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const next=eligible?(f.upcomingEvents||[]).filter(e=>e.kind==='commitment').sort((x,y)=>String(x.date).localeCompare(String(y.date)))[0]:null;
       const prev=a?.previousEquivalentKpis,comparable=a?.comparisonMeta?.hasBaseline&&Number.isFinite(prev?.netConsumption)&&prev.netConsumption>0&&Number.isFinite(k.netConsumption);
       const change=comparable?((k.netConsumption-prev.netConsumption)/prev.netConsumption*100):null;
-      openSheet('Morning brief','<p class="c-muted">'+esc(state.period)+' · '+esc(state.viewMode)+' · '+esc(state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts')+' · Loaded snapshot</p><div class="hero-val num">'+esc(eligible?fmtAmt(sb.safeDailyAllowance):'Unavailable for this scope')+'</div><div class="c-muted">Safe Daily estimate, not a spending guarantee</div><div class="kv"><span>Operating consumption</span><strong>'+esc(fmtAmt(k.netConsumption))+'</strong></div><div class="kv"><span>Comparable spending change</span><strong>'+esc(state.masked||change===null?'Unavailable':(change>0?'+':'')+change.toFixed(1)+'%')+'</strong></div><div class="kv"><span>Recorded investments</span><strong>'+esc(fmtAmt(k.eligibleInvestments))+'</strong></div><div class="kv"><span>Next confirmed commitment</span><span>'+esc(next?next.label+' · '+next.date+' · '+fmtAmt(Math.abs(next.amount)):'Unavailable for this scope')+'</span></div><div class="kv"><span>Urgent checks (all accounts)</span><span>'+esc(dq.urgentActionableCount??'Unavailable')+'</span></div><p class="c-muted">Check freshness in the header. No email is sent and no historical snapshot is stored.</p>','<button class="pill" onclick="closeSheet();switchTab(\'planning\',true)">Explore plan</button>');
+      openSheet('Morning brief','<p class="c-muted">'+esc(state.period)+' · '+esc(state.viewMode)+' · '+esc(state.filterAccount?(state.masked?'Selected account':getAccountLabelForCode(state.filterAccount)):'All accounts')+' · Loaded snapshot</p><div class="hero-val num">'+esc(eligible?fmtAmt(sb.safeDailyAllowance):'Unavailable for this scope')+'</div><div class="c-muted">Safe Daily estimate, not a spending guarantee</div><div class="kv"><span>Operating consumption</span><strong>'+esc(fmtAmt(k.netConsumption))+'</strong></div><div class="kv"><span>Comparable spending change</span><strong>'+esc(state.masked||change===null?'Unavailable':(change>0?'+':'')+change.toFixed(1)+'%')+'</strong></div><div class="kv"><span>Recorded investments</span><strong>'+esc(fmtAmt(k.eligibleInvestments))+'</strong></div><div class="kv"><span>Next confirmed commitment</span><span>'+esc(next?next.label+' · '+next.date+' · '+fmtAmt(Math.abs(next.amount)):'Unavailable for this scope')+'</span></div><div class="kv"><span>Urgent checks (all accounts)</span><span>'+esc(dq.urgentActionableCount??'Unavailable')+'</span></div><p class="c-muted">Check freshness in the header. No email is sent and no historical snapshot is stored.</p>','<button class="pill" onclick="closeSheet();switchTab(\'planning\',true)">Explore plan</button>');
     }
     function openFinoraCheckup(){
       const b=state.bootstrap||{},a=getActiveAnalytics(),r=finoraRatios(a?.kpis,a?.wealth),hide=b.privacy?.hideIncome||state.masked;
@@ -19577,7 +19884,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       const delta=!hide&&!state.filterAccount&&!b.isPartialHistory?finoraWealthDelta(b.accounts?.netWorthStoryline?.history):null;
       const wealthHtml=delta?'<h3>Net worth movement · '+esc(delta.from)+' → '+esc(delta.to)+'</h3><p class="c-muted">Reconstructed ledger positions, not market-value or daily snapshots.</p><div class="kv"><span>Liquid assets change</span><strong>'+esc(fmtAmt(delta.liquid))+'</strong></div><div class="kv"><span>Tracked contribution change</span><strong>'+esc(fmtAmt(delta.investments))+'</strong></div><div class="kv"><span>Liability reduction</span><strong>'+esc(fmtAmt(delta.liabilityReduction))+'</strong></div><div class="kv"><span>Net movement</span><strong>'+esc(fmtAmt(delta.total))+'</strong></div>':'';
       const recurring=finoraRecurring(history).slice(0,20).map(x=>'<div class="kv"><span>'+esc(x.merchant)+'<small class="c-muted" style="display:block">'+esc(x.date)+(x.previousDate?' vs '+esc(x.previousDate):' · No earlier month charge')+'</small></span><strong>'+esc(fmtAmt(x.last,x.currency))+(x.previous!==null?' <small class="c-muted">vs '+esc(fmtAmt(x.previous,x.currency))+'</small>':'')+'</strong></div>').join('');
-      openSheet('Financial checkup','<p class="c-muted">Selected period · '+esc(state.period)+' · '+esc(state.filterAccount?getAccountLabelForCode(state.filterAccount):'All accounts')+'</p><div class="kv"><span>Consumption / income</span><strong>'+pct(r.consumption)+'</strong></div><div class="kv"><span>Investment / income</span><strong>'+pct(r.investment)+'</strong></div><div class="kv"><span>Operating surplus / income</span><strong>'+pct(r.retention)+'</strong></div><div class="kv"><span>Debt service / income</span><strong>'+pct(r.debt)+'</strong></div><div class="kv"><span>Committed-expense reserve</span><strong>'+esc(hide||state.filterAccount||r.runway===null?'Unavailable':r.runway.toFixed(1)+' months')+'</strong></div>'+wealthHtml+'<h3>Recorded recurring charges</h3><p class="c-muted">Latest flagged charge vs earlier calendar month, across loaded history. Not proof of a price change or renewal date.'+(b.isPartialHistory?' History incomplete.':'')+'</p>'+(recurring||'<p class="c-muted">No flagged recurring consumption found.</p>')+'<button class="pill" onclick="closeSheet();switchTab(\'accounts\',true);scrollToAnalyticsCard(\'acc_networth\')">Net worth history</button> <button class="pill" onclick="openFinoraCalculators()">Financial calculators</button> <button class="pill" onclick="openFinoraProtection()">Protection &amp; rewards</button>');
+      openSheet('Financial checkup','<p class="c-muted">Selected period · '+esc(state.period)+' · '+esc(state.filterAccount?(state.masked?'Selected account':getAccountLabelForCode(state.filterAccount)):'All accounts')+'</p><div class="kv"><span>Consumption / income</span><strong>'+pct(r.consumption)+'</strong></div><div class="kv"><span>Investment / income</span><strong>'+pct(r.investment)+'</strong></div><div class="kv"><span>Operating surplus / income</span><strong>'+pct(r.retention)+'</strong></div><div class="kv"><span>Debt service / income</span><strong>'+pct(r.debt)+'</strong></div><div class="kv"><span>Committed-expense reserve</span><strong>'+esc(hide||state.filterAccount||r.runway===null?'Unavailable':r.runway.toFixed(1)+' months')+'</strong></div>'+wealthHtml+'<h3>Recorded recurring charges</h3><p class="c-muted">Latest flagged charge vs earlier calendar month, across loaded history. Not proof of a price change or renewal date.'+(b.isPartialHistory?' History incomplete.':'')+'</p>'+(recurring||'<p class="c-muted">No flagged recurring consumption found.</p>')+'<button class="pill" onclick="closeSheet();switchTab(\'accounts\',true);scrollToAnalyticsCard(\'acc_networth\')">Net worth history</button> <button class="pill" onclick="openFinoraCalculators()">Financial calculators</button> <button class="pill" onclick="openFinoraProtection()">Protection &amp; rewards</button>');
     }
     function finoraLoan(p,rate,payment,extra){
       if(![p,rate,payment,extra].every(Number.isFinite)||p<=0||rate<0||rate>100||payment<=0||extra<0)return null;
@@ -20204,7 +20511,11 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
       const lastMsg = state.askThread[state.askThread.length - 1];
       if (!instantLast && lastMsg && lastMsg.role === 'assistant' && lastMsg.data) {
-        streamWordsIntoElement(document.getElementById('askLatestVerdict'), lastMsg.data.verdict || '', false);
+        const verdict=document.getElementById('askLatestVerdict');
+        if(verdict){
+          verdict.textContent=maskText(lastMsg.data.verdict || '');
+          revealFinoraText(verdict);
+        }
       }
       const scroller = document.getElementById('askScrollArea') || document.getElementById('sheetBody');
       if (scroller && state.askPromptsHidden) scroller.scrollTop = scroller.scrollHeight;
@@ -21584,22 +21895,16 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
     // ========================================================================
     function getSourceTransactionsForMetric(metricKey) {
       const txns = (state.bootstrap && state.bootstrap.transactions) || [];
-      const activePeriodTxns = txns.filter(t => !t.isExcluded && getTxnPeriodForView(t) === state.period);
-      if (metricKey === 'eligibleIncome') {
-        return activePeriodTxns.filter(t => t.txnType === 'income' && !t.isInternalTransfer && t.category.toLowerCase() !== 'reimbursements & allowances' && t.category.toLowerCase() !== 'family & household' && t.category.toLowerCase() !== 'transfers' && t.category.toLowerCase() !== 'opening balance');
-      }
-      if (metricKey === 'netConsumption') {
-        return activePeriodTxns.filter(t => ['consumption', 'refund'].includes(classifyClientTxn(t)));
-      }
-      if (metricKey === 'eligibleInvestments') {
-        return activePeriodTxns.filter(t => t.isInvestment || t.txnType === 'investment');
-      }
-      if (metricKey === 'debtService') {
-        return activePeriodTxns.filter(t => t.txnType === 'expense' && t.category.toLowerCase() === 'debt service');
-      }
-      if (metricKey === 'operatingSurplus' || metricKey === 'retainedCash') {
-        return activePeriodTxns.filter(t => !t.isCardPayment && !t.isInternalTransfer);
-      }
+      const account=String(state.filterAccount||'').trim().toLowerCase();
+      const activePeriodTxns=txns.filter(t=>!t.isExcluded && !isDuplicateOrRejectedTxn(t) &&
+        getTxnPeriodForView(t)===state.period && (!account || String(t.accountCode||'').trim().toLowerCase()===account));
+      const retained=['eligible_income','consumption','refund','debt_service'];
+      const classes={
+        eligibleIncome:['eligible_income'], netConsumption:['consumption','refund'],
+        eligibleInvestments:['investment'], debtService:['debt_service'],
+        operatingSurplus:[...retained,'investment'], retainedCash:retained
+      }[metricKey];
+      if (classes) return activePeriodTxns.filter(t=>classes.includes(classifyClientTxn(t)));
       return activePeriodTxns.slice(0, 15);
     }
 
@@ -21647,6 +21952,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             ['= Net Consumption', fmtAmt(k.netConsumption)]
           ],
           note: 'Credit card purchases count once when made; card bill repayments are excluded here.'
+        },
+        debtService: {
+          title: 'Debt payments',
+          value: fmtAmt(k.debtService),
+          formula: 'Sum of debt service recorded in the selected period and account scope.',
+          inputs: [['Debt service',fmtAmt(k.debtService)]],
+          note: 'Loan payments are shown separately from purchases.'
         },
         eligibleInvestments: {
           title: 'Investments & Sweeps',
@@ -21717,21 +22029,22 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       };
 
       const m = metaMap[metricKey] || metaMap.operatingSurplus;
-      const srcTxns = getSourceTransactionsForMetric(metricKey).slice(0, 12);
+      const sources = getSourceTransactionsForMetric(metricKey);
+      const srcTxns = sources.slice(0,12);
       const inputsHtml = (m.inputs || []).map(pair => '<div class="kv"><span>' + esc(pair[0]) + '</span><strong class="num">' + esc(pair[1]) + '</strong></div>').join('');
       const txnsHtml = srcTxns.map(t => {
         const cls = t.txnType === 'income' || t.txnType === 'refund' ? 'c-income' : (t.txnType === 'investment' ? 'c-invest' : 'c-expense');
         return '<div class="row-item" onclick="openTxnDetailSheet(\'' + escJsAttr(t.transactionId) + '\')">' +
           '<div class="row-main"><div class="row-title">' + esc(t.merchant) + '</div><div class="row-sub">' + esc(t.date) + ' · ' + esc(t.category) + ' · ' + esc(t.transactionId) + '</div></div>' +
           '<div class="row-amt num ' + cls + '">' + fmtAmt(t.signedAmount, t.currency) + '</div></div>';
-      }).join('') || '<div class="c-muted">Derived from Config live account balances &amp; historical totals.</div>';
+      }).join('') || '<div class="c-muted">No matching transactions in this selection.</div>';
 
       openSheet(
         'Why This Number? — ' + m.title,
         `
           <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px;">
             <div class="hero-val num c-teal">${esc(m.value)}</div>
-            <span class="chapter-chip what">Verified Ledger</span>
+            <span class="chapter-chip what">Calculation</span>
           </div>
           <div class="story-box" style="margin-bottom:10px;">
             <div class="story-box-title">Formula</div>
@@ -21743,7 +22056,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             ${inputsHtml}
           </div>
           <div class="story-box">
-            <div class="story-box-title">Supporting Transactions (${srcTxns.length}${srcTxns.length >= 12 ? '+' : ''})</div>
+            <div class="story-box-title">Supporting Transactions (${sources.length>12?'12 of ':''}${sources.length})</div>
             <div class="list">${txnsHtml}</div>
           </div>
         `,

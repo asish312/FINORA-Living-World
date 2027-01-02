@@ -3306,6 +3306,44 @@ function testHorizonCheckpoint4Acceptance() {
   assert.match(mixed.headline,/One payment/);
   assert.equal(mixed.groups.get('2027-01-03').length,2);
 
+  // The home prompt, Cmd/Ctrl+K and recorded flow use the same scope and privacy.
+  sandbox.state={viewMode:'budget_month'};
+  sandbox.fmtAmt=v=>'INR '+v;
+  sandbox.esc=String;
+  for (const [from,to] of [
+    ['horizonConversation','activeHorizonContext'],['finoraScopedChartRows','finoraRecordedOutflowModel'],
+    ['finoraAllocationModel','renderFinoraAllocationHorizon'],['horizonFlowModel','revealFinoraText']
+  ]) {
+    const start=html.indexOf('function '+from+'('), end=html.indexOf('function '+to+'(');
+    assert.ok(start>0 && end>start);
+    vm.runInContext(html.slice(start,end),sandbox);
+  }
+  const fc={...sampleBootstrap.forecast,shortfallRisk:true,lowestProjectedDate:'2027-01-25',
+    lowestProjectedBalance:700,minOperatingBuffer:1300};
+  const risk=sandbox.buildHorizonModel({...sampleBootstrap,forecast:fc},{},{today:'2027-01-02'});
+  const answer=sandbox.horizonConversation(risk,fc);
+  assert.match(answer.detail,/3 payments.*expected income on 29 Jan/);
+  assert.match(answer.detail,/INR 600 below/);
+  assert.match(answer.detail,/Verify/);
+  assert.doesNotMatch(sandbox.horizonConversation({...risk,masked:true},fc).detail,/INR|29 Jan|Utility/);
+  assert.match(sandbox.horizonConversation(mUrgent,fc).title,/review/);
+  assert.doesNotMatch(sandbox.horizonConversation(mMasked,fc).detail,/Utility|Loan/);
+  const amounts={eligibleIncome:500,netConsumption:245,debtService:25,eligibleInvestments:50,operatingSurplus:180};
+  const boot={transactions:[{period:'2027-01',currency:'INR',accountCode:'a'},{period:'2027-01',currency:'USD',accountCode:'b'}]};
+  const flow=(scope={},changes={})=>sandbox.horizonFlowModel(boot,{kpis:{...amounts,...changes}},{...risk,filterAccount:'A',...scope});
+  assert.deepStrictEqual(Array.from(flow().ends,x=>x[1]),[245,25,50,180]);
+  for(const bad of [{masked:true},{hideIncome:true},{isPartialHistory:true},{syncErr:true},
+    {filterAccount:''},{filterAccount:'b'},{period:'2026-12'}]) assert.equal(flow(bad),null);
+  assert.equal(flow({},{operatingSurplus:90}),null);
+  assert.equal(flow({},{eligibleIncome:0}),null);
+  const deficit=sandbox.renderHorizonFlow(flow({},{netConsumption:500,operatingSurplus:-75}));
+  assert.match(deficit,/Period deficit/);
+  assert.equal((deficit.match(/class="hz-pulse"/g)||[]).length,3,'A deficit is not an income allocation');
+  sandbox.state.mutationReconcilePending=true;
+  assert.equal(flow(),null);
+  console.log('[PASS] Contextual forecast, recorded flow, account scope, privacy and sync guards');
+
+
   console.log('[PASS] Checkpoint 4 Horizon acceptance tests (priority order, privacy, partial load, history, negative surplus, labels)');
 }
 testHorizonCheckpoint4Acceptance();
