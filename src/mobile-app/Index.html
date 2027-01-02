@@ -12618,6 +12618,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       applyWorkspaceAnalyticsFocus(key);
       if (typeof syncFinancialHorizon === 'function') syncFinancialHorizon();
       pushNavHistory({trail:[{label:'Insights',tab:'analytics',cardKey:''},{label:g.label,tab:'analytics',cardKey:key}],cardKey:key,label:g.label,drawer:null});
+      if(state.echartsReady&&window.echarts)initChartsForActiveTab('all');
       scrollToAnalyticsCard(key);
     }
     function scrollToAnalyticsCard(cardKey,focusCard=false) {
@@ -12630,7 +12631,10 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       if (el.classList.contains('is-collapsed')) {
         toggleCardCollapse(cardKey, true);
       }
-      if(state.tab==='analytics'&&state.echartsReady&&window.echarts&&!el.classList.contains('is-collapsed'))initChartsForActiveTab(cardKey);
+      if(state.tab==='analytics'&&state.echartsReady&&window.echarts&&!el.classList.contains('is-collapsed')){
+        const grpKeys = workspaceAnalyticsGroup(cardKey).keys;
+        initChartsForActiveTab(grpKeys.length > 1 ? 'all' : cardKey);
+      }
       if(focusCard){el.setAttribute('tabindex','-1');const heading=el.querySelector('.card-title,.story-chapter-head strong');if(!el.hasAttribute('aria-label'))el.setAttribute('aria-label',heading?.textContent.trim()||(cardKey==='home_flow_journey'?'Money Flow Journey':getTabDisplayName(state.tab)+' visualization'));finoraFocus(el);}
       el.scrollIntoView({ behavior: focusCard||prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
     }
@@ -13094,46 +13098,36 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       }
       if (state.tab !== 'analytics') return;
 
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_canvas_v8')) || targetKey === 'flow_canvas_v8') && !isCardCollapsed('flow_canvas_v8', false)) {
+      const activeGroupKeys = workspaceAnalyticsGroup(state.activeCardFocus).keys;
+      const runGroupChart = (key, defaultCollapsed, fn) => {
+        if (!(((targetKey === 'all' && activeGroupKeys.includes(key)) || targetKey === key) && !isCardCollapsed(key, defaultCollapsed))) return;
+        try { fn(); } catch (err) { console.warn('Chart init failed for ' + key + ':', err); }
+      };
+
+      runGroupChart('flow_canvas_v8', false, () => {
         if (state.flowCanvasMode === 'universe') initMoneyUniverseChart();
         else initSankeyChart(a.sankey, 'chartAnaSankey');
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_spending_dna')) || targetKey === 'flow_spending_dna') && !isCardCollapsed('flow_spending_dna', true)) {
-        initSpendingDnaCharts();
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_salary_burn')) || targetKey === 'flow_salary_burn') && !isCardCollapsed('flow_salary_burn', true)) {
-        initSalaryBurnChart(a.salaryBurn, hideInc);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_paycheck_decay')) || targetKey === 'flow_paycheck_decay') && !isCardCollapsed('flow_paycheck_decay', true)) {
-        initPaycheckDecayChart(a, hideInc);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_cat_breakdown')) || targetKey === 'flow_cat_breakdown') && !isCardCollapsed('flow_cat_breakdown', true)) {
+      });
+      runGroupChart('flow_spending_dna', true, () => initSpendingDnaCharts());
+      runGroupChart('flow_salary_burn', true, () => initSalaryBurnChart(a.salaryBurn, hideInc));
+      runGroupChart('flow_paycheck_decay', true, () => initPaycheckDecayChart(a, hideInc));
+      runGroupChart('flow_cat_breakdown', true, () => {
         initSpendingDonutChart(a.categories, a.kpis ? a.kpis.netConsumption : 0, 'chartAnaDonut');
         initTreemapChart(a.treemap);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_constellation')) || targetKey === 'flow_constellation') && !isCardCollapsed('flow_constellation', true)) {
-        initMerchantConstellationChart(a);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_habit_bubbles')) || targetKey === 'flow_habit_bubbles') && !isCardCollapsed('flow_habit_bubbles', true)) {
-        initHabitBubblesChart(a);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_heatmap')) || targetKey === 'flow_heatmap') && !isCardCollapsed('flow_heatmap', false)) {
+      });
+      runGroupChart('flow_constellation', true, () => initMerchantConstellationChart(a));
+      runGroupChart('flow_habit_bubbles', true, () => initHabitBubblesChart(a));
+      runGroupChart('flow_heatmap', false, () => {
         initDailyPulseChart(buildDailyPulseModel(state.period, a));
         initDowMatrixChart(a.dowCategoryMatrix);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_account_spend')) || targetKey === 'flow_account_spend') && !isCardCollapsed('flow_account_spend', true)) {
-        initAccountSpendChart(a.periodAccountBreakdown);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_wealth_prog')) || targetKey === 'flow_wealth_prog') && !isCardCollapsed('flow_wealth_prog', true)) {
-        initSavingsGoalChart(a.savingsGoal);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_trajectory')) || targetKey === 'flow_trajectory') && !isCardCollapsed('flow_trajectory', true)) {
+      });
+      runGroupChart('flow_account_spend', true, () => initAccountSpendChart(a.periodAccountBreakdown));
+      runGroupChart('flow_wealth_prog', true, () => initSavingsGoalChart(a.savingsGoal));
+      runGroupChart('flow_trajectory', true, () => {
         initTrajectoryChart(getActiveTrajectory(), hideInc);
         initTrendsChart(a.trends, hideInc);
-      }
-      if (((targetKey === 'all' && workspaceAnalyticsGroup(state.activeCardFocus).keys.includes('flow_waterfall')) || targetKey === 'flow_waterfall') && !isCardCollapsed('flow_waterfall', true)) {
-        initWaterfallChart(a.waterfall, hideInc);
-      }
+      });
+      runGroupChart('flow_waterfall', true, () => initWaterfallChart(a.waterfall, hideInc));
       } catch (chartErr) {
         console.warn('initChartsForActiveTab recovered:', chartErr);
       }
@@ -21502,6 +21496,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               <div class="c-muted" style="font-size:11px;">Only real conflicts needing your decision are surfaced here. Rejected &amp; archived items stay passively in Audit Logs unless you search them.</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="pill" style="border-color:rgba(245,158,11,0.55);color:var(--amber);" onclick="openResetReprocessSheet()">↻ Reprocess</button>
               <button type="button" class="pill" onclick="openFormulasSheet()">ƒ Formulas</button>
               <button type="button" class="pill active" onclick="openExecutiveReportSheet()">Export Report</button>
               <button type="button" class="pill" onclick="switchTab('home', true)">← Overview</button>
