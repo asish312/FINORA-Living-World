@@ -32,8 +32,17 @@ try {
       const response = await page.goto(url, { waitUntil: 'domcontentloaded' });
       assert.equal(response.status(), 200);
       await page.waitForFunction(() => typeof state !== 'undefined' && state.bootstrap?.transactions?.length > 0);
-      await page.locator('#workspaceOverviewExtras').waitFor({ state: 'attached' });
+      // Fresh demo visitors start on Horizon. Exercise both presentations and the return path.
+      const horizon = page.locator('.horizon-stage');
+      await horizon.waitFor({ state: 'visible' });
+      assert.ok((await horizon.locator('.horizon-headline').innerText()).trim());
       await capture('overview');
+      await page.locator('.horizon-footer-bar').getByRole('button', { name: 'Classic Overview', exact: true }).click();
+      await page.locator('#workspaceOverviewExtras').waitFor({ state: 'attached' });
+      await page.locator('[data-card-key="home_flow_journey"]').waitFor({ state: 'visible' });
+      await capture('classic');
+      await page.locator('#mainView').getByRole('button', { name: '← Horizon', exact: true }).click();
+      await horizon.waitFor({ state: 'visible' });
       for (const [tab, selector] of [['analytics', '#workspaceAnalyticsGrid'], ['ledger', '#ledgerListContainer']]) {
         await page.locator('button[data-tab="' + tab + '"]:visible').first().click();
         await page.locator(selector).waitFor({ state: 'attached' });
