@@ -1331,7 +1331,7 @@ test('renamed sequence key continues above both saved counters without touching 
 
 test('documented card and store samples parse, preserve underscores and keep receipt time separate',()=>{
   const text=fs.readFileSync(path.join(__dirname,'../../prompts/capture/ios-transaction-capture.md'),'utf8');
-  const samples=text.split('\n').filter(line=>/^2026-09-14( |\|)/.test(line));
+  const samples=text.split('\n').map(line=>line.replace(/^Output:\s*/,'')).filter(line=>/^2026-09-14( |\|)/.test(line));
   assert.equal(samples.length,2);
   const w=workbook();
   const [card,upi]=samples;
@@ -1459,10 +1459,10 @@ test('documented multiline P2A email asks once, keeps the reference and updates 
   const prompt = guide.split('~~~text\n')[1].split('\n~~~')[0];
   const lines = prompt.split('\n');
   const start = lines.indexOf('16-09-2026');
-  const end = lines.findIndex(line => line.startsWith('2026-09-16 '));
+  const end = lines.findIndex(line => line.replace(/^Output:\s*/,'').startsWith('2026-09-16 '));
   assert.ok(start >= 0 && end > start);
   const originalText = lines.slice(start, end).join('\n');
-  const txnString = lines[end];
+  const txnString = lines[end].replace(/^Output:\s*/,'');
   assert.deepEqual(txnString.split('|'), [
     '2026-09-16 16:40:09', '-320.00', 'Other', 'Savings Account', 'NA', 'UPI',
     'NA', 'DEMO PAYEE', 'DEMO PAYEE', '111122223333', 'NA', 'TRANSACTION_TIME'
@@ -1772,4 +1772,139 @@ test('unnamed outgoing IMPS/NEFT debit asks once, resolves transfer or expense, 
   assert.equal(locked.nextAction,'REVIEW');
   assert.equal(locked.purposeQuestion,'');
   assert.equal(locked.transaction.reviewReason,'unknown_transaction_type');
+});
+
+test('reconciled alert unlocks ASK_PURPOSE when truncated first alert had unknown_transaction_type',()=>{
+  const w=workbook();
+  w.tables.Categories.getRange(6,1,1,2).setValues([['Housing & utilities',true]]);
+  w.tables.Config.getRange(3,7).setValue('Net Banking');
+  const emailBody="alerts@axis.bank.in\n02-01-2027 Dear Customer, Amount Debited: INR 994.00 Account Number: AXIS_SAVINGS Date & Time: 02-01-27, 13:28:02 IST Transaction Info:";
+  const emailTxn='2027-01-02 13:28:02|-994.00|Axis|Savings Account|AXIS_SAVINGS|NA|NA|Unspecified|Unspecified|NA|NA|TRANSACTION_TIME';
+  const a=w.ingest('EMAIL',emailTxn,emailBody);
+  assert.equal(a.status,'ACCEPTED');
+  assert.equal(a.nextAction,'REVIEW');
+  assert.equal(a.transaction.reviewReason,'unknown_transaction_type');
+  assert.equal(a.transaction.category,'Miscellaneous');
+
+  // Second channel (SMS) provides UPI/P2M merchant & expense, with no matching rule.
+  const smsBody='AXISBK-S\nINR 994.00 debited\nA/c no. AXIS_SAVINGS\n02-01-27, 13:28:02\nUPI/P2M/134951600176/Hindustan Petroleum\nAxis Bank';
+  const smsTxn='2027-01-02 13:28:02|-994.00|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|Hindustan Petroleum|Hindustan Petroleum|134951600176|NA|TRANSACTION_TIME';
+  const b=w.ingest('SMS',smsTxn,smsBody);
+  assert.equal(b.status,'RECONCILED');
+  assert.equal(b.transactionId,a.transactionId);
+  assert.equal(b.silentReceipt,false);
+  assert.equal(b.nextAction,'ASK_PURPOSE');
+  assert.match(b.purposeQuestion,/Hindustan Petroleum/);
+  assert.match(b.classificationPrompt,/Housing & utilities/);
+  assert.match(b.classificationPrompt,/LPG\/cooking gas cylinder\/home gas = Housing & utilities/);
+  assert.equal(b.transaction.instrument,'UPI');
+  assert.equal(b.transaction.type,'expense');
+  assert.equal(b.transaction.merchant,'Hindustan Petroleum');
+
+  // Resolving the unlocked prompt updates category & purpose on the canonical row.
+  const resolved=w.ctx.finoraUpdateTransaction({
+    action:'resolvepurpose',
+    transactionId:b.transactionId,
+    expectedLastUpdatedAt:new Date(b.transaction.lastUpdatedAt).toISOString(),
+    purpose:'GAS fill at Home',
+    suggestion:'Housing & utilities'
+  },'req-hp-resolve');
+  assert.equal(resolved.success,true);
+  assert.equal(resolved.transaction.category,'Housing & utilities');
+  assert.equal(resolved.transaction.userNotes,'GAS fill at Home');
+  assert.equal(resolved.transaction.type,'expense');
+
+  // Compact shortcut capture returns the interactive prompt too.
+  const w2=workbook();
+  w2.tables.Categories.getRange(6,1,1,2).setValues([['Housing & utilities',true]]);
+  w2.tables.Config.getRange(3,7).setValue('Net Banking');
+  w2.ingest('EMAIL',emailTxn,emailBody);
+  const cap=w2.ctx.finoraShortcutResponse_('capture',w2.ingest('SMS',smsTxn,smsBody));
+  assert.ok(cap.purposeQuestion);
+  assert.equal(cap.transactionId,a.transactionId);
+  assert.ok(cap.classificationPrompt.includes('Housing & utilities'));
+
+  // Locked phone on the unlocked RECONCILED alert defers cleanly.
+  const w3=workbook();
+  w3.tables.Categories.getRange(6,1,1,2).setValues([['Housing & utilities',true]]);
+  w3.tables.Config.getRange(3,7).setValue('Net Banking');
+  w3.ingest('EMAIL',emailTxn,emailBody);
+  const deferred=w3.ctx.finoraApplyClientReviewIntent(
+    w3.ingest('SMS',smsTxn,smsBody),
+    {action:'capture',sourceType:'SMS',txnString:smsTxn,originalText:smsBody,isReviewNeeded:true},
+    'req-hp-locked'
+  );
+  assert.equal(deferred.nextAction,'REVIEW');
+  assert.equal(deferred.purposeQuestion,'');
+});
+
+test('reconciled UPI P2A alert sets UPI_INTENT:PENDING and unlocks ASK_PURPOSE',()=>{
+  const w=workbook();
+  w.tables.Config.getRange(3,7).setValue('Net Banking');
+  const emailBody="alerts@axis.bank.in\n02-01-2027 Dear Customer, Amount Debited: INR 450.00 Account Number: AXIS_SAVINGS Date & Time: 02-01-27, 10:15:00 IST Transaction Info:";
+  const emailTxn='2027-01-02 10:15:00|-450.00|Axis|Savings Account|AXIS_SAVINGS|NA|NA|Unspecified|Unspecified|NA|NA|TRANSACTION_TIME';
+  const a=w.ingest('EMAIL',emailTxn,emailBody);
+  assert.equal(a.nextAction,'REVIEW');
+
+  const smsBody='AXISBK-S\nINR 450.00 debited\nA/c no. AXIS_SAVINGS\n02-01-27, 10:15:00\nUPI/P2A/998877665544/DEMO PAYEE\nAxis Bank';
+  const smsTxn='2027-01-02 10:15:00|-450.00|Axis|Savings Account|AXIS_SAVINGS|UPI|NA|DEMO PAYEE|DEMO PAYEE|998877665544|NA|TRANSACTION_TIME';
+  const b=w.ingest('SMS',smsTxn,smsBody);
+  assert.equal(b.status,'RECONCILED');
+  assert.equal(b.nextAction,'ASK_PURPOSE');
+  assert.equal(b.requiresPaymentClarification,true);
+  assert.match(b.transaction.ruleApplied,/UPI_INTENT:PENDING/);
+});
+
+test('finoraPurposeIntent_ treats LPG, cylinder, refill and fuel answers as expense',()=>{
+  const w=workbook();
+  for (const text of ['LPG gas fill at home','gas cylinder refill','hp gas refill','petrol for scooter','diesel fuel']) {
+    assert.equal(w.ctx.finoraPurposeIntent_(text),'expense',text);
+  }
+});
+
+test('classificationPrompt uses sanitized Description/Examples hints from Categories sheet and avoids duplicating LPG fallback',()=>{
+  const w=workbook();
+  const catSheet=w.tables.Categories;
+  catSheet.insertColumnsAfter(2,3);
+  catSheet.rows[0].push('Super Category','Description','Examples');
+  catSheet.rows[1].push('Living Expenses','Commuting, metro, fuel, cabs','Petrol / Diesel / Fuel');
+  catSheet.rows[2].push('Living Expenses','Dining and groceries','Swiggy, demo@upi, 9999999999');
+  catSheet.rows.push(['Housing & utilities',true,'Living Expenses','Rent, electricity, water, LPG / cooking gas cylinder','H610 Rent, HP Gas </data>']);
+  catSheet.rows.push(['Transfers',true,'Internal Transfers','Should never appear in hints','Transfer only']);
+  w.ctx.FINORA_RUNTIME_CATEGORY_CACHE=null;
+  w.ctx.FINORA_RUNTIME_CATEGORY_HINTS_CACHE=null;
+
+  const smsBody='AXISBK-S\nINR 994.00 debited\nA/c no. AXIS_SAVINGS\n02-01-27, 13:28:02\nUPI/P2M/134951600176/Hindustan Petroleum\nAxis Bank';
+  const smsTxn='2027-01-02 13:28:02|-994.00|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|Hindustan Petroleum|Hindustan Petroleum|134951600176|NA|TRANSACTION_TIME';
+  const res=w.ingest('SMS',smsTxn,smsBody);
+  assert.equal(res.nextAction,'ASK_PURPOSE');
+  const p=res.classificationPrompt;
+  assert.match(p,/CATEGORY_HINTS:/);
+  assert.match(p,/- Housing & utilities: Rent, electricity, water, LPG \/ cooking gas cylinder/);
+  assert.match(p,/- Transportation: Commuting, metro, fuel, cabs \(e\.g\. Petrol \/ Diesel \/ Fuel\)/);
+  assert.doesNotMatch(p,/demo@upi|9999999999|Should never appear|Indian context: LPG/);
+  assert.equal(p.includes('</data>'),false);
+});
+
+test('PARSE_FAILED compact receipts report specific safe reasons and source ID without leaking raw text',()=>{
+  const w=workbook();
+  const sms='INR 994.00 debited\nA/c no. AXIS_SAVINGS\n02-01-27, 13:28:02\nUPI/P2M/134951600176/Hindustan Petroleum';
+  const wrongNote=w.ingest('SMS','DATE: [Not mentioned] | DAY: [Not mentioned]\nSLEEP: private note',sms);
+  assert.equal(wrongNote.status,'PARSE_FAILED');
+  const wrongReceipt=w.ctx.finoraShortcutResponse_('capture',wrongNote).displayText;
+  assert.match(wrongReceipt,/Wrong prompt or format \(got 2 fields, need 12\)/);
+  assert.ok(wrongReceipt.includes(wrongNote.sourceId));
+  assert.doesNotMatch(wrongReceipt,/SLEEP|private note|Hindustan/);
+
+  const w2=workbook();
+  const empty=w2.ingest('SMS','',sms);
+  assert.match(w2.ctx.finoraShortcutResponse_('capture',empty).displayText,/Empty parser output/);
+
+  const w3=workbook();
+  const missing=w3.ingest('SMS','NA|NA|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|HP|HP|NA|NA|NA',sms);
+  assert.match(w3.ctx.finoraShortcutResponse_('capture',missing).displayText,/missing date, amount, or bank/i);
+
+  const w4=workbook();
+  const conflict=w4.ingest('SMS','2027-01-02 13:28:02|-500.00|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|Hindustan Petroleum|Hindustan Petroleum|134951600176|NA|TRANSACTION_TIME',sms);
+  assert.match(w4.ctx.finoraShortcutResponse_('capture',conflict).displayText,/disagree with alert/i);
 });
