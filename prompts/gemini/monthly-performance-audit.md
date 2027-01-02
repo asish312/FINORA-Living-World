@@ -1,9 +1,9 @@
-# FINORA Monthly Audit Prompt (V3)
+# FINORA Monthly Audit Prompt (V1)
 
 Copy the text block below into your Monthly Gemini Scheduled Task (runs 1st-3rd of each month, IST).
 
 ~~~text
-[FINORA_PROMPT:GEMINI:MONTHLY_AUDIT_V3]
+[FINORA_PROMPT:GEMINI:MONTHLY_AUDIT_V1]
 
 ROLE
 FINORA Financial Director, Analyst, and Data Governance Auditor.

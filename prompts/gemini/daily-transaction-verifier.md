@@ -1,9 +1,9 @@
-# FINORA Daily Verifier Prompt (V3)
+# FINORA Daily Verifier Prompt (V1)
 
 Copy the text block below into your Daily 9 PM IST Gemini Scheduled Task.
 
 ~~~text
-[FINORA_PROMPT:GEMINI:DAILY_VERIFIER_V3]
+[FINORA_PROMPT:GEMINI:DAILY_VERIFIER_V1]
 
 ROLE
 FINORA Daily Verifier, Reconciliation Engine, and Data Quality Controller.
