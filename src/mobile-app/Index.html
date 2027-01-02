@@ -5432,8 +5432,48 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       }
     }
 
+    function loadStartViewPref() {
+      const saved = safeStorageGet('finora_start_view_v1');
+      if (saved === 'horizon' || saved === 'classic' || saved === 'transactions') return saved;
+      return 'horizon';
+    }
+    function hasExplicitStartViewPref() {
+      const saved = safeStorageGet('finora_start_view_v1');
+      return saved === 'horizon' || saved === 'classic' || saved === 'transactions';
+    }
+    function hasLegacyOverviewCustomization() {
+      try {
+        return Boolean(localStorage.getItem('finora_workspace_widgets_v1') || localStorage.getItem('finora_collapsed_cards_v10'));
+      } catch (e) { return false; }
+    }
+    function setStartViewPref(next) {
+      if (next !== 'horizon' && next !== 'classic' && next !== 'transactions') return;
+      state.startViewPref = next;
+      safeStorageSet('finora_start_view_v1', next);
+      if (next === 'classic') {
+        state.homeViewMode = 'classic';
+        if (state.tab === 'home') renderActiveTab();
+      } else if (next === 'horizon') {
+        state.homeViewMode = 'horizon';
+        if (state.tab === 'home') renderActiveTab();
+      }
+      showToast('info', 'Start view saved', 'FINORA will open on ' + (next === 'classic' ? 'Classic Overview' : (next === 'transactions' ? 'Transactions' : 'Horizon')) + ' next time.', { duration: 2400 });
+    }
+    function setTemporaryHomeView(mode) {
+      if (mode !== 'horizon' && mode !== 'classic') return;
+      state.homeViewMode = mode;
+      state.startViewApplied = true;
+      state.tab = 'home';
+      syncTopAndNavToggles();
+      renderActiveTab();
+    }
+
     const state = {
       tab: 'home',
+      startViewPref: loadStartViewPref(),
+      homeViewMode: loadStartViewPref() === 'classic' ? 'classic' : 'horizon',
+      startViewApplied: false,
+      directNavVisited: false,
       period: '',
       viewMode: 'budget_month',
       masked: true,
@@ -7197,6 +7237,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       stopMoneyRiverParticles();
       if (fromNavClick) state.navDir = 'tab';
       if (fromNavClick) {
+        state.directNavVisited = true;
         state.drillReturn = null;
         state.activeCardFocus = '';
         state.activeDrawerContext = null;
@@ -8116,6 +8157,31 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       ).join('');
       document.getElementById('viewModeSelect').value = state.viewMode;
 
+      if (!state.startViewApplied) {
+        state.startViewApplied = true;
+        // Direct links, search results, or Back navigation take precedence over startup preference.
+        if (!state.directNavVisited && state.tab === 'home') {
+          const hasDeepHash = typeof window !== 'undefined' && window.location && /#(ledger|analytics|accounts|planning|integrity|guide|classic|horizon|transactions)\b/i.test(window.location.hash || '');
+          if (hasDeepHash) {
+            const h = String(window.location.hash || '').toLowerCase();
+            if (h.includes('transactions') || h.includes('ledger')) state.tab = 'ledger';
+            else if (h.includes('analytics')) state.tab = 'analytics';
+            else if (h.includes('accounts')) state.tab = 'accounts';
+            else if (h.includes('planning')) state.tab = 'planning';
+            else if (h.includes('integrity')) state.tab = 'integrity';
+            else if (h.includes('guide')) state.tab = 'guide';
+            else if (h.includes('classic')) state.homeViewMode = 'classic';
+            else if (h.includes('horizon')) state.homeViewMode = 'horizon';
+          } else if (state.startViewPref === 'transactions') {
+            state.tab = 'ledger';
+            syncTopAndNavToggles();
+          } else if (state.startViewPref === 'classic') {
+            state.homeViewMode = 'classic';
+          } else {
+            state.homeViewMode = 'horizon';
+          }
+        }
+      }
       const dqBoot = data.dataIntegrity || {};
       const alertCount = dqBoot.actionableLooseEndsCount !== undefined
         ? Number(dqBoot.actionableLooseEndsCount)
@@ -10485,7 +10551,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         {
           key: 'trust', label: 'Data Accuracy', score: trustScore, status: trustStatus,
           cls: (reconOk && looseCnt === 0) ? 'ok' : 'warn',
-          metric: parsePct + '% verified', detail: reconOk ? ('₹0 gap · ' + looseCnt + ' to check') : 'Review balances', tab: 'integrity'
+          metric: parsePct + '% captured', detail: reconOk ? ('Reconciled · ' + looseCnt + ' to check') : (dq && dq.isReconciled === false ? 'Balance variance noted' : 'Cash balance unverified'), tab: 'integrity'
         }
       ];
     }
@@ -14016,7 +14082,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         } else if (params.dataType === 'node' && params.name) {
           const summaryNodes = {
             'Allocation Pool': true, 'Operating Consumption': true, 'Net Retained Cash': true,
-            'Unallocated Surplus': true, 'Other Categories': true, 'Card Settlements': true
+            'Pool Remainder (Post-Inv)': true, 'Unallocated Surplus': true, 'Other Categories': true, 'Card Settlements': true
           };
           if (params.name.indexOf('M: ') === 0) {
             openMerchantStorySheet(params.name.slice(3));
@@ -17502,6 +17568,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         <div class="kv"><span>Philosophy &amp; Quarterly Priorities</span><button type="button" class="pill" onclick="openPhilosophyPrioritiesSheet()">Manage →</button></div>
         </details>
         ${group('workspace','Workspace & reporting')}
+        <div class="kv"><span>Start with</span><select aria-label="Default starting view" onchange="setStartViewPref(this.value)" style="min-width:150px;"><option value="horizon" ${state.startViewPref==='horizon'?'selected':''}>Horizon (Default)</option><option value="classic" ${state.startViewPref==='classic'?'selected':''}>Classic Overview</option><option value="transactions" ${state.startViewPref==='transactions'?'selected':''}>Transactions</option></select></div>
         <div class="kv"><span>Overview widgets</span><button class="pill" onclick="openWorkspaceCustomize()">Customize</button></div>
         <div class="kv"><span>Category watchlist</span><button class="pill" onclick="openWorkspaceWatchlist()">Manage</button></div>
         <div class="kv"><span>Reporting Period</span><strong>${esc(state.period)}</strong></div>

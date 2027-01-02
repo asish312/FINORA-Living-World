@@ -2970,7 +2970,7 @@ function buildSankeyData_(monthTxns, kpis, categories, merchants, hideIncome) {
   if (!hideIncome) {
     const retainedRemainder = round2_(totalPoolIn - totalPoolOut);
     if (retainedRemainder >= 1) {
-      const surpNode = 'Net Retained Cash';
+      const surpNode = 'Pool Remainder (Post-Inv)';
       addNode(surpNode, 'surplus', retainedRemainder);
       links.push({ source: poolNode, target: surpNode, value: retainedRemainder, flowType: 'surplus' });
       totalPoolOut = round2_(totalPoolOut + retainedRemainder);
@@ -4512,7 +4512,7 @@ function buildFinancialHealthScore_(kpis, wealth, insights, dataIntegrity, hideI
 
   const runway = (wealth && wealth.emergencyReserveMonthsCommitted !== null) ? wealth.emergencyReserveMonthsCommitted : 0;
   const p3 = Math.round(Math.min(20, (Math.max(0, runway) / 3) * 20));
-  pillars.push({ key: 'runway', label: 'Emergency Runway', score: p3, max: 20, detail: runway + ' mo covered (Target 3+ mo)' });
+  pillars.push({ key: 'runway', label: 'Emergency Floor (3-mo)', score: p3, max: 20, detail: runway + ' mo covered (3-mo Security Floor)' });
 
   const cardUtil = (insights && insights.cardsSummary && insights.cardsSummary.utilizationPct !== null) ? insights.cardsSummary.utilizationPct : 0;
   const p4 = cardUtil <= 10 ? 20 : (cardUtil <= 30 ? 16 : (cardUtil <= 50 ? 10 : 4));

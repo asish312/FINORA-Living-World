@@ -585,7 +585,7 @@ function buildAiIntelligence_(rows,e,ss,question,explicitPurchaseAmount) {
     try{
       const warnings=[], cfg=readConfigSheet_(ss,warnings), cards=readCardReconciliation_(ss,warnings);
       const accounts=buildAccountSummaries_(rows,cfg.baselines,cfg.accountResolution,cards);
-      const nonCards=accounts.filter(a=>a.group!=='Credit Card'), credit=accounts.filter(a=>a.group==='Credit Card');
+      const nonCards=accounts.filter(a=>a.group!=='Credit Card'&&a.group!=='Investment Account'), credit=accounts.filter(a=>a.group==='Credit Card');
       const valid=warnings.length===0&&nonCards.length>0&&nonCards.every(a=>typeof a.configLiveBalance==='number'&&Number.isFinite(a.configLiveBalance))&&credit.every(a=>a.balanceVerification==='Verified')&&cfg.obligations.length>0;
       if(valid){
         const f=buildCashFlowForecast_(accounts,cfg.obligations,rows,false,getFinoraBenchmarksConfig_());
