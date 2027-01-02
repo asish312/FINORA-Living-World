@@ -25851,6 +25851,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke
 #routes button.finora-orbit-action{display:flex;align-items:center;gap:12px;width:100%;border-radius:14px;padding:12px 14px;text-align:left;color:#ffe6b8;font:inherit;font-size:13px;min-height:44px}
 #routes button.finora-orbit-action:hover{background:#ffdfa11c;color:#fff2d6}
 #routes hr.finora-orbit-sep{border:0;border-top:1px solid #ffffff1c;margin:4px 8px}
+#routes .finora-orbit-snap{padding:6px 14px 4px;font-size:11px;color:#b8c4d9;letter-spacing:.01em;line-height:1.4;white-space:normal}
 #routes a:before{content:'';background:currentColor;box-shadow:0 0 12px;border-radius:50%;width:7px;height:7px}
 #routes a:nth-child(2){color:#c2eaff}
 #routes a:last-child{color:#f3c578}
@@ -28706,6 +28707,30 @@ if (here === 'finora' && !standalone) {
   const sep = document.createElement('hr');
   sep.className = 'finora-orbit-sep';
   routes.append(sep);
+  const snap = document.createElement('div');
+  snap.className = 'finora-orbit-snap';
+  const refreshOrbitSnap = () => {
+    try {
+      const b = typeof state !== 'undefined' && state && state.bootstrap;
+      const accs = (b && b.accounts) || [];
+      if (!accs.length) { snap.textContent = 'FINORA · Loading live balances…'; return; }
+      const masked = Boolean(state && state.masked);
+      const findBal = (code) => {
+        const hit = accs.find((x) => String(x.accountCode || '').toUpperCase() === code);
+        return hit && typeof hit.position === 'number' ? hit.position : null;
+      };
+      const fmt = (v) => masked ? '••••' : ('₹' + Math.round(v).toLocaleString('en-IN'));
+      const parts = [];
+      const ax = findBal('AXIS_SAVINGS'); if (ax !== null) parts.push('Axis ' + fmt(ax));
+      const sb = findBal('SBI_SAVINGS'); if (sb !== null) parts.push('SBI ' + fmt(sb));
+      snap.textContent = parts.length ? parts.join(' · ') : 'FINORA live ready';
+    } catch (_) {
+      snap.textContent = 'FINORA live ready';
+    }
+  };
+  refreshOrbitSnap();
+  routes.append(snap);
+  quick.addEventListener('click', refreshOrbitSnap);
   [
     { label: '+ Quick Entry', fn: () => { if (typeof openCreateSheet === 'function') openCreateSheet(); } },
     { label: '↻ Reset for Reprocess', fn: () => { if (typeof openResetReprocessSheet === 'function') openResetReprocessSheet(); } }

@@ -2574,7 +2574,7 @@ function FINORA_MOBILE_ADD_ACCOUNT_RECORD(request) {
       const colCount = headerRow.length;
       const idxBal = buildHeaderIndex_(headerRow, 11, Math.min(15, colCount - 1));
       const cAccCode = findCol_(idxBal, ['account', 'account code'], 12, colCount);
-      const cBase = findCol_(idxBal, ['baseline balance', 'opening balance', 'baseline'], 13, colCount);
+      const cBase = findCol_(idxBal, ['checkpoint balance', 'baseline balance', 'opening balance', 'baseline'], 13, colCount);
       const cLive = findCol_(idxBal, ['live balance', 'current balance', 'balance'], 15, colCount);
 
       let targetRowIdx = -1;
@@ -8117,8 +8117,8 @@ function readConfigSheet_(ss, warnings, verifyBalances) {
   const idxBal = buildHeaderIndex_(headerRow, 11, Math.min(15, colCount - 1));
   const cAccLabel = findCol_(idxBal, ['account label', 'account name', 'label'], 11, colCount);
   const cAccCode = findCol_(idxBal, ['account', 'account code'], 12, colCount);
-  const cBase = findCol_(idxBal, ['baseline balance', 'opening balance', 'baseline'], 13, colCount);
-  const cNetLedger = findCol_(idxBal, ['net ledger', 'ledger net'], 14, colCount);
+  const cBase = findCol_(idxBal, ['checkpoint balance', 'baseline balance', 'opening balance', 'baseline'], 13, colCount);
+  const cNetLedger = findCol_(idxBal, ['net since checkpoint', 'net ledger', 'ledger net'], 14, colCount);
   const cLive = findCol_(idxBal, ['live balance', 'current balance', 'balance'], 15, colCount);
   // Read both columns in one batch. A formula may simply echo the ledger.
   let balanceFormulas = null;
@@ -8143,6 +8143,7 @@ function readConfigSheet_(ss, warnings, verifyBalances) {
   const accountResolution = [];
   const baselines = [];
   const obligations = [];
+  let baselinesSectionEnded = false;
 
   for (let r = 1; r < values.length; r++) {
     const row = values[r];
@@ -8162,9 +8163,14 @@ function readConfigSheet_(ss, warnings, verifyBalances) {
 
     const rawAccName = cAccLabel !== -1 ? String(row[cAccLabel] || '').trim() : '';
     const rawAccCode = cAccCode !== -1 ? String(row[cAccCode] || '').trim() : '';
+    // Stop reading baselines at the Reconciliation Checkpoints sub-table (or any blank separator after rows).
+    if (!baselinesSectionEnded && baselines.length > 0 &&
+        ((!rawAccName && !rawAccCode) || /^(?:account code|reconciliation checkpoint)/i.test(rawAccName) || /^checkpoint date$/i.test(rawAccCode))) {
+      baselinesSectionEnded = true;
+    }
     const accCode = rawAccCode || rawAccName;
     const isBalSummary = /\b(total|subtotal|summary|net worth|grand total)\b/i.test(rawAccName + ' ' + rawAccCode);
-    if (accCode && !isBalSummary) {
+    if (!baselinesSectionEnded && accCode && !isBalSummary) {
       const formulas = balanceFormulas && balanceFormulas[r - 1];
       baselines.push({
         independent: Boolean(formulas && formulas[0] === '' && formulas[Math.abs(cLive - cBase)] === '' &&
