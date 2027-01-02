@@ -1857,8 +1857,11 @@ test('reconciled UPI P2A alert sets UPI_INTENT:PENDING and unlocks ASK_PURPOSE',
 
 test('finoraPurposeIntent_ treats LPG, cylinder, refill and fuel answers as expense',()=>{
   const w=workbook();
-  for (const text of ['LPG gas fill at home','gas cylinder refill','hp gas refill','petrol for scooter','diesel fuel']) {
+  for (const text of ['LPG gas fill at home','gas cylinder refill','hp gas refill','petrol for scooter','diesel fuel','Breakfast / tiffin','Bhavyas Plumber fixed leaking tape','Garbage collection for Jan-27','hospital staff tip','Ishavi birth certificate','grocery at Vijetha','broadband internet recharge','photo frame travel cost','Rainbow hospital photoshoot','wife expenses for november']) {
     assert.equal(w.ctx.finoraPurposeIntent_(text),'expense',text);
+  }
+  for (const text of ['Repaid emergency money back to family member','Transferred money to RGDA Mom because received cash from her']) {
+    assert.equal(w.ctx.finoraPurposeIntent_(text),'transfer',text);
   }
 });
 

@@ -7243,8 +7243,8 @@ function finoraPurposeIntent_(purpose) {
   if (/^(?:payment|paid|upi|upi payment|sent|money|other|something|test|personal|no idea|don t know|unsure|payment made|transaction|paid (?:a |my )?friend|paid someone)$/.test(s) ||
       /\b(?:self|own account|my (?:other |own )?(?:bank |savings )?account|my other bank|credit card (?:bill|payment)|sip|investment|refund|reimbursement|not|maybe|either|or)\b/.test(s) ||
       /[<>]|\b(?:ignore|instructions?|prompt|return|output|classify)\b/i.test(purpose)) return 'unknown';
-  const transfer = /^(?:(?:money |bank |upi )?transfer(?:red)?|sent money|family support|sending money)(?: |$)/.test(s);
-  const expense = /\b(?:purchase(?:d)?|bought|expense|groceries|vegetables|taxi|auto fare|cab fare|rent|electricity bill|medicines?|dinner|lpg|cylinder|refill|petrol|diesel|fuel)\b/.test(s);
+  const transfer = /^(?:(?:money |bank |upi )?transfer(?:red)?|sent money|family support|sending money|repaid|repaying|returned money|sent back)(?: |$)/.test(s);
+  const expense = /\b(?:purchase(?:d)?|bought|expenses?|grocer(?:y|ies)|vegetables?|snacks?|breakfast|tiffin|lunch|dinner|idili|idli|puri|dosa|chocolates?|ice cream|taxi|auto fare|cab fare|metro|ticket|travel(?:ling)?|rent|garbage|maintenance|cleaning|plumber|electrician|repair(?:s|ed)?|mamulu|tip|electric(?:ity)? bill|internet|broadband|recharge|bill|medicines?|hospital|doctor|consultation|scan|photoshoot|certificate|shopping|lpg|cylinder|refill|petrol|diesel|fuel)\b/.test(s);
   const reasonMatches = s.match(/\b(?:for|towards)\b/g) || [];
   const nonSpendingTransferReason = reasonMatches.length === 1 &&
     /\b(?:for|towards)\s+(?:(?:an?|his|her|their|the|my)\s+)?(?:emergency(?:\s+(?:fund|money))?|savings?|family(?:\s+support)?|support|pocket\s+money|allowance|backup(?:\s+funds)?|gift|birthday|wedding|festival|help|loan\s+repayment|repaying)\s*$/.test(s);
