@@ -8736,7 +8736,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         if (amt > 0) return 'other_inflow';
         if (/\bUPI_INTENT:(PENDING|TRANSFER)\b/.test(t.ruleApplied || '') ||
             !String(t.userNotes || t.purpose || '').trim() || !ck ||
-            ['transfer', 'transfers', 'uncategorized', 'miscellaneous', 'opening balance'].includes(ck)) {
+            ['transfer', 'transfers', 'family & household', 'investment & savings', 'uncategorized', 'miscellaneous', 'opening balance'].includes(ck)) {
           return 'external_transfer';
         }
       }
@@ -15753,12 +15753,13 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         const k = normKey(item.accountCode || item.label);
         if (!k) return;
         const isWallet = item.group === 'Wallet' || k.indexOf('wallet') !== -1 || k.indexOf('pluxee') !== -1;
+        const isInvestmentAcc = item.group === 'Investment Account' || /(?:^|_)(ppf|epf|nps)(?:_|$)/.test(k);
         const isExplicitCC = /(?:^|_)cc$/.test(k) || k.indexOf('_cc_') !== -1 || String(item.accountType || '').toLowerCase().indexOf('credit') !== -1;
-        const isBankSavings = !isWallet && !isExplicitCC && (
+        const isBankSavings = !isWallet && !isInvestmentAcc && !isExplicitCC && (
           item.group === 'Bank Account' || k.indexOf('saving') !== -1 || k.indexOf('salary') !== -1 ||
           k === 'axis_savings' || k === 'sbi_savings' || k === 'sbi' || k === 'axis'
         );
-        const normalizedGroup = isWallet ? 'Wallet' : (isBankSavings ? 'Bank Account' : (isExplicitCC ? 'Credit Card' : (item.group || 'Bank Account')));
+        const normalizedGroup = isWallet ? 'Wallet' : (isInvestmentAcc ? 'Investment Account' : (isBankSavings ? 'Bank Account' : (isExplicitCC ? 'Credit Card' : (item.group || 'Bank Account'))));
         const nextObj = Object.assign({}, item, {
           group: normalizedGroup,
           currentBalance: item.currentBalance !== undefined ? item.currentBalance : (item.amount !== undefined ? item.amount : 0),
@@ -15771,6 +15772,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
       (ai.all || []).forEach(addItem);
       (rawAccs.banksAndWallets || []).forEach(addItem);
+      (rawAccs.investmentAccounts || []).forEach(addItem);
       (rawAccs.creditCards || []).forEach(addItem);
 
       // Final ledger safety-net for AXIS_SAVINGS / SBI_SAVINGS if only present in transactions
@@ -16930,7 +16932,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function openEditBaselineSheet(accountCode) {
       const acc = state.bootstrap && state.bootstrap.accounts || {};
-      const allAccs = (acc.banksAndWallets || []).concat(acc.creditCards || []);
+      const allAccs = (acc.banksAndWallets || []).concat(acc.investmentAccounts || []).concat(acc.creditCards || []);
       const target = allAccs.find(a => a.accountCode === accountCode) || { accountCode: accountCode, label: accountCode };
 
       openSheet('Edit Account Balance', `
@@ -28712,12 +28714,21 @@ if (here === 'finora' && !standalone) {
   const refreshOrbitSnap = () => {
     try {
       const b = typeof state !== 'undefined' && state && state.bootstrap;
-      const accs = (b && b.accounts) || [];
+      const rawAccs = b && b.accounts;
+      const accs = Array.isArray(rawAccs)
+        ? rawAccs
+        : ((rawAccs && Array.isArray(rawAccs.banksAndWallets) ? rawAccs.banksAndWallets : [])
+            .concat(b && b.accountIntelligence && Array.isArray(b.accountIntelligence.all) ? b.accountIntelligence.all : []));
       if (!accs.length) { snap.textContent = 'FINORA · Loading live balances…'; return; }
       const masked = Boolean(state && state.masked);
       const findBal = (code) => {
         const hit = accs.find((x) => String(x.accountCode || '').toUpperCase() === code);
-        return hit && typeof hit.position === 'number' ? hit.position : null;
+        if (!hit) return null;
+        if (typeof hit.signedPosition === 'number') return hit.signedPosition;
+        if (typeof hit.amount === 'number') return hit.amount;
+        if (typeof hit.currentBalance === 'number') return hit.currentBalance;
+        if (typeof hit.position === 'number') return hit.position;
+        return null;
       };
       const fmt = (v) => masked ? '••••' : ('₹' + Math.round(v).toLocaleString('en-IN'));
       const parts = [];

@@ -1075,7 +1075,8 @@ function buildBootstrapPayload_(ss, req, viewMode, privacy, requestedPeriod, cur
       },
       accountIntelligence: accountIntelligence,
       accounts: {
-        banksAndWallets: accounts.filter(a => a.group !== 'Credit Card'),
+        banksAndWallets: accounts.filter(a => isLiquidAccount_(a)),
+        investmentAccounts: accounts.filter(a => a.group === 'Investment Account'),
         creditCards: accounts.filter(a => a.group === 'Credit Card'),
         cardCycles: cardCycles,
         cardReconciliation: cardReconciliation,
@@ -2696,7 +2697,7 @@ function classifyTransaction_(t) {
     if (t.signedAmount > 0) return 'other_inflow';
     if (/\bUPI_INTENT:(PENDING|TRANSFER)\b/.test(t.ruleApplied || '') ||
         !String(t.purpose || '').trim() || !t.categoryKey ||
-        ['transfer', 'transfers', 'uncategorized', 'miscellaneous', 'opening balance'].includes(t.categoryKey)) {
+        ['transfer', 'transfers', 'family & household', 'investment & savings', 'uncategorized', 'miscellaneous', 'opening balance'].includes(t.categoryKey)) {
       return 'external_transfer';
     }
   }
@@ -2985,6 +2986,10 @@ function buildSankeyData_(monthTxns, kpis, categories, merchants, hideIncome) {
   };
 }
 
+function isLiquidAccount_(a) {
+  return Boolean(a && a.group !== 'Credit Card' && a.group !== 'Investment Account');
+}
+
 // Never use a calculated live balance as independent evidence for its own ledger.
 // Config must cover exactly the cash accounts that contributed to the balance.
 function checkLiquidCash_(accounts, baselines, transactions, hidden) {
@@ -2997,10 +3002,10 @@ function checkLiquidCash_(accounts, baselines, transactions, hidden) {
     byCode.set(key, b);
   }
   const balances = new Map();
-  const cards = new Set();
+  const nonLiquid = new Set();
   for (const a of accounts || []) {
     const key = normalizeAccountKey_(a.accountCode);
-    if (a.group === 'Credit Card') { cards.add(key); continue; }
+    if (!isLiquidAccount_(a)) { nonLiquid.add(key); continue; }
     const b = byCode.get(key);
     if (!key || balances.has(key) || !b || b.independent !== true ||
         !Number.isFinite(b.baselineBalance) || !Number.isFinite(b.liveBalance)) return unknown;
@@ -3010,7 +3015,7 @@ function checkLiquidCash_(accounts, baselines, transactions, hidden) {
   for (const t of transactions) {
     if (t.isExcluded) continue;
     const key = normalizeAccountKey_(t.accountCode || t.accountLabel);
-    if (cards.has(key)) continue;
+    if (nonLiquid.has(key)) continue;
     if (!balances.has(key) || !Number.isFinite(t.signedAmount) || !t.period ||
         (t.currency && t.currency !== 'INR')) return unknown;
     balances.set(key, balances.get(key) - t.signedAmount);
@@ -3029,11 +3034,11 @@ function buildWaterfallData_(kpis, accounts, configBaselines, hideIncome, modeTx
   if (hideIncome) return { openingBalance: null, liveConfigBalance: null, expectedClosing: null,
     reconciliationGap: null, differences: 0, cardSettlements: null, steps: [] };
   const check = cashCheck || checkLiquidCash_(accounts, configBaselines, modeTxns, false);
-  const cards = new Set(), liquid = new Set();
+  const nonLiquid = new Set(), liquid = new Set();
   let liveBal = 0;
   for (const a of accounts || []) {
     const key = normalizeAccountKey_(a.accountCode);
-    if (a.group === 'Credit Card') cards.add(key);
+    if (!isLiquidAccount_(a)) nonLiquid.add(key);
     else { liquid.add(key); liveBal += a.signedPosition || 0; }
   }
   liveBal = round2_(liveBal);
@@ -3053,7 +3058,7 @@ function buildWaterfallData_(kpis, accounts, configBaselines, hideIncome, modeTx
       const t = modeTxns[i];
       if (t.isExcluded) continue;
       const code = normalizeAccountKey_(t.accountCode || t.accountLabel);
-      if (cards.has(code) || (!liquid.has(code) && (code.includes('_cc') ||
+      if (nonLiquid.has(code) || (!liquid.has(code) && (code.includes('_cc') ||
           /credit card/i.test(t.accountType || '')))) continue;
 
       const pKey = t.activePeriod || t.period;
@@ -3368,7 +3373,7 @@ function buildLongRunTrajectory_(modeTxns, allPeriods, categoryMap, hideIncome) 
 
 function buildExecutiveInsights_(kpis, accounts, obligations, allTxns, hideIncome, modeTxns, period) {
   const cfg = getFinoraBenchmarksConfig_();
-  const banks = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const banks = (accounts || []).filter(a => isLiquidAccount_(a));
   const cards = (accounts || []).filter(a => a.group === 'Credit Card');
   const totalLiquid = round2_(banks.reduce((s, a) => s + (a.signedPosition || 0), 0));
   const totalCardDebt = round2_(cards.reduce((s, a) => s + (a.amount || 0), 0));
@@ -3780,7 +3785,7 @@ function buildSpendingAndBudgetIntel_(monthTxns, allModeTxns, period, categories
 }
 
 function precomputeWealthBase_(accounts, obligations, allTxns) {
-  const banks = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const banks = (accounts || []).filter(a => isLiquidAccount_(a));
   const cards = (accounts || []).filter(a => a.group === 'Credit Card');
   const verifiedLiquid = round2_(banks.filter(b => b.balanceVerification === 'Verified').reduce((s, a) => s + (a.signedPosition || 0), 0));
   const estimatedLiquid = round2_(banks.filter(b => b.balanceVerification !== 'Verified').reduce((s, a) => s + (a.signedPosition || 0), 0));
@@ -3871,7 +3876,7 @@ function finalizeWealthIntelligence_(base, kpis, hideIncome) {
 }
 
 function buildCashFlowForecast_(accounts, obligations, allTxns, hideIncome, cfg) {
-  const banks = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const banks = (accounts || []).filter(a => isLiquidAccount_(a));
   const cards = (accounts || []).filter(a => a.group === 'Credit Card');
   const currentLiquid = round2_(banks.reduce((s, a) => s + (a.signedPosition || 0), 0));
   const currentCardDue = round2_(cards.reduce((s, a) => s + (a.amount || 0), 0));
@@ -5090,7 +5095,8 @@ function buildAccountsSection_(ss, ctx, warnings, hideIncome) {
   const cardReconciliation = readCardReconciliation_(ss, warnings);
   const accounts = visibleAccounts_(ctx, cardReconciliation, hideIncome);
   return {
-    banksAndWallets: accounts.filter(a => a.group !== 'Credit Card'),
+    banksAndWallets: accounts.filter(a => isLiquidAccount_(a)),
+    investmentAccounts: accounts.filter(a => a.group === 'Investment Account'),
     creditCards: accounts.filter(a => a.group === 'Credit Card'),
     cardCycles: readCardSettlementCycles_(ss, warnings),
     cardReconciliation: cardReconciliation,
@@ -5514,6 +5520,10 @@ function buildAccountSummaries_(transactions, configBaselines, configAccounts, c
     const isWallet = at.indexOf('wallet') !== -1 || k.indexOf('wallet') !== -1 ||
       cn.indexOf('meal') !== -1 || cn.indexOf('wallet') !== -1 || k.indexOf('pluxee') !== -1;
     if (isWallet) return { group: 'Wallet', subGroup: 'Wallet / Prepaid' };
+
+    // Long-term locked retirement/investment accounts (PPF/EPF/NPS) are NOT liquid spending cash
+    const isLongTermInv = /(?:^|_)(ppf|epf|nps)(?:_|$)/.test(k) || /\b(ppf|epf|nps)\b/.test(cn) || at.indexOf('investment') !== -1;
+    if (isLongTermInv) return { group: 'Investment Account', subGroup: 'PPF / Long-Term' };
 
     // Explicit Savings / Salary / Bank account check BEFORE card check (so Debit Cards on AXIS_SAVINGS or SBI_SAVINGS never become Credit Cards)
     const isExplicitCredit = /(?:^|_)cc$/.test(k) || k.indexOf('_cc_') !== -1 ||
@@ -5986,6 +5996,7 @@ function buildAccountIntelligence_(transactions, accounts, configAccounts, confi
   return {
     bankAccounts: allItems.filter(a => a.group === 'Bank Account'),
     wallets: allItems.filter(a => a.group === 'Wallet'),
+    investmentAccounts: allItems.filter(a => a.group === 'Investment Account'),
     creditCards: allItems.filter(a => a.group === 'Credit Card'),
     all: allItems
   };
@@ -5998,7 +6009,7 @@ function buildAccountIntelligence_(transactions, accounts, configAccounts, confi
  * cleanly using strictly ledger-derived deltas anchored to verified live balances.
  */
 function buildNetWorthStoryline_(transactions, accounts, forecast, hideIncome) {
-  const banksAndWallets = (accounts || []).filter(a => a.group !== 'Credit Card');
+  const banksAndWallets = (accounts || []).filter(a => isLiquidAccount_(a));
   const cards = (accounts || []).filter(a => a.group === 'Credit Card');
   const cardCodeSet = {};
   cards.forEach(c => {
@@ -6592,7 +6603,8 @@ function readTransactions_(ss, warnings, strictEvidence) {
     const bank = String(cBank !== -1 ? row[cBank] : '').trim();
     const accType = String(cAccType !== -1 ? row[cAccType] : '').trim();
     const rawAccCode = String(cAccCode !== -1 ? row[cAccCode] : '').trim();
-    const effAccCode = String(cEffAcc !== -1 ? row[cEffAcc] : '').trim();
+    const rawEffAccCode = String(cEffAcc !== -1 ? row[cEffAcc] : '').trim();
+    const effAccCode = rawEffAccCode && !/^#/.test(rawEffAccCode) ? rawEffAccCode : '';
     const accCode = effAccCode || rawAccCode;
     const cardName = String(cCardName !== -1 ? row[cCardName] : '').trim();
     const accountLabel = cardName || accCode || [bank, accType].filter(Boolean).join(' ') || 'Primary Account';
@@ -6773,10 +6785,12 @@ function readMonthlySummary_(ss, warnings) {
   const cNet = findCol_(idx, ['net cash', 'surplus', 'net'], 3, colCount);
   const cCard = findCol_(idx, ['credit card payments', 'card payments', 'card settlements'], 4, colCount);
   const cSavRate = findCol_(idx, ['savings rate', 'savings rate pct', 'savings'], 14, colCount);
-  const cBudInc = findCol_(idx, ['budget income', 'budgeted income', 'budget month income', 'income budget'], colCount > 24 ? 24 : -1, colCount);
-  const cBudExp = findCol_(idx, ['budget expenses', 'budget expense', 'budgeted expenses', 'budget month expenses', 'expense budget'], colCount > 25 ? 25 : -1, colCount);
-  const cBudSurp = findCol_(idx, ['budget surplus', 'budgeted surplus', 'budget net', 'budget net cash', 'budget month surplus'], colCount > 27 ? 27 : -1, colCount);
-  const cDualMode = findCol_(idx, ['dual view mode', 'view mode', 'dual mode', 'accounting view'], colCount > 29 ? 29 : -1, colCount);
+  const cBudSalary = findCol_(idx, ['budget month salary', 'budget salary'], colCount > 24 ? 24 : -1, colCount);
+  const cBudOtherInc = findCol_(idx, ['budget month other income', 'budget other income'], colCount > 25 ? 25 : -1, colCount);
+  const cBudInc = findCol_(idx, ['total budget income', 'budget income', 'budgeted income', 'budget month income', 'income budget'], colCount > 26 ? 26 : -1, colCount);
+  const cBudExp = findCol_(idx, ['budget expenses', 'budget expense', 'budgeted expenses', 'budget month expenses', 'expense budget'], -1, colCount);
+  const cBudSurp = findCol_(idx, ['budget pre-sweep surplus', 'budget surplus', 'budgeted surplus', 'budget net', 'budget net cash', 'budget month surplus'], colCount > 27 ? 27 : -1, colCount);
+  const cDualMode = findCol_(idx, ['dual view reconciliation', 'dual view mode', 'view mode', 'dual mode', 'accounting view'], colCount > 29 ? 29 : -1, colCount);
 
   const categoryCols = [
     { name: 'Housing & utilities', fallback: 5 },
@@ -6809,6 +6823,8 @@ function readMonthlySummary_(ss, warnings) {
       netCash: cNet !== -1 ? parseNumber_(values[r][cNet]) : 0,
       creditCardPayments: cCard !== -1 ? parseNumber_(values[r][cCard]) : 0,
       savingsRate: cSavRate !== -1 ? values[r][cSavRate] : null,
+      budgetMonthSalary: cBudSalary !== -1 ? parseNumber_(values[r][cBudSalary]) : null,
+      budgetMonthOtherIncome: cBudOtherInc !== -1 ? parseNumber_(values[r][cBudOtherInc]) : null,
       budgetIncome: cBudInc !== -1 ? parseNumber_(values[r][cBudInc]) : null,
       budgetExpenses: cBudExp !== -1 ? parseNumber_(values[r][cBudExp]) : null,
       budgetSurplus: cBudSurp !== -1 ? parseNumber_(values[r][cBudSurp]) : null,

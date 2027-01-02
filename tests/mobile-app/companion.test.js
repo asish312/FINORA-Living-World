@@ -3076,3 +3076,94 @@ function testUpdatePerformanceHotPath() {
   console.log('[PASS] Update hot-path performance (narrow row read, O(1) Change Log append, lazy sheet reads, receiptOnly)');
 }
 testUpdatePerformanceHotPath();
+
+function testSpreadsheetParityFixes() {
+  const gs = read('src/mobile-app/MobileDataService.gs');
+  const sandbox = {
+    console, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Set, Map,
+    Utilities: { getUuid: () => 'parity-1234', formatDate: () => '2027-01-02T18:50:00+05:30' },
+    LockService: { getScriptLock: () => ({ waitLock: () => {}, hasLock: () => true, releaseLock: () => {} }) },
+    CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty: () => {} }) },
+    Session: { getActiveUser: () => ({ getEmail: () => 'owner@example.com' }), getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
+    SpreadsheetApp: { flush: () => {} }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(gs, sandbox);
+  // 1. Family & Household / Investment & savings transfer rows are excluded from consumption
+  assert.strictEqual(sandbox.classifyTransaction_({
+    signedAmount: -100000, txnType: 'transfer', categoryKey: 'family & household',
+    purpose: 'Repaid emergency money back to family member', isInternalTransfer: false, isExcluded: false
+  }), 'external_transfer');
+  assert.strictEqual(sandbox.classifyTransaction_({
+    signedAmount: -22000, txnType: 'expense', categoryKey: 'housing & utilities',
+    purpose: 'H610 Rent', isInternalTransfer: false, isExcluded: false
+  }), 'consumption');
+
+  // 2. SBI_PPF is classified as Investment Account and excluded from liquid cash totals
+  const baselines = [
+    { accountName: 'Axis Savings', accountCode: 'AXIS_SAVINGS', baselineBalance: 41229.26, liveBalance: 41229.26, independent: true },
+    { accountName: 'SBI Savings', accountCode: 'SBI_SAVINGS', baselineBalance: 85407.41, liveBalance: 85407.41, independent: true },
+    { accountName: 'Pluxee', accountCode: 'PLUXEE_WALLET', baselineBalance: 2891.82, liveBalance: 2891.82, independent: true },
+    { accountName: 'Amazon Pay', accountCode: 'AMAZON_PAY_WALLET', baselineBalance: 50, liveBalance: 50, independent: true },
+    { accountName: 'SBI PPF Account', accountCode: 'SBI_PPF', baselineBalance: 0, liveBalance: 5000, independent: true }
+  ];
+  const cfgAccounts = [
+    { bank: 'SBI', accountType: 'Savings Account', account: 'SBI_PPF', cardName: 'SBI PPF Account', instrument: 'Net Banking' }
+  ];
+  const accounts = sandbox.buildAccountSummaries_([], baselines, cfgAccounts, []);
+  const ppf = accounts.find(a => a.accountCode === 'SBI_PPF');
+  assert.ok(ppf, 'SBI_PPF must remain present in account summaries');
+  assert.strictEqual(ppf.group, 'Investment Account', 'SBI_PPF must not be grouped as liquid Bank Account');
+  assert.strictEqual(sandbox.isLiquidAccount_(ppf), false);
+  const wealth = sandbox.precomputeWealthBase_(accounts, [], []);
+  assert.strictEqual(wealth.liquidAssets, 129578.49, 'Liquid cash must exclude SBI_PPF (₹5,000)');
+  const wf = sandbox.buildWaterfallData_({}, accounts, baselines, false, [], '2027-01', null);
+  assert.strictEqual(wf.liveConfigBalance, 129578.49, 'Waterfall liveConfigBalance must exclude SBI_PPF');
+
+  // 3. readTransactions_ falls back to Col K when Effective Account (Col AP) contains a spreadsheet error (#REF!)
+  const headers = Array(42).fill('');
+  headers[0] = 'Transaction ID'; headers[1] = 'DateTime'; headers[2] = 'Amount'; headers[3] = 'Bank';
+  headers[4] = 'Account Type'; headers[5] = 'Merchant'; headers[6] = 'Category'; headers[8] = 'Type';
+  headers[10] = 'Account'; headers[19] = 'Review Status'; headers[26] = 'Validation Flag'; headers[41] = 'Effective Account';
+  const badRow = Array(42).fill('');
+  badRow[0] = 'TXN-ERR-1'; badRow[1] = '2027-01-02 10:00:00'; badRow[2] = -500; badRow[3] = 'Axis';
+  badRow[4] = 'Savings Account'; badRow[5] = 'Test'; badRow[6] = 'Food & dining'; badRow[8] = 'expense';
+  badRow[10] = 'AXIS_SAVINGS'; badRow[19] = 'Approved'; badRow[26] = 'VALID'; badRow[41] = '#REF!';
+  const fakeSs = {
+    getSheetByName: (name) => {
+      if (name === 'Transaction Log') return { getDataRange: () => ({ getValues: () => [headers, badRow] }) };
+      if (name === 'Monthly Summary') {
+        const msH = Array(30).fill('');
+        msH[0] = 'Month'; msH[1] = 'Income'; msH[2] = 'Expenses'; msH[3] = 'Net Cash';
+        msH[24] = 'Budget Month Salary'; msH[25] = 'Budget Month Other Income';
+        msH[26] = 'Total Budget Income'; msH[27] = 'Budget Pre-Sweep Surplus'; msH[29] = 'Dual View Reconciliation';
+        const msR = Array(30).fill('');
+        msR[0] = '2026-12'; msR[1] = 135233.25; msR[2] = 102627.83; msR[3] = 32605.42;
+        msR[24] = 131334.25; msR[25] = 3899.00; msR[26] = 135233.25; msR[27] = -3395.58; msR[29] = 'OK';
+        return { getDataRange: () => ({ getValues: () => [msH, msR] }) };
+      }
+      return null;
+    }
+  };
+  const txns = sandbox.readTransactions_(fakeSs, []);
+  assert.strictEqual(txns[0].accountCode, 'AXIS_SAVINGS', 'Must ignore #REF! in Effective Account');
+
+  // 4. readMonthlySummary_ maps live Budget Month headers cleanly without aliasing Other Income to budgetExpenses
+  const ms = sandbox.readMonthlySummary_(fakeSs, []);
+  assert.strictEqual(ms.length, 1);
+  assert.strictEqual(ms[0].budgetMonthSalary, 131334.25);
+  assert.strictEqual(ms[0].budgetMonthOtherIncome, 3899);
+  assert.strictEqual(ms[0].budgetIncome, 135233.25);
+  assert.strictEqual(ms[0].budgetExpenses, null);
+  assert.strictEqual(ms[0].budgetSurplus, -3395.58);
+
+  // 5. Index.html Orbit snapshot reads bootstrap.accounts.banksAndWallets & signedPosition, and mirrors family & household guard
+  const html = read('src/mobile-app/Index.html');
+  assert.ok(html.includes("typeof hit.signedPosition === 'number'"), 'Orbit snapshot must read signedPosition');
+  assert.ok(html.includes('rawAccs.banksAndWallets'), 'Orbit snapshot must unwrap bootstrap.accounts.banksAndWallets');
+  assert.ok(html.includes("'family & household'"), 'Client classifier must mirror family & household transfer exclusion');
+
+  console.log('[PASS] Spreadsheet parity fixes (PPF liquidity, Family transfer, #REF! guard, Monthly Summary headers, Orbit balances)');
+}
+testSpreadsheetParityFixes();
