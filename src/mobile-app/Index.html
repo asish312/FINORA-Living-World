@@ -3714,6 +3714,7 @@
       border-radius: 18px;
       padding: 15px 16px;
       display: flex; flex-direction: column; gap: 8px;
+      width: 100%; max-width: 100%; min-width: 0; overflow-x: hidden; overflow-wrap: anywhere;
       backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
     }
     .guide-next-grid {
@@ -3755,7 +3756,8 @@
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       padding: 8px 10px; border-radius: 10px;
       background: var(--surface-elev); border: 1px solid var(--border);
-      cursor: pointer; text-align: left; width: 100%; font-family: inherit; color: var(--text);
+      cursor: pointer; text-align: left; width: 100%; max-width: 100%; min-width: 0;
+      white-space: normal; overflow-wrap: anywhere; font-family: inherit; color: var(--text);
       transition: border-color 160ms var(--ease-out), transform 160ms var(--ease-out), background 160ms var(--ease-out);
     }
     .guide-dest-row:hover {
@@ -4145,9 +4147,19 @@
        ================================================================ */
     .guide-pipeline-wrap {
       display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px;
-      margin-top: 6px; position: relative;
+      margin-top: 6px; position: relative; width: 100%; min-width: 0;
     }
-    @media (min-width: 780px) {
+    @media (min-width: 420px) {
+      .guide-pipeline-wrap {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    @media (min-width: 720px) {
+      .guide-pipeline-wrap {
+        grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+      }
+    }
+    @media (min-width: 1180px) {
       .guide-pipeline-wrap {
         grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px;
       }
@@ -4155,11 +4167,12 @@
     .guide-stage-node {
       position: relative;
       display: flex; flex-direction: column; gap: 5px;
+      width: 100%; min-width: 0;
       padding: 11px 12px; border-radius: 14px;
       background: rgba(14, 22, 42, 0.78);
       border: 1.5px solid var(--border-hi);
       cursor: pointer; text-align: left; color: var(--text); font-family: inherit;
-      overflow: hidden;
+      overflow: hidden; overflow-wrap: break-word;
       transition: transform 200ms var(--ease-out), border-color 200ms var(--ease-out), box-shadow 200ms var(--ease-out), background 200ms var(--ease-out);
     }
     [data-theme="light"] .guide-stage-node { background: #FFFFFF; }
@@ -4185,6 +4198,7 @@
 
     .guide-spotlight-bar {
       display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      width: 100%; max-width: 100%; min-width: 0; overflow-wrap: anywhere;
       margin-top: 8px; padding: 10px 13px; border-radius: 12px;
       background: var(--surface-solid);
       border: 1px solid var(--accent-border);
@@ -23679,12 +23693,12 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
 
     function renderPromptJourneyHtml(compact) {
       const enabled = isAiEnabled();
-      return '<div class="card" style="display:flex;flex-direction:column;gap:8px;text-align:left;">' +
+      return '<div class="card" style="display:flex;flex-direction:column;gap:8px;text-align:left;min-width:0;max-width:100%;overflow-wrap:anywhere;">' +
         '<div><strong style="font-size:14px;">Ask FINORA · Your financial journey</strong><div class="c-muted" style="font-size:11px;">Pick a question, edit it if needed, then send.</div></div>' +
         '<div class="c-muted" style="font-size:10.5px;">Questions follow your selected period, accounting mode and account. AI interpretation is not verification. Forecasts are estimates. No automatic financial edits.</div>' +
         (!enabled ? '<div class="c-muted">Assistant disabled. Enable it in Settings if permitted; use the Guide and charts meanwhile.</div>' : '') +
-        FINORA_PROMPT_JOURNEY.map((group,i) => '<details' + (!compact && i===0?' open':'') + ' style="border-top:1px solid var(--border-hi);padding-top:7px;"><summary style="cursor:pointer;font-size:12px;font-weight:700;">' + esc(group.title) + '</summary><div class="c-muted" style="font-size:10.5px;margin:5px 0;">' + esc(group.note) + '</div><div style="display:grid;gap:5px;">' +
-          group.questions.map((q,j) => '<button type="button" class="guide-dest-row" style="text-align:left;white-space:normal;line-height:1.4;" onclick="openPromptJourneyDraft(' + i + ',' + j + ')"' + (enabled?'':' disabled') + '><span style="flex:1;">' + esc(q) + '</span><span aria-hidden="true">↗</span></button>').join('') + '</div></details>').join('') + '</div>';
+        FINORA_PROMPT_JOURNEY.map((group,i) => '<details' + (!compact && i===0?' open':'') + ' style="border-top:1px solid var(--border-hi);padding-top:7px;min-width:0;max-width:100%;"><summary style="cursor:pointer;font-size:12px;font-weight:700;">' + esc(group.title) + '</summary><div class="c-muted" style="font-size:10.5px;margin:5px 0;">' + esc(group.note) + '</div><div style="display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;">' +
+          group.questions.map((q,j) => '<button type="button" class="guide-dest-row" style="text-align:left;white-space:normal;line-height:1.4;min-width:0;max-width:100%;" onclick="openPromptJourneyDraft(' + i + ',' + j + ')"' + (enabled?'':' disabled') + '><span style="flex:1;min-width:0;overflow-wrap:anywhere;">' + esc(q) + '</span><span aria-hidden="true" style="flex-shrink:0;">↗</span></button>').join('') + '</div></details>').join('') + '</div>';
     }
 
     function openPromptJourneyDraft(groupIndex, questionIndex) {
@@ -23954,11 +23968,11 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             </div>
 
             <div class="guide-spotlight-bar" style="border-color:${activeStage.col}66;">
-              <div style="flex:1;min-width:220px;">
+              <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
                 <div style="font-size:10.5px;font-weight:700;color:${activeStage.col};text-transform:uppercase;letter-spacing:0.05em;">${esc(activeStage.step)} · What happens here</div>
                 <div style="font-size:12px;color:var(--text);margin-top:2px;line-height:1.42;">${esc(maskText(activeStage.story))}</div>
               </div>
-              <button type="button" class="pill active" style="padding:5px 13px;font-size:11px;" onclick="${activeStage.action}">${esc(activeStage.cta)}</button>
+              <button type="button" class="pill active" style="padding:5px 13px;font-size:11px;flex-shrink:0;" onclick="${activeStage.action}">${esc(activeStage.cta)}</button>
             </div>
           </div>
 
