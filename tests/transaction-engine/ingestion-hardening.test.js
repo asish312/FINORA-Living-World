@@ -1908,3 +1908,32 @@ test('PARSE_FAILED compact receipts report specific safe reasons and source ID w
   const conflict=w4.ingest('SMS','2027-01-02 13:28:02|-500.00|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|Hindustan Petroleum|Hindustan Petroleum|134951600176|NA|TRANSACTION_TIME',sms);
   assert.match(w4.ctx.finoraShortcutResponse_('capture',conflict).displayText,/disagree with alert/i);
 });
+
+test('resetforreprocess archives transaction, unlocks source rows, and allows immediate re-ingest',()=>{
+  const w=workbook();
+  w.tables.Categories.getRange(6,1,1,2).setValues([['Housing & utilities',true]]);
+  const sms='INR 994.00 debited\nA/c no. AXIS_SAVINGS\n02-01-27, 13:28:02\nUPI/P2M/134951600176/Hindustan Petroleum';
+  const txn='2027-01-02 13:28:02|-994.00|Axis|Savings Account|AXIS_SAVINGS|UPI|expense|Hindustan Petroleum|Hindustan Petroleum|134951600176|NA|TRANSACTION_TIME';
+  const first=w.ingest('SMS',txn,sms);
+  assert.equal(first.status,'ACCEPTED');
+  assert.equal(w.active().length,1);
+
+  const reset=w.ctx.finoraResetTransactionForReprocess(first.transactionId,'Test reset','tester','req-reset-1');
+  assert.equal(reset.success,true);
+  assert.equal(reset.status,'RESET_FOR_REPROCESS');
+  assert.equal(reset.linkedSourceCount,1);
+  assert.equal(w.active().length,0);
+  assert.equal(w.tables['Rejected & Archive Log'].rows[1][0],first.transactionId);
+  assert.equal(w.tables['Rejected & Archive Log'].rows[1][26],'RESET_FOR_REPROCESS');
+  assert.equal(w.tables['Source Log'].rows[1][8],'RESET_FOR_REPROCESS');
+  assert.equal(w.tables['Source Log'].rows[1][18],true);
+
+  // Re-running the exact same SMS creates a fresh active transaction instead of replaying.
+  const second=w.ingest('SMS',txn,sms);
+  assert.equal(second.status,'ACCEPTED');
+  assert.notEqual(second.transactionId,first.transactionId);
+  assert.equal(w.active().length,1);
+
+  // Headless onOpen() does not throw.
+  assert.doesNotThrow(()=>w.ctx.onOpen());
+});

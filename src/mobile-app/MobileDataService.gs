@@ -1865,6 +1865,135 @@ function FINORA_MOBILE_ARCHIVE_TXN(request) {
   }
 }
 
+function FINORA_MOBILE_RESET_FOR_REPROCESS(request) {
+  const reqId = Utilities.getUuid().slice(0, 8);
+  const warnings = [];
+  const lock = LockService.getScriptLock();
+  try {
+    const req = isPlainObject_(request) ? request : {};
+    verifyRequestAuth_(req);
+
+    const clientReqId = String(req.requestId || '').trim();
+    const txnId = String(req.transactionId || '').trim();
+    const reason = String(req.reason || 'Reset for reprocess via Web App').trim();
+
+    if (!clientReqId) return buildResponse_(false, 400, null, reqId, warnings, 'requestId is required.');
+    if (!txnId) return buildResponse_(false, 400, null, reqId, warnings, 'transactionId is required.');
+
+    lock.waitLock(15000);
+    const cached = checkIdempotencyCache_(clientReqId);
+    if (cached && cached.transactionId) {
+      return buildIdempotentReplayResponse_(req, cached, reqId, warnings, lock);
+    }
+
+    const ss = openFinoraSpreadsheet_();
+    const sheet = ss.getSheetByName(FINORA_SHEET_NAMES.transactions);
+    if (!sheet) throw new Error('Transaction Log sheet not found.');
+    const archSheet = ss.getSheetByName(FINORA_SHEET_NAMES.rejectedArchive);
+    if (!archSheet || archSheet.getLastRow() < 1) {
+      return buildResponse_(false, 400, null, reqId, warnings, 'Rejected & Archive Log sheet is missing.');
+    }
+
+    const found = findTxnRowById_(sheet, txnId);
+    if (!found) {
+      return buildResponse_(false, 404, null, reqId, warnings, 'Active transaction not found: ' + txnId);
+    }
+    const headers = found.headers;
+    const colCount = found.colCount;
+    const idx = found.idx;
+    const cRev = findCol_(idx, ['review status'], 19, colCount);
+    const cFlag = findCol_(idx, ['validation flag'], 26, colCount);
+    const cNeeds = findCol_(idx, ['needs review'], 14, colCount);
+    const cRevReason = findCol_(idx, ['review reason'], 20, colCount);
+    const cRevBy = findCol_(idx, ['reviewed by'], 21, colCount);
+    const cRevAt = findCol_(idx, ['reviewed at'], 22, colCount);
+    const cUpdated = findCol_(idx, ['last updated at'], 28, colCount);
+    const cAudit = findCol_(idx, ['audit trail'], 38, colCount);
+
+    const row = found.originalRow.slice();
+    const rowNum = found.rowNum;
+    const oldStatus = cRev !== -1 ? String(row[cRev] || '') : '';
+    const actor = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || 'webapp-owner');
+    const nowIso = Utilities.formatDate(new Date(), FINORA_TIMEZONE, "yyyy-MM-dd'T'HH:mm:ssXXX");
+
+    if (cNeeds !== -1) row[cNeeds] = false;
+    if (cRev !== -1) row[cRev] = 'Reset for Reprocess';
+    if (cFlag !== -1) row[cFlag] = 'RESET_FOR_REPROCESS';
+    if (cRevReason !== -1) row[cRevReason] = 'reset_for_reprocess: ' + reason;
+    if (cRevBy !== -1) row[cRevBy] = actor;
+    if (cRevAt !== -1) row[cRevAt] = nowIso;
+    if (cUpdated !== -1) row[cUpdated] = nowIso;
+    if (cAudit !== -1) {
+      row[cAudit] = (row[cAudit] ? String(row[cAudit]) + ' | ' : '') + nowIso + ' RESET_FOR_REPROCESS (' + reason + ')';
+    }
+
+    appendRejectedArchiveFullRow_(ss, headers, row, warnings);
+    appendChangeLogRow_(ss, {
+      txnId: txnId,
+      targetTable: FINORA_SHEET_NAMES.transactions,
+      actor: actor,
+      field: 'reviewStatus',
+      oldValue: oldStatus,
+      newValue: 'Reset for Reprocess',
+      reason: reason,
+      requestId: clientReqId
+    }, warnings);
+
+    let linkedSourceCount = 0;
+    const srcSheet = ss.getSheetByName(FINORA_SHEET_NAMES.sources);
+    if (srcSheet && srcSheet.getLastRow() >= 2) {
+      const sVals = srcSheet.getDataRange().getValues();
+      const sIdx = buildHeaderIndex_(sVals[0]);
+      const cLinked = findCol_(sIdx, ['linked txn id', 'linked transaction id', 'transaction id', 'txn id', 'matched transaction id', 'matched txn id'], 15, sVals[0].length);
+      const cStatus = findCol_(sIdx, ['parse status', 'status'], 8, sVals[0].length);
+      if (cLinked !== -1 && cStatus !== -1) {
+        for (let r = 1; r < sVals.length; r++) {
+          if (String(sVals[r][cLinked] || '').trim() === txnId &&
+              String(sVals[r][cStatus] || '').trim().toUpperCase() !== 'SUPERSEDED') {
+            linkedSourceCount++;
+          }
+        }
+      }
+    }
+    syncLinkedConflictSources_(ss, txnId, 'RESET_FOR_REPROCESS', true, actor, reason, clientReqId, warnings, true);
+
+    // Clear active row last so an interrupted write leaves the row recoverable.
+    sheet.getRange(rowNum, 1, 1, colCount).clearContent();
+    checkAndRecordRequestId_(clientReqId, { transactionId: txnId });
+    SpreadsheetApp.flush();
+    finoraLog_('INFO', 'FINORA_MOBILE_RESET_FOR_REPROCESS', reqId, 'Reset transaction for reprocess', { txnId: txnId, linkedSourceCount: linkedSourceCount });
+    if (lock.hasLock()) lock.releaseLock();
+    if (req.receiptOnly === true) {
+      return buildResponse_(true, 200, {
+        transactionId: txnId,
+        resetRowNum: rowNum,
+        linkedSourceCount: linkedSourceCount,
+        reviewStatus: 'Reset for Reprocess',
+        validationFlag: 'RESET_FOR_REPROCESS',
+        receiptOnly: true
+      }, reqId, warnings, null);
+    }
+    const bootstrapRes = FINORA_MOBILE_GET_BOOTSTRAP({
+      sessionTicket: req.sessionTicket,
+      period: req.period,
+      viewMode: req.viewMode
+    });
+    return buildResponse_(true, 200, {
+      transactionId: txnId,
+      resetRowNum: rowNum,
+      linkedSourceCount: linkedSourceCount,
+      reviewStatus: 'Reset for Reprocess',
+      validationFlag: 'RESET_FOR_REPROCESS',
+      bootstrap: bootstrapRes.success ? bootstrapRes.data : null
+    }, reqId, warnings, null);
+  } catch (err) {
+    console.error('FINORA_MOBILE_RESET_FOR_REPROCESS [' + reqId + '] failed: ' + err.message);
+    return buildResponse_(false, 400, null, reqId, warnings, safeErrorMessage_(err));
+  } finally {
+    if (lock.hasLock()) lock.releaseLock();
+  }
+}
+
 /**
  * Restores a previously archived transaction back to active ledger status
  * and removes its duplicate copy from Rejected & Archive Log.

@@ -379,7 +379,7 @@ function finoraRouteRequest(input, method, options) {
     if (action === 'getanomalies') return finoraGetAnomalies(params, requestId);
     if (action === 'getdataquality') return finoraGetDataQuality(params, requestId);
 
-    const writeActions = ['', 'ingest', 'ingesttransaction', 'update', 'updatetransaction', 'resolvepurpose', 'reprocesssource', 'resolveexception', 'reclassifyfromevidence'];
+    const writeActions = ['', 'ingest', 'ingesttransaction', 'update', 'updatetransaction', 'resolvepurpose', 'reprocesssource', 'resolveexception', 'reclassifyfromevidence', 'resetforreprocess'];
     if (writeActions.indexOf(action) < 0) {
       return { success: false, error: 'UNKNOWN_ACTION', message: 'Unsupported action: ' + action, requestId: requestId };
     }
@@ -411,6 +411,15 @@ function finoraRouteRequest(input, method, options) {
       } else if (action === 'reclassifyfromevidence') {
         result = finoraPerfMeasure('reclassify_evidence_pipeline', function () {
           return finoraReclassifyTransactionFromEvidence(params, requestId);
+        });
+      } else if (action === 'resetforreprocess') {
+        result = finoraPerfMeasure('reset_reprocess_pipeline', function () {
+          return finoraResetTransactionForReprocess(
+            finoraString(params.transactionId || params.txnId),
+            finoraString(params.reason) || 'Reset for reprocess via API',
+            finoraString(params.actor) || 'api_user',
+            requestId
+          );
         });
       } else if (action === 'resolveexception') {
         result = finoraPerfMeasure('resolve_exception_pipeline', function () {
@@ -2553,7 +2562,7 @@ function finoraFindSourceByHash(hash, sourceType, ignoreSourceId, ignoreParseFai
     if (finoraNormalizeSourceType(source.sourceType) !== sourceType) continue;
     if (sourceType === 'MANUAL') {
       if (finoraString(source.requestId) !== finoraString(params && params.requestId)) continue;
-      if (['SUPERSEDED', 'SERVER_ERROR'].indexOf(finoraString(source.parseStatus).toUpperCase()) >= 0) continue;
+      if (['SUPERSEDED', 'SERVER_ERROR', 'RESET_FOR_REPROCESS'].indexOf(finoraString(source.parseStatus).toUpperCase()) >= 0) continue;
       if (finoraString(source.sourceHash) !== hash) return Object.assign({}, source, { manualRequestConflict: true });
       if (ignoreParseFailed && source.parseStatus === 'PARSE_FAILED') continue;
       if (ignoreOrphaned && (!source.linkedTxnId || finoraFindTransactionRow(source.linkedTxnId) < 2)) continue;
@@ -2570,7 +2579,7 @@ function finoraFindSourceByHash(hash, sourceType, ignoreSourceId, ignoreParseFai
       if (oldReceived && newReceived && oldReceived.getTime() !== newReceived.getTime()) continue;
     }
     const status = finoraString(source.parseStatus).toUpperCase();
-    if (status === 'SUPERSEDED' || status === 'SERVER_ERROR') continue;
+    if (status === 'SUPERSEDED' || status === 'SERVER_ERROR' || status === 'RESET_FOR_REPROCESS') continue;
     if (ignoreParseFailed && status === 'PARSE_FAILED') continue;
     if (ignoreOrphaned && (!finoraString(source.linkedTxnId) || finoraFindTransactionRow(source.linkedTxnId) < 2)) continue;
     return Object.assign({}, source);
@@ -2593,7 +2602,7 @@ function finoraIsArchivedRejectedSource_(source) {
   const status = finoraString(source.parseStatus).toUpperCase();
   if (status === 'REJECTED') return true;
   if (!finoraTruthy(source.archivedFlag)) return false;
-  if (['NON_FINANCIAL_IGNORED', 'SUPERSEDED', 'DUPLICATE_SUPPRESSED', 'RESOLVED'].indexOf(status) >= 0) {
+  if (['NON_FINANCIAL_IGNORED', 'SUPERSEDED', 'DUPLICATE_SUPPRESSED', 'RESOLVED', 'RESET_FOR_REPROCESS'].indexOf(status) >= 0) {
     return false;
   }
   const linked = finoraString(source.linkedTxnId);
@@ -3205,6 +3214,167 @@ function finoraArchiveRejectedTransaction(transactionId, reason, actor, requestI
   return { success: true, status: 'TRANSACTION_REJECTED', transactionId: transactionId,
     archiveRow: archiveRow, linkedSourceCount: linkedSourceCount, requestId: requestId,
     message: 'Transaction moved to Rejected & Archive Log. Original source evidence and audit history were retained.' };
+}
+
+/**
+ * Audited one-step reset so the exact same SMS/email alert can be reprocessed.
+ * Copies the active Transaction Log row into Rejected & Archive Log with
+ * validationFlag=RESET_FOR_REPROCESS, marks linked Source Log rows
+ * RESET_FOR_REPROCESS (excluded from replay lookup), logs Change Log entries,
+ * and clears the active row last so interrupted writes never lose evidence.
+ */
+function finoraResetTransactionForReprocess(transactionId, reason, actor, requestId) {
+  const txnId = finoraString(transactionId);
+  const cleanReason = finoraString(reason) || 'Reset for reprocess';
+  const actorName = finoraString(actor) || 'sheet_user';
+  const reqId = finoraString(requestId) || Utilities.getUuid();
+  if (!txnId) {
+    return { success: false, status: 'UPDATE_REJECTED', error: 'BAD_REQUEST',
+      message: 'transactionId is required.', requestId: reqId };
+  }
+  const txSheet = finoraGetRequiredSheet(FINORA_SHEETS.transactions);
+  const archiveSheet = finoraGetSpreadsheet().getSheetByName(FINORA_SHEETS.archive);
+  if (!archiveSheet || archiveSheet.getLastColumn() < FINORA_TX_FIELDS.length) {
+    return { success: false, status: 'UPDATE_REJECTED', error: 'ARCHIVE_SHEET_INVALID',
+      message: 'Rejected & Archive Log is missing or does not contain the canonical A:AC schema. No rows were changed.',
+      transactionId: txnId, requestId: reqId };
+  }
+  const observedArchiveHeaders = archiveSheet.getRange(1, 1, 1, FINORA_TX_FIELDS.length).getDisplayValues()[0];
+  const invalidArchiveHeaders = FINORA_TX_HEADERS.filter(function (header, index) {
+    return finoraHeaderToken(observedArchiveHeaders[index]) !== finoraHeaderToken(header);
+  });
+  if (invalidArchiveHeaders.length) {
+    return { success: false, status: 'UPDATE_REJECTED', error: 'ARCHIVE_SCHEMA_MISMATCH',
+      message: 'Rejected & Archive Log core headers do not match Transaction Log. No rows were changed.',
+      transactionId: txnId, requestId: reqId };
+  }
+
+  const activeRow = finoraFindTransactionRow(txnId);
+  if (activeRow < 2) {
+    return { success: false, status: 'NOT_FOUND', error: 'NOT_FOUND',
+      message: 'Active transaction not found: ' + txnId, transactionId: txnId, requestId: reqId };
+  }
+
+  const rowWidth = Math.max(txSheet.getLastColumn(), FINORA_TX_FIELDS.length);
+  const originalValues = txSheet.getRange(activeRow, 1, 1, rowWidth).getValues()[0];
+  const record = finoraObjectFromRow(originalValues.slice(0, FINORA_TX_FIELDS.length), FINORA_TX_FIELDS);
+  const oldFlag = finoraString(record.validationFlag).toUpperCase();
+  const now = new Date();
+  record.needsReview = false;
+  record.reviewStatus = 'Reset for Reprocess';
+  record.reviewReason = 'reset_for_reprocess: ' + cleanReason;
+  record.reviewedBy = actorName;
+  record.reviewedAt = now;
+  record.validationFlag = 'RESET_FOR_REPROCESS';
+  record.lastUpdatedAt = now;
+
+  const archiveWidth = Math.max(archiveSheet.getLastColumn(), rowWidth);
+  if (archiveSheet.getMaxColumns() < archiveWidth) {
+    archiveSheet.insertColumnsAfter(archiveSheet.getMaxColumns(), archiveWidth - archiveSheet.getMaxColumns());
+  }
+  const ledgerHeaders = txSheet.getRange(1, 1, 1, rowWidth).getDisplayValues()[0];
+  const archiveHeaders = archiveSheet.getRange(1, 1, 1, archiveWidth).getDisplayValues()[0];
+  for (let col = FINORA_TX_FIELDS.length; col < rowWidth; col++) {
+    if (!finoraString(archiveHeaders[col]) && finoraString(ledgerHeaders[col])) {
+      archiveSheet.getRange(1, col + 1).setValue(ledgerHeaders[col]);
+    }
+  }
+  const archiveRow = finoraGetNextAvailableRow(archiveSheet, 1);
+  const archivedValues = new Array(archiveWidth).fill('');
+  originalValues.forEach(function (value, index) { archivedValues[index] = value; });
+  finoraRowFromObject(record, FINORA_TX_FIELDS).forEach(function (value, index) { archivedValues[index] = value; });
+  const archivedAtCol = archiveHeaders.findIndex(function (h) { return finoraHeaderToken(h) === 'archivedat'; });
+  if (archivedAtCol >= FINORA_TX_FIELDS.length) archivedValues[archivedAtCol] = now;
+  archiveSheet.getRange(archiveRow, 1, 1, archiveWidth).setValues([archivedValues.map(finoraLiteralSheetValue_)]);
+  finoraWriteLegacyTransactionAux(archiveRow, record, 'Reset for reprocess: ' + cleanReason, archiveSheet);
+
+  const sourceSheet = finoraGetRequiredSheet(FINORA_SHEETS.sources);
+  const sourceRows = finoraReadFixedRows(sourceSheet, FINORA_SOURCE_FIELDS.length);
+  const auditEvents = [{
+    eventKey: 'reset-reprocess:' + txnId + ':' + reqId,
+    change: {
+      transactionId: txnId, targetTable: FINORA_SHEETS.archive, actor: actorName,
+      field: 'Archive Status', oldValue: oldFlag || 'ACTIVE', newValue: 'RESET_FOR_REPROCESS',
+      reason: cleanReason, requestId: reqId
+    }
+  }];
+  let linkedSourceCount = 0;
+  sourceRows.forEach(function (row, index) {
+    const source = finoraObjectFromRow(row, FINORA_SOURCE_FIELDS);
+    if (finoraString(source.linkedTxnId) !== txnId) return;
+    const curStatus = finoraString(source.parseStatus).toUpperCase();
+    if (curStatus === 'SUPERSEDED') return;
+    linkedSourceCount++;
+    const sourceRow = index + 2;
+    const oldNotes = finoraString(source.notes);
+    const nextNotes = (oldNotes ? oldNotes + ' | ' : '') + 'RESET_FOR_REPROCESS:' + txnId + ' | reason=' + cleanReason;
+    sourceSheet.getRange(sourceRow, 9).setValue('RESET_FOR_REPROCESS');
+    sourceSheet.getRange(sourceRow, 19).setValue(true);
+    sourceSheet.getRange(sourceRow, 20).setValue(finoraLiteralSheetValue_(nextNotes));
+    auditEvents.push({
+      eventKey: 'reset-reprocess-source:' + txnId + ':' + finoraString(source.sourceId) + ':' + reqId,
+      change: {
+        transactionId: txnId, targetTable: FINORA_SHEETS.sources, actor: actorName,
+        field: 'Parse Status', oldValue: curStatus, newValue: 'RESET_FOR_REPROCESS',
+        reason: 'Unlocked source for reprocessing: ' + cleanReason, requestId: reqId
+      }
+    });
+  });
+  finoraAppendChangeOnceBatch(auditEvents);
+
+  // Clear active row last so an interrupted write leaves it recoverable.
+  txSheet.getRange(activeRow, 1, 1, rowWidth).clearContent();
+  finoraInvalidateTransactionCache();
+  finoraInvalidateSourceCache();
+  return {
+    success: true, status: 'RESET_FOR_REPROCESS', transactionId: txnId,
+    archiveRow: archiveRow, linkedSourceCount: linkedSourceCount, requestId: reqId,
+    message: 'Archived ' + txnId + ' and unlocked ' + linkedSourceCount + ' source row(s) for reprocessing.'
+  };
+}
+
+function FINORA_RESET_FOR_REPROCESS(transactionId, reason) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    return { success: false, error: 'BUSY', message: 'Could not acquire write lock within 30 seconds.' };
+  }
+  try {
+    finoraAssertSchema();
+    const res = finoraResetTransactionForReprocess(
+      transactionId, reason || 'Manual reset for reprocess', 'sheet_owner', Utilities.getUuid());
+    SpreadsheetApp.flush();
+    return res;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('FINORA')
+      .addItem('Reset Transaction for Reprocess...', 'FINORA_MENU_RESET_FOR_REPROCESS')
+      .addToUi();
+  } catch (e) {
+    // Headless / test runtimes have no Spreadsheet UI.
+  }
+}
+
+function FINORA_MENU_RESET_FOR_REPROCESS() {
+  const ui = SpreadsheetApp.getUi();
+  const prompt = ui.prompt(
+    'Reset Transaction for Reprocess',
+    'Enter the Transaction ID to archive and unlock for reprocessing (e.g. 202701-022):',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (prompt.getSelectedButton() !== ui.Button.OK) return;
+  const txnId = finoraString(prompt.getResponseText());
+  if (!txnId) {
+    ui.alert('No Transaction ID entered. No changes were made.');
+    return;
+  }
+  const res = FINORA_RESET_FOR_REPROCESS(txnId, 'Sheet menu reset for reprocess');
+  ui.alert(res && res.success ? res.message : ('Reset failed: ' + ((res && res.message) || 'Unknown error')));
 }
 
 function finoraGetDuplicateTargetFromReason_(reason) {

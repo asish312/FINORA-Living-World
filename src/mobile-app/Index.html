@@ -17104,7 +17104,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
               ? '<button type="button" class="btn-primary" onclick="restoreTransaction(\'' + escJsAttr(tLocal.transactionId) + '\'); closeSheet();">Restore to Active</button>'
               : '<button type="submit" class="btn-primary" id="btnSaveEdit">Save Changes</button>'}
           </div>
-          ${isDuplicateOrRejectedTxn(tLocal) ? '' : '<details class="finora-edit-archive"><summary>Archive or reject transaction</summary><button type="button" class="btn-danger" id="btnArchiveTxn">Archive / Reject</button></details>'}
+          ${isDuplicateOrRejectedTxn(tLocal) ? '' : '<details class="finora-edit-archive"><summary>Archive, reject or reprocess</summary><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button type="button" class="pill" id="btnResetReprocessTxn" style="border-color:rgba(245,158,11,0.55);color:var(--warn,#f59e0b);">↻ Reset for Reprocess</button><button type="button" class="btn-danger" id="btnArchiveTxn">Archive / Reject</button></div></details>'}
         </form>
 
         <details style="margin-top:14px;">
@@ -17224,6 +17224,39 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
         });
       }
 
+      const resetReprocessBtn = document.getElementById('btnResetReprocessTxn');
+      if (resetReprocessBtn) resetReprocessBtn.addEventListener('click', ev => {
+        ev.preventDefault();
+        const reason = (document.getElementById('eReason').value || '').trim() || 'Reset for reprocess via Transaction Detail';
+        const errEl = document.getElementById('editErr');
+        errEl.textContent = '';
+        resetReprocessBtn.disabled = true; resetReprocessBtn.textContent = 'Resetting...';
+        google.script.run
+          .withSuccessHandler(res => {
+            resetReprocessBtn.disabled = false; resetReprocessBtn.textContent = '↻ Reset for Reprocess';
+            if (!res || !res.success) {
+              const em = (res && res.error) || 'Reset failed.';
+              errEl.textContent = em;
+              showToast('err', 'Reset Failed', em);
+              return;
+            }
+            const srcCount = (res.data && res.data.linkedSourceCount) || 0;
+            showToast('warn', 'Ready to Reprocess', txnId + ' archived & ' + srcCount + ' source row(s) unlocked. Re-run your alert now.', { duration: 4500 });
+            refreshBootstrapFromAction(res);
+            closeSheet();
+          })
+          .withFailureHandler(err => {
+            resetReprocessBtn.disabled = false; resetReprocessBtn.textContent = '↻ Reset for Reprocess';
+            const em = (err && err.message) || 'Server error while resetting.';
+            errEl.textContent = em;
+            showToast('err', 'Reset Failed', em);
+          })
+          .FINORA_MOBILE_RESET_FOR_REPROCESS({
+            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
+            period: state.period, viewMode: state.viewMode, reason: reason
+          });
+      });
+
       const archTxnBtn = document.getElementById('btnArchiveTxn');
       if (archTxnBtn) archTxnBtn.addEventListener('click', ev => {
         ev.preventDefault();
@@ -17257,6 +17290,64 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
             showToast('err', 'Archive Failed', em);
           })
           .FINORA_MOBILE_ARCHIVE_TXN({
+            sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
+            period: state.period, viewMode: state.viewMode, reason: reason
+          });
+      });
+    }
+
+    function openResetReprocessSheet(prefillTxnId) {
+      openSheet('Reset for Reprocess', `
+        <p class="c-muted" style="margin-top:0;">Enter a Transaction ID to archive its active row and unlock linked Source Log entries so you can re-run the same SMS or email alert immediately.</p>
+        <form id="resetReprocessForm" class="form-grid">
+          <div>
+            <label class="field-label" for="rrTxnId">Transaction ID</label>
+            <input type="text" id="rrTxnId" placeholder="e.g., 202701-022" value="${esc(prefillTxnId || '')}" autocomplete="off" required>
+          </div>
+          <div>
+            <label class="field-label" for="rrReason">Reason (optional)</label>
+            <input type="text" id="rrReason" placeholder="Reset for reprocess via Orbit">
+          </div>
+          <div id="rrErr" class="c-expense" role="alert"></div>
+          <div class="finora-edit-actions">
+            <button type="button" class="pill" onclick="closeSheet()">Cancel</button>
+            <button type="submit" class="btn-primary" id="btnSubmitResetReprocess">↻ Reset for Reprocess</button>
+          </div>
+        </form>
+      `);
+      const form = document.getElementById('resetReprocessForm');
+      const input = document.getElementById('rrTxnId');
+      if (input) setTimeout(() => input.focus(), 60);
+      if (form) form.addEventListener('submit', e => {
+        e.preventDefault();
+        const txnId = (document.getElementById('rrTxnId').value || '').trim();
+        const reason = (document.getElementById('rrReason').value || '').trim() || 'Reset for reprocess via FINORA quick sheet';
+        const errEl = document.getElementById('rrErr');
+        const btn = document.getElementById('btnSubmitResetReprocess');
+        if (!txnId) { errEl.textContent = 'Enter a Transaction ID.'; return; }
+        errEl.textContent = '';
+        btn.disabled = true; btn.textContent = 'Resetting...';
+        google.script.run
+          .withSuccessHandler(res => {
+            btn.disabled = false; btn.textContent = '↻ Reset for Reprocess';
+            if (!res || !res.success) {
+              const em = (res && res.error) || 'Could not reset transaction.';
+              errEl.textContent = em;
+              showToast('err', 'Reset Failed', em);
+              return;
+            }
+            const srcCount = (res.data && res.data.linkedSourceCount) || 0;
+            showToast('ok', 'Ready to Reprocess', txnId + ' archived & ' + srcCount + ' source row(s) unlocked.', { duration: 4500 });
+            refreshBootstrapFromAction(res);
+            closeSheet();
+          })
+          .withFailureHandler(err => {
+            btn.disabled = false; btn.textContent = '↻ Reset for Reprocess';
+            const em = (err && err.message) || 'Server error while resetting.';
+            errEl.textContent = em;
+            showToast('err', 'Reset Failed', em);
+          })
+          .FINORA_MOBILE_RESET_FOR_REPROCESS({
             sessionTicket: SESSION_TICKET, requestId: generateUuid(), receiptOnly: true, transactionId: txnId,
             period: state.period, viewMode: state.viewMode, reason: reason
           });
@@ -18779,6 +18870,7 @@ html:not([data-floating-companion="true"]) #finoraCompanionWrap{display:none!imp
       add('Tools','App settings','Appearance and motion','settings theme',openSettingsSheet);
       add('Tools','Privacy mask','Toggle amount masking','hide reveal',()=>document.getElementById('btnMask').click());
       add('Tools','Add transaction','Manual entry form','create expense',openCreateSheet);
+      add('Tools','Reset for reprocess','Archive & unlock a transaction ID to re-run','reset reprocess delete remove retry transaction',()=>openResetReprocessSheet());
       if(typeof openFinoraBrief==='function')add('Tools','Morning brief','Read-only financial snapshot','daily briefing',openFinoraBrief,true);
       if(typeof openFinoraCheckup==='function')add('Tools','Financial checkup','Ratios and recurring charges','subscriptions ratios loan xirr tax fd',openFinoraCheckup,true);
       if(typeof openFinoraCalculators==='function')add('Tools','Financial calculators','Loan, XIRR and hypothetical after-tax returns','prepayment investment fd tax',openFinoraCalculators,true);
@@ -25756,6 +25848,9 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.4;stroke
 #album .buttons:not(.actions) button{flex:auto;padding:8px 10px}
 #routes{padding:8px;width:min(90%,260px)}
 #routes a{display:flex;align-items:center;gap:16px;border-radius:14px;padding:14px}
+#routes button.finora-orbit-action{display:flex;align-items:center;gap:12px;width:100%;border-radius:14px;padding:12px 14px;text-align:left;color:#ffe6b8;font:inherit;font-size:13px;min-height:44px}
+#routes button.finora-orbit-action:hover{background:#ffdfa11c;color:#fff2d6}
+#routes hr.finora-orbit-sep{border:0;border-top:1px solid #ffffff1c;margin:4px 8px}
 #routes a:before{content:'';background:currentColor;box-shadow:0 0 12px;border-radius:50%;width:7px;height:7px}
 #routes a:nth-child(2){color:#c2eaff}
 #routes a:last-child{color:#f3c578}
@@ -28607,6 +28702,22 @@ for (const [i, a] of anchors.entries()) {
   };
 }
 updateLinks();
+if (here === 'finora' && !standalone) {
+  const sep = document.createElement('hr');
+  sep.className = 'finora-orbit-sep';
+  routes.append(sep);
+  [
+    { label: '+ Quick Entry', fn: () => { if (typeof openCreateSheet === 'function') openCreateSheet(); } },
+    { label: '↻ Reset for Reprocess', fn: () => { if (typeof openResetReprocessSheet === 'function') openResetReprocessSheet(); } }
+  ].forEach((act) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'finora-orbit-action';
+    btn.textContent = act.label;
+    btn.onclick = () => { show(null); leave(); act.fn(); };
+    routes.append(btn);
+  });
+}
 get('#settings').onclick = () => show(panel === form ? null : form);
 get('#cancel').onclick = () => show(null);
 get('#reset').onclick = () => {
