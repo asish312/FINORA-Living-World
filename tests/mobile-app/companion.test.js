@@ -3170,3 +3170,115 @@ function testSpreadsheetParityFixes() {
   console.log('[PASS] Spreadsheet parity fixes (PPF liquidity, Family transfer, #REF! guard, Monthly Summary headers, Orbit balances)');
 }
 testSpreadsheetParityFixes();
+
+function testHorizonCheckpoint4Acceptance() {
+  const gs = read('src/mobile-app/MobileDataService.gs');
+  const aiGs = read('src/mobile-app/AIAdvisor.gs');
+  const html = read('src/mobile-app/Index.html');
+
+  // 1. Foundation contracts: AIAdvisor PPF guard, Sankey Pool Remainder, 3-mo Floor, Radar % captured
+  assert.ok(aiGs.includes("a.group!=='Credit Card'&&a.group!=='Investment Account'"), 'AIAdvisor must exclude Investment Account from liquid check');
+  assert.ok(gs.includes("const surpNode = 'Pool Remainder (Post-Inv)';"), 'Sankey remainder node must be renamed to Pool Remainder (Post-Inv)');
+  assert.ok(gs.includes("label: 'Emergency Floor (3-mo)'"), '5-factor readiness pillar must be clearly named Emergency Floor (3-mo)');
+  assert.ok(html.includes("metric: parsePct + '% captured'"), 'Radar Data Accuracy metric must separate capture success from verification');
+  assert.ok(html.includes("aria-label=\"Default starting view\""), 'Settings must expose Start with selector');
+
+  // 2. Run pure buildHorizonModel acceptance scenarios directly in VM
+  const sandbox = {
+    console, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, Set, Map,
+    workspacePendingVerifierCount: (b) => Number((b && b.aiQueue && b.aiQueue.pendingCount) || 0),
+    getTxnPeriodForView: (t) => t.period
+  };
+  vm.createContext(sandbox);
+  const startIdx = html.indexOf('function formatShortDayLabel_(');
+  const endIdx = html.indexOf('function runHorizonAction(');
+  assert.ok(startIdx > 0 && endIdx > startIdx, 'Must locate pure buildHorizonModel helpers in Index.html');
+  vm.runInContext(html.slice(startIdx, endIdx), sandbox);
+
+  const sampleBootstrap = {
+    period: '2027-01',
+    isPartialHistory: false,
+    privacy: { hideIncome: false },
+    dataIntegrity: { urgentActionableCount: 0, actionableLooseEndsCount: 1, isReconciled: null },
+    aiQueue: { pendingCount: 0 },
+    forecast: {
+      shortfallRisk: false,
+      upcomingEvents: [
+        { date: '2027-01-04', kind: 'commitment', label: 'Demo Utility Bill', commitmentId: 'CMT-1' },
+        { date: '2027-01-05', kind: 'commitment', label: 'Demo Loan Payment', commitmentId: 'CMT-2' },
+        { date: '2027-01-05', kind: 'commitment', label: 'Demo Streaming', commitmentId: 'CMT-3' },
+        { date: '2027-01-29', kind: 'income', label: 'Expected Salary' }
+      ]
+    },
+    transactions: [
+      { dateStr: '2027-01-02', period: '2027-01', accountCode: 'AXIS_SAVINGS', isExcluded: false },
+      { dateStr: '2026-12-20', period: '2026-12', accountCode: 'AXIS_SAVINGS', isExcluded: false }
+    ]
+  };
+
+  // A. Two upcoming payment dates + unverified cash -> Check balances CTA, same-date combined
+  const mBills = sandbox.buildHorizonModel(sampleBootstrap, { kpis: { eligibleIncome: 100000, operatingSurplus: 20000 } }, { period: '2027-01', today: '2027-01-02', masked: false });
+  assert.strictEqual(mBills.headline, 'Two payments are scheduled for 4 Jan and 5 Jan.');
+  assert.strictEqual(mBills.ctaAction, 'health');
+  assert.strictEqual(mBills.ctaLabel, 'Check balances →');
+  assert.strictEqual(mBills.routineMapping, 1);
+  assert.ok(mBills.qualification.includes('needs verification'));
+  assert.strictEqual(mBills.markers[2].label, '2 events', 'Same-date events must combine into one marker');
+
+  // B. Masked mode hides names and pauses external AI briefs
+  const mMasked = sandbox.buildHorizonModel(sampleBootstrap, { kpis: {} }, { period: '2027-01', today: '2027-01-02', masked: true });
+  assert.ok(!mMasked.headline.includes('Utility') && !mMasked.headline.includes('Loan'));
+  assert.ok(mMasked.qualification.includes('external AI briefs are paused'));
+  assert.ok(mMasked.markers.slice(1).every(mk => !/Utility|Loan|Salary/.test(mk.label)));
+
+  // C. Urgent review outranks scheduled bills & shortfall risk
+  const urgentBoot = Object.assign({}, sampleBootstrap, {
+    dataIntegrity: { urgentActionableCount: 2, actionableLooseEndsCount: 3, isReconciled: true },
+    forecast: { shortfallRisk: true, upcomingEvents: sampleBootstrap.forecast.upcomingEvents }
+  });
+  const mUrgent = sandbox.buildHorizonModel(urgentBoot, { kpis: {} }, { period: '2027-01', today: '2027-01-02', masked: false });
+  assert.strictEqual(mUrgent.ctaAction, 'health');
+  assert.ok(mUrgent.headline.includes('2 transactions need your urgent review'));
+
+  // D. Partial history suppresses forecasts
+  const mPartial = sandbox.buildHorizonModel(Object.assign({}, sampleBootstrap, { isPartialHistory: true }), { kpis: {} }, { period: '2027-01', today: '2027-01-02', masked: false });
+  assert.strictEqual(mPartial.forecastAllowed, false);
+  assert.ok(mPartial.qualification.includes('Syncing full history'));
+
+  // E. Income hidden & account-filtered suppress household forecasts
+  const mHidden = sandbox.buildHorizonModel(Object.assign({}, sampleBootstrap, { privacy: { hideIncome: true } }), { kpis: {} }, { period: '2027-01', today: '2027-01-02', masked: false });
+  assert.strictEqual(mHidden.forecastAllowed, false);
+  const mAcct = sandbox.buildHorizonModel(sampleBootstrap, { kpis: {} }, { period: '2027-01', today: '2027-01-02', filterAccount: 'AXIS_SAVINGS', masked: false });
+  assert.strictEqual(mAcct.forecastAllowed, false);
+
+  // F. Historical month uses recorded dates only
+  const mHist = sandbox.buildHorizonModel(sampleBootstrap, { kpis: {} }, { period: '2026-12', today: '2027-01-02', masked: false });
+  assert.strictEqual(mHist.forecastAllowed, false);
+  assert.strictEqual(mHist.ctaAction, 'ledger');
+  assert.ok(mHist.markers.every(mk => mk.kind === 'recorded'));
+
+  // G. Quiet day with no near payments & reconciled cash
+  const quietBoot = Object.assign({}, sampleBootstrap, {
+    dataIntegrity: { urgentActionableCount: 0, actionableLooseEndsCount: 0, isReconciled: true },
+    forecast: { shortfallRisk: false, upcomingEvents: [{ date: '2027-01-20', kind: 'income', label: 'Expected Salary' }] }
+  });
+  const mQuiet = sandbox.buildHorizonModel(quietBoot, { kpis: { eligibleIncome: 100000, operatingSurplus: 40000 } }, { period: '2027-01', today: '2027-01-02', masked: false });
+  assert.strictEqual(mQuiet.headline, 'Nothing urgent needs your attention today.');
+  assert.strictEqual(mQuiet.ctaAction, 'plan');
+
+  // H. Negative surplus surfaces timing explanation when no higher-priority item leads
+  const negSurpBoot = Object.assign({}, sampleBootstrap, {
+    dataIntegrity: { urgentActionableCount: 0, actionableLooseEndsCount: 0, isReconciled: true },
+    forecast: { shortfallRisk: false, upcomingEvents: [] }
+  });
+  const mNeg = sandbox.buildHorizonModel(negSurpBoot, { kpis: { eligibleIncome: 100000, operatingSurplus: -5000 } }, { period: '2027-01', today: '2027-01-02', masked: false });
+  assert.ok(mNeg.headline.includes('above current recorded income'));
+  assert.strictEqual(mNeg.ctaAction, 'story_changed');
+
+  // I. Sync error outranks everything
+  const mSync = sandbox.buildHorizonModel(urgentBoot, { kpis: {} }, { period: '2027-01', today: '2027-01-02', freshnessText: 'Sync error' });
+  assert.strictEqual(mSync.ctaAction, 'refresh');
+
+  console.log('[PASS] Checkpoint 4 Horizon acceptance tests (priority order, privacy, partial load, history, negative surplus, labels)');
+}
+testHorizonCheckpoint4Acceptance();
